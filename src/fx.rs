@@ -1,11 +1,13 @@
-//! Particles, tracers, flashes, explosions and screen feedback.
+//! Particles, tracers, shockwaves, kill feedback and screen FX.
 
+use bevy::core_pipeline::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::time::{Real, Virtual};
 use rand::Rng;
 
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
-use crate::core::{CameraFx, Explode, LevelEntity, PlaySfx, Player, Sim};
+use crate::core::{CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
 use crate::level::Level;
 
 #[derive(Component)]
@@ -39,6 +41,21 @@ pub struct Fireball {
     pub radius: f32,
 }
 
+#[derive(Component)]
+pub struct Shockwave {
+    pub life: f32,
+    pub max: f32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy)]
+pub enum KillFxKind {
+    Normal,
+    Headshot,
+    Explosive,
+    Finisher,
+}
+
 impl CameraFx {
     pub fn say(&mut self, text: impl Into<String>) {
         self.banner = text.into();
@@ -47,6 +64,38 @@ impl CameraFx {
 
     pub fn shake(&mut self, amount: f32) {
         self.trauma = (self.trauma + amount).min(1.0);
+    }
+
+    pub fn punch(&mut self, shake: f32, fov: f32) {
+        self.shake(shake);
+        self.fov_kick = (self.fov_kick + fov).min(28.0);
+    }
+
+    pub fn kill_hit(&mut self, kind: KillFxKind) {
+        match kind {
+            KillFxKind::Normal => {
+                self.punch(0.28, 4.0);
+                self.kill_flash = self.kill_flash.max(0.55);
+                self.bloom_boost = self.bloom_boost.max(0.45);
+            }
+            KillFxKind::Headshot => {
+                self.punch(0.38, 6.0);
+                self.kill_flash = self.kill_flash.max(0.75);
+                self.bloom_boost = self.bloom_boost.max(0.7);
+                self.hitstop = self.hitstop.max(0.045);
+            }
+            KillFxKind::Explosive => {
+                self.punch(0.55, 8.0);
+                self.kill_flash = self.kill_flash.max(0.85);
+                self.bloom_boost = self.bloom_boost.max(0.9);
+            }
+            KillFxKind::Finisher => {
+                self.punch(0.7, 12.0);
+                self.kill_flash = self.kill_flash.max(1.0);
+                self.bloom_boost = self.bloom_boost.max(1.2);
+                self.hitstop = self.hitstop.max(0.11);
+            }
+        }
     }
 }
 
@@ -123,8 +172,8 @@ pub fn spawn_tracer(
         MeshMaterial3d(material.clone()),
         transform,
         Tracer {
-            life: 0.07,
-            max: 0.07,
+            life: 0.11,
+            max: 0.11,
             width,
         },
         LevelEntity,
@@ -170,6 +219,181 @@ pub fn spawn_fireball(commands: &mut Commands, assets: &GameAssets, pos: Vec3, r
             },
             LevelEntity,
         ));
+    }
+}
+
+pub fn spawn_shockwave(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    radius: f32,
+    material: &Handle<StandardMaterial>,
+) {
+    commands.spawn((
+        Mesh3d(assets.cylinder.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_translation(pos + Vec3::Y * 0.15).with_scale(Vec3::new(0.2, 0.04, 0.2)),
+        Shockwave {
+            life: 0.28,
+            max: 0.28,
+            radius,
+        },
+        LevelEntity,
+    ));
+}
+
+/// Horizontal ring of debris cubes blasting outward.
+pub fn ring_burst(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    material: &Handle<StandardMaterial>,
+    pos: Vec3,
+    count: usize,
+    speed: f32,
+    size: f32,
+) {
+    let mut rng = rand::thread_rng();
+    for i in 0..count {
+        let a = (i as f32 / count as f32) * std::f32::consts::TAU + rng.gen_range(-0.1..0.1);
+        let dir = Vec3::new(a.cos(), rng.gen_range(0.05..0.35), a.sin());
+        let v = dir.normalize() * speed * rng.gen_range(0.7..1.2);
+        let s = size * rng.gen_range(0.7..1.3);
+        let l = rng.gen_range(0.35..0.7);
+        commands.spawn((
+            Mesh3d(assets.cube.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(pos + Vec3::Y * 0.4).with_scale(Vec3::splat(s)),
+            Particle {
+                vel: v,
+                life: l,
+                max: l,
+                gravity: 10.0,
+                size: s,
+                bounce: true,
+            },
+            LevelEntity,
+        ));
+    }
+}
+
+/// Full kill spectacle: shockwave, gibs, sparks, flash.
+pub fn kill_burst(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    kind: KillFxKind,
+) {
+    let (blood_n, spark_n, radius, light_peak, mat) = match kind {
+        KillFxKind::Normal => (18, 10, 2.4, 2_200_000.0, &assets.spark),
+        KillFxKind::Headshot => (22, 18, 2.8, 3_200_000.0, &assets.gold),
+        KillFxKind::Explosive => (30, 22, 4.2, 5_000_000.0, &assets.fire),
+        KillFxKind::Finisher => (40, 28, 4.8, 7_000_000.0, &assets.magenta),
+    };
+    spawn_shockwave(commands, assets, pos, radius, mat);
+    flash_light(
+        commands,
+        pos + Vec3::Y * 0.8,
+        match kind {
+            KillFxKind::Finisher => Color::srgb(1.0, 0.2, 0.9),
+            KillFxKind::Headshot => Color::srgb(1.0, 0.85, 0.3),
+            KillFxKind::Explosive => Color::srgb(1.0, 0.45, 0.1),
+            KillFxKind::Normal => Color::srgb(1.0, 0.55, 0.35),
+        },
+        light_peak,
+        0.22,
+        radius * 3.5,
+    );
+    burst(
+        commands,
+        assets,
+        &assets.blood,
+        pos + Vec3::Y * 0.9,
+        dir,
+        blood_n,
+        9.0,
+        0.16,
+        0.95,
+        16.0,
+        true,
+    );
+    burst(
+        commands,
+        assets,
+        mat,
+        pos + Vec3::Y * 1.0,
+        Vec3::Y,
+        spark_n,
+        11.0,
+        0.1,
+        0.55,
+        8.0,
+        false,
+    );
+    ring_burst(
+        commands,
+        assets,
+        &assets.debris,
+        pos,
+        if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
+            16
+        } else {
+            10
+        },
+        8.0,
+        0.14,
+    );
+    if matches!(kind, KillFxKind::Finisher) {
+        burst(
+            commands,
+            assets,
+            &assets.magenta,
+            pos + Vec3::Y,
+            -dir,
+            14,
+            7.0,
+            0.12,
+            0.7,
+            6.0,
+            false,
+        );
+        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.4);
+    }
+}
+
+pub fn impact_sparks(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    headshot: bool,
+) {
+    burst(
+        commands,
+        assets,
+        if headshot {
+            &assets.gold
+        } else {
+            &assets.spark
+        },
+        pos,
+        -dir,
+        if headshot { 8 } else { 4 },
+        if headshot { 7.0 } else { 5.0 },
+        0.07,
+        0.35,
+        10.0,
+        false,
+    );
+    if headshot {
+        flash_light(
+            commands,
+            pos,
+            Color::srgb(1.0, 0.9, 0.4),
+            1_200_000.0,
+            0.08,
+            4.0,
+        );
     }
 }
 
@@ -263,6 +487,24 @@ fn update_fireballs(
     }
 }
 
+fn update_shockwaves(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut q: Query<(Entity, &mut Transform, &mut Shockwave)>,
+) {
+    for (e, mut tf, mut s) in &mut q {
+        s.life -= time.delta_secs();
+        if s.life <= 0.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let k = 1.0 - s.life / s.max;
+        let r = s.radius * (0.15 + k * 0.85);
+        let thick = (1.0 - k).max(0.08);
+        tf.scale = Vec3::new(r * 2.0, 0.05 * thick, r * 2.0);
+    }
+}
+
 /// Visuals, sound and screen shake for every explosion. Damage is applied in `projectile::resolve_explosions`.
 fn explosion_visuals(
     mut commands: Commands,
@@ -274,14 +516,21 @@ fn explosion_visuals(
 ) {
     let eye = player.single().map(|t| t.translation).unwrap_or(Vec3::ZERO);
     for ev in events.read() {
-        spawn_fireball(&mut commands, &assets, ev.pos, ev.radius * 0.7);
+        spawn_fireball(&mut commands, &assets, ev.pos, ev.radius * 0.85);
+        spawn_shockwave(
+            &mut commands,
+            &assets,
+            ev.pos,
+            ev.radius * 1.6,
+            &assets.fire,
+        );
         flash_light(
             &mut commands,
             ev.pos + Vec3::Y * 0.5,
-            Color::srgb(1.0, 0.6, 0.25),
-            6_000_000.0,
-            0.35,
-            ev.radius * 4.0,
+            Color::srgb(1.0, 0.55, 0.2),
+            8_000_000.0,
+            0.4,
+            ev.radius * 5.0,
         );
         burst(
             &mut commands,
@@ -289,10 +538,10 @@ fn explosion_visuals(
             &assets.fire,
             ev.pos,
             Vec3::Y,
-            26,
-            ev.radius * 3.2,
-            0.34,
-            0.8,
+            36,
+            ev.radius * 3.6,
+            0.38,
+            0.9,
             9.0,
             false,
         );
@@ -302,10 +551,10 @@ fn explosion_visuals(
             &assets.spark,
             ev.pos,
             Vec3::Y,
-            18,
-            ev.radius * 4.5,
-            0.12,
-            0.7,
+            28,
+            ev.radius * 5.0,
+            0.14,
+            0.8,
             12.0,
             false,
         );
@@ -315,10 +564,10 @@ fn explosion_visuals(
             &assets.smoke,
             ev.pos + Vec3::Y * 0.5,
             Vec3::Y,
-            14,
-            ev.radius * 1.6,
-            0.5,
-            1.4,
+            18,
+            ev.radius * 1.8,
+            0.55,
+            1.5,
             -1.5,
             false,
         );
@@ -328,33 +577,78 @@ fn explosion_visuals(
             &assets.debris,
             ev.pos,
             Vec3::Y,
-            14,
-            ev.radius * 3.0,
-            0.22,
-            2.0,
+            20,
+            ev.radius * 3.4,
+            0.24,
+            2.2,
             18.0,
             true,
+        );
+        ring_burst(
+            &mut commands,
+            &assets,
+            &assets.fire,
+            ev.pos,
+            18,
+            ev.radius * 4.0,
+            0.18,
         );
         sfx.write(PlaySfx {
             sfx: Sfx::Explosion,
             pos: Some(ev.pos),
-            volume: 1.0,
+            volume: 1.25,
         });
         let d = ev.pos.distance(eye);
-        cam_fx.shake((1.0 - d / (ev.radius * 4.0 + 8.0)).max(0.0) * 0.9);
+        let near = (1.0 - d / (ev.radius * 4.0 + 8.0)).max(0.0);
+        cam_fx.shake(near * 1.05);
+        cam_fx.bloom_boost = cam_fx.bloom_boost.max(near * 0.8);
+        if near > 0.35 {
+            cam_fx.kill_flash = cam_fx.kill_flash.max(near * 0.5);
+        }
     }
 }
 
 fn decay_fx(time: Res<Time>, mut fx: ResMut<CameraFx>) {
     let dt = time.delta_secs();
-    fx.trauma = (fx.trauma - dt * 1.6).max(0.0);
+    fx.trauma = (fx.trauma - dt * 1.5).max(0.0);
     fx.hurt = (fx.hurt - dt * 1.8).max(0.0);
     fx.heal = (fx.heal - dt * 2.5).max(0.0);
-    fx.hitmarker = (fx.hitmarker - dt * 7.0).max(0.0);
-    fx.muzzle = (fx.muzzle - dt * 18.0).max(0.0);
+    fx.hitmarker = (fx.hitmarker - dt * 6.0).max(0.0);
+    fx.muzzle = (fx.muzzle - dt * 16.0).max(0.0);
     fx.banner_t = (fx.banner_t - dt).max(0.0);
     fx.recoil *= (1.0 - dt * 14.0).max(0.0);
-    fx.fov_kick *= (1.0 - dt * 6.0).max(0.0);
+    fx.fov_kick *= (1.0 - dt * 5.5).max(0.0);
+    fx.kill_flash = (fx.kill_flash - dt * 3.8).max(0.0);
+    fx.bloom_boost = (fx.bloom_boost - dt * 2.2).max(0.0);
+}
+
+fn apply_hitstop(
+    real: Res<Time<Real>>,
+    mut virtual_time: ResMut<Time<Virtual>>,
+    mut fx: ResMut<CameraFx>,
+) {
+    let dt = real.delta_secs();
+    if fx.hitstop > 0.0 {
+        fx.hitstop = (fx.hitstop - dt).max(0.0);
+        virtual_time.set_relative_speed(0.07);
+    } else {
+        virtual_time.set_relative_speed(1.0);
+    }
+}
+
+fn apply_bloom(cam_fx: Res<CameraFx>, mut cams: Query<&mut Bloom>) {
+    for mut bloom in &mut cams {
+        bloom.intensity = 0.12 + cam_fx.bloom_boost * 0.55 + cam_fx.muzzle * 0.08;
+    }
+}
+
+pub fn kill_fx_kind(via: HitKind, headshot: bool) -> KillFxKind {
+    match via {
+        HitKind::Finisher => KillFxKind::Finisher,
+        HitKind::Explosion => KillFxKind::Explosive,
+        _ if headshot => KillFxKind::Headshot,
+        _ => KillFxKind::Normal,
+    }
 }
 
 pub struct FxPlugin;
@@ -368,10 +662,13 @@ impl Plugin for FxPlugin {
                 update_tracers,
                 update_lights,
                 update_fireballs,
+                update_shockwaves,
                 explosion_visuals,
                 decay_fx,
+                apply_bloom,
             )
                 .in_set(Sim::Fx),
-        );
+        )
+        .add_systems(Update, apply_hitstop);
     }
 }

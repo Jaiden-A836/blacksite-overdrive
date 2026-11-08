@@ -66,43 +66,84 @@ pub(super) fn enemy_hits(
         cam_fx.hitmarker = 1.0;
         cam_fx.hitmarker_head = hit.headshot || hit.kind == HitKind::Finisher;
         let pos = tf.translation;
-        sfx.write(PlaySfx::ui(
+        sfx.write(PlaySfx::loud(
             if hit.headshot || hit.kind == HitKind::Finisher {
                 Sfx::HeadShot
             } else {
                 Sfx::HitMarker
             },
+            if hit.headshot { 1.25 } else { 1.05 },
         ));
+        fx::impact_sparks(
+            &mut commands,
+            &assets,
+            hit.point,
+            hit.dir,
+            hit.headshot || hit.kind == HitKind::Finisher,
+        );
         fx::burst(
             &mut commands,
             &assets,
             &assets.blood,
             hit.point,
             -hit.dir,
-            if hit.kind == HitKind::Finisher { 14 } else { 5 },
-            5.0,
-            0.1,
-            0.5,
+            if hit.kind == HitKind::Finisher {
+                16
+            } else if hit.headshot {
+                9
+            } else {
+                5
+            },
+            5.5,
+            0.11,
+            0.55,
             14.0,
             true,
         );
+        cam_fx.punch(0.06, if hit.headshot { 1.8 } else { 0.7 });
 
         if en.hp > 0.0 {
-            sfx.write(PlaySfx::at(Sfx::EnemyHurt, pos));
+            sfx.write(PlaySfx {
+                sfx: Sfx::EnemyHurt,
+                pos: Some(pos),
+                volume: 1.15,
+            });
             continue;
         }
 
         if let Some(l) = en.laser.take() {
             commands.entity(l).despawn();
         }
-        sfx.write(PlaySfx::at(Sfx::EnemyDie, pos));
+        let via = hit.kind;
+        let headshot = hit.headshot || via == HitKind::Finisher;
+        let kill_kind = fx::kill_fx_kind(via, headshot);
+        cam_fx.kill_hit(kill_kind);
+        sfx.write(PlaySfx {
+            sfx: Sfx::EnemyDie,
+            pos: Some(pos),
+            volume: 1.35,
+        });
+        sfx.write(PlaySfx::loud(
+            match kill_kind {
+                fx::KillFxKind::Finisher => Sfx::Finisher,
+                fx::KillFxKind::Explosive | fx::KillFxKind::Headshot => Sfx::Gib,
+                fx::KillFxKind::Normal => Sfx::KillConfirm,
+            },
+            1.2,
+        ));
+        if matches!(
+            kill_kind,
+            fx::KillFxKind::Finisher | fx::KillFxKind::Explosive
+        ) {
+            sfx.write(PlaySfx::loud(Sfx::Gib, 1.1));
+        }
         kills.write(Kill {
             pos,
             kind: en.kind,
             elite: en.elite,
-            headshot: hit.headshot || hit.kind == HitKind::Finisher,
-            via: hit.kind,
-            execution: execution || hit.kind == HitKind::Finisher,
+            headshot,
+            via,
+            execution: execution || via == HitKind::Finisher,
         });
         if en.kind == EnemyKind::Bomber {
             explosions.write(Explode {
@@ -113,39 +154,10 @@ pub(super) fn enemy_hits(
                 force: 16.0,
             });
         }
-        let big =
-            hit.kind == HitKind::Explosion || hit.kind == HitKind::Finisher || hit.knockback > 14.0;
-        let launch = hit.dir * (hit.knockback * 0.9 + 5.0)
+        let launch = hit.dir * (hit.knockback * 1.05 + 6.0)
             + horizontal(en.vel) * 0.5
-            + Vec3::Y * (3.0 + hit.knockback * 0.25);
-        fx::burst(
-            &mut commands,
-            &assets,
-            &assets.blood,
-            hit.point,
-            hit.dir,
-            if big { 26 } else { 10 },
-            8.0,
-            0.14,
-            0.9,
-            16.0,
-            true,
-        );
-        if big {
-            fx::burst(
-                &mut commands,
-                &assets,
-                &assets.debris,
-                pos + Vec3::Y,
-                hit.dir,
-                10,
-                10.0,
-                0.2,
-                1.5,
-                20.0,
-                true,
-            );
-        }
+            + Vec3::Y * (3.5 + hit.knockback * 0.3);
+        fx::kill_burst(&mut commands, &assets, pos, hit.dir, kill_kind);
         commands
             .entity(hit.target)
             .remove::<Enemy>()

@@ -201,6 +201,12 @@ pub struct CameraFx {
     pub banner: String,
     pub banner_t: f32,
     pub zoom: bool,
+    /// Brief white/amber flash on kills.
+    pub kill_flash: f32,
+    /// Real-time seconds of combat hitstop remaining.
+    pub hitstop: f32,
+    /// Temporary bloom intensity boost (0..1+).
+    pub bloom_boost: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -288,6 +294,14 @@ impl PlaySfx {
             sfx,
             pos: Some(pos),
             volume: 1.0,
+        }
+    }
+
+    pub fn loud(sfx: Sfx, volume: f32) -> Self {
+        Self {
+            sfx,
+            pos: None,
+            volume,
         }
     }
 }

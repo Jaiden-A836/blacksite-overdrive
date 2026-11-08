@@ -314,7 +314,12 @@ fn process_kills(
             } else {
                 "EXECUTION"
             });
-            cam_fx.shake(0.2);
+            cam_fx.punch(0.35, 5.0);
+            cam_fx.kill_flash = cam_fx.kill_flash.max(0.9);
+            sfx.write(PlaySfx::loud(Sfx::Finisher, 1.15));
+        } else if kill.headshot {
+            cam_fx.say("HEADSHOT");
+            sfx.write(PlaySfx::loud(Sfx::KillConfirm, 1.05));
         }
         stats.score += ((base_score * elite_mult + bonus) as f32 * combo.multiplier()) as u64;
         progress.xp += base_xp * elite_mult as f32 * up.xp;
@@ -323,22 +328,25 @@ fn process_kills(
         }
 
         let message = match combo.count {
-            3 => Some(("TRIPLE KILL", 0.0)),
-            5 => Some(("RAMPAGE!", 0.0)),
-            8 => Some(("UNSTOPPABLE!", 6.0)),
-            12 => Some(("OVERDRIVE!!", 10.0)),
-            16 => Some(("BLACKSITE LEGEND", 10.0)),
-            n if n > 16 && n % 8 == 0 => Some(("GODLIKE", 8.0)),
+            3 => Some(("TRIPLE KILL", 0.0, 0.2)),
+            5 => Some(("RAMPAGE!", 0.0, 0.3)),
+            8 => Some(("UNSTOPPABLE!", 6.0, 0.45)),
+            12 => Some(("OVERDRIVE!!", 10.0, 0.6)),
+            16 => Some(("BLACKSITE LEGEND", 10.0, 0.75)),
+            n if n > 16 && n % 8 == 0 => Some(("GODLIKE", 8.0, 0.7)),
             _ => None,
         };
-        if let Some((text, boost)) = message {
+        if let Some((text, boost, flash)) = message {
             cam_fx.say(text);
+            cam_fx.punch(0.18 + flash * 0.4, 3.0 + flash * 8.0);
+            cam_fx.kill_flash = cam_fx.kill_flash.max(0.5 + flash);
+            cam_fx.bloom_boost = cam_fx.bloom_boost.max(0.4 + flash);
             vitals.dmg_boost = vitals.dmg_boost.max(boost);
             if combo.count >= 8 {
                 arsenal.add_ammo_all(0.2, up.ammo);
                 vitals.hp = (vitals.hp + 15.0).min(vitals.max_hp);
             }
-            sfx.write(PlaySfx::ui(Sfx::Streak));
+            sfx.write(PlaySfx::loud(Sfx::Streak, 1.25));
         }
     }
 

@@ -295,9 +295,9 @@ pub(super) fn viewmodel_anim(
             Visibility::Hidden
         };
         ftf.rotation = Quat::from_rotation_z(t * 40.0);
-        ftf.scale = Vec3::splat(0.1 + cam_fx.muzzle * 0.12);
+        ftf.scale = Vec3::splat(0.12 + cam_fx.muzzle * 0.22);
     }
     for mut light in &mut lights {
-        light.intensity = cam_fx.muzzle * 600_000.0;
+        light.intensity = cam_fx.muzzle * 1_100_000.0;
     }
 }

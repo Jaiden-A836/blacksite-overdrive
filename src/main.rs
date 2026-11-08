@@ -43,7 +43,7 @@ fn spawn_camera(mut commands: Commands) {
         Msaa::Sample4,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.12,
+            intensity: 0.18,
             ..Bloom::NATURAL
         },
         DistanceFog {

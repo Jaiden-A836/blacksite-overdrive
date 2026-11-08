@@ -7,7 +7,7 @@ use bevy::audio::{AudioSink, AudioSinkPlayback, Volume};
 use bevy::prelude::*;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
-use crate::core::{GameCamera, PlaySfx, Settings};
+use crate::core::{AppState, GameCamera, PlaySfx, Settings};
 
 const SR: f32 = 22050.0;
 
@@ -47,9 +47,12 @@ pub enum Sfx {
     Alert,
     BombBeep,
     Impact,
+    KillConfirm,
+    Finisher,
+    Gib,
 }
 
-const ALL_SFX: [Sfx; 34] = [
+const ALL_SFX: [Sfx; 37] = [
     Sfx::Pistol,
     Sfx::Smg,
     Sfx::Rifle,
@@ -84,6 +87,9 @@ const ALL_SFX: [Sfx; 34] = [
     Sfx::Alert,
     Sfx::BombBeep,
     Sfx::Impact,
+    Sfx::KillConfirm,
+    Sfx::Finisher,
+    Sfx::Gib,
 ];
 
 #[derive(Resource)]
@@ -156,34 +162,42 @@ impl Synth {
         let mut o = Vec::new();
         match sfx {
             Sfx::Pistol => {
-                Self::add(&mut o, &self.burst(0.14, 7.0, 0.7), 0, 0.9);
-                Self::add(&mut o, &Self::sweep(0.12, 700.0, 120.0, 6.0, false), 0, 0.8);
+                Self::add(&mut o, &self.burst(0.16, 8.0, 0.75), 0, 1.15);
+                Self::add(&mut o, &Self::sweep(0.14, 820.0, 90.0, 6.5, false), 0, 1.1);
+                Self::add(&mut o, &Self::sweep(0.08, 180.0, 55.0, 7.0, false), 0, 0.7);
             }
             Sfx::Smg => {
-                Self::add(&mut o, &self.burst(0.09, 8.0, 0.8), 0, 0.8);
-                Self::add(&mut o, &Self::sweep(0.08, 520.0, 140.0, 6.0, true), 0, 0.4);
+                Self::add(&mut o, &self.burst(0.1, 9.0, 0.85), 0, 1.05);
+                Self::add(&mut o, &Self::sweep(0.09, 620.0, 110.0, 7.0, true), 0, 0.65);
             }
             Sfx::Rifle => {
-                Self::add(&mut o, &self.burst(0.18, 6.0, 0.55), 0, 1.0);
-                Self::add(&mut o, &Self::sweep(0.14, 380.0, 70.0, 5.0, false), 0, 0.9);
+                Self::add(&mut o, &self.burst(0.22, 6.5, 0.6), 0, 1.25);
+                Self::add(&mut o, &Self::sweep(0.16, 420.0, 55.0, 5.5, false), 0, 1.15);
+                Self::add(&mut o, &self.burst(0.05, 8.0, 1.0), 0, 0.7);
             }
             Sfx::Shotgun => {
-                Self::add(&mut o, &self.burst(0.4, 5.0, 0.35), 0, 1.0);
-                Self::add(&mut o, &Self::sweep(0.3, 160.0, 40.0, 4.0, false), 0, 1.0);
-                Self::add(&mut o, &self.burst(0.06, 6.0, 0.9), 0, 0.7);
+                Self::add(&mut o, &self.burst(0.48, 4.5, 0.4), 0, 1.35);
+                Self::add(&mut o, &Self::sweep(0.35, 180.0, 32.0, 3.8, false), 0, 1.3);
+                Self::add(&mut o, &self.burst(0.08, 7.0, 0.95), 0, 0.95);
             }
             Sfx::Sniper => {
-                Self::add(&mut o, &self.burst(0.9, 3.5, 0.5), 0, 0.9);
-                Self::add(&mut o, &Self::sweep(0.5, 900.0, 50.0, 5.0, false), 0, 1.0);
-                Self::add(&mut o, &self.burst(0.05, 5.0, 1.0), 0, 1.0);
+                Self::add(&mut o, &self.burst(1.0, 3.2, 0.55), 0, 1.2);
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.55, 1100.0, 40.0, 4.5, false),
+                    0,
+                    1.25,
+                );
+                Self::add(&mut o, &self.burst(0.06, 5.0, 1.0), 0, 1.2);
             }
             Sfx::Launcher => {
-                Self::add(&mut o, &self.burst(0.5, 3.0, 0.25), 0, 0.9);
-                Self::add(&mut o, &Self::sweep(0.35, 220.0, 60.0, 3.0, true), 0, 0.6);
+                Self::add(&mut o, &self.burst(0.55, 2.8, 0.28), 0, 1.2);
+                Self::add(&mut o, &Self::sweep(0.4, 240.0, 45.0, 3.0, true), 0, 0.85);
+                Self::add(&mut o, &Self::sweep(0.2, 90.0, 35.0, 4.0, false), 0, 0.7);
             }
             Sfx::Minigun => {
-                Self::add(&mut o, &self.burst(0.07, 9.0, 0.6), 0, 0.8);
-                Self::add(&mut o, &Self::sweep(0.06, 260.0, 90.0, 5.0, true), 0, 0.4);
+                Self::add(&mut o, &self.burst(0.08, 10.0, 0.7), 0, 1.05);
+                Self::add(&mut o, &Self::sweep(0.07, 300.0, 70.0, 5.5, true), 0, 0.55);
             }
             Sfx::Reload => {
                 Self::add(&mut o, &self.burst(0.04, 6.0, 0.9), 0, 0.8);
@@ -208,33 +222,38 @@ impl Synth {
                     0.3,
                 );
             }
-            Sfx::HitMarker => Self::add(
-                &mut o,
-                &Self::sweep(0.05, 1800.0, 1400.0, 5.0, false),
-                0,
-                0.6,
-            ),
+            Sfx::HitMarker => {
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.06, 2100.0, 1500.0, 5.5, false),
+                    0,
+                    0.85,
+                );
+                Self::add(&mut o, &self.burst(0.03, 10.0, 1.0), 0, 0.35);
+            }
             Sfx::HeadShot => {
                 Self::add(
                     &mut o,
-                    &Self::sweep(0.18, 2400.0, 2200.0, 4.0, false),
+                    &Self::sweep(0.2, 2600.0, 2100.0, 3.5, false),
                     0,
-                    0.6,
+                    0.9,
                 );
                 Self::add(
                     &mut o,
-                    &Self::sweep(0.14, 3600.0, 3400.0, 4.0, false),
+                    &Self::sweep(0.16, 3800.0, 3200.0, 3.5, false),
                     Self::secs(0.03),
-                    0.4,
+                    0.65,
                 );
+                Self::add(&mut o, &self.burst(0.12, 6.0, 0.5), 0, 0.55);
             }
             Sfx::EnemyHurt => {
-                Self::add(&mut o, &self.burst(0.1, 6.0, 0.4), 0, 0.7);
-                Self::add(&mut o, &Self::sweep(0.12, 240.0, 120.0, 5.0, true), 0, 0.5);
+                Self::add(&mut o, &self.burst(0.12, 6.5, 0.45), 0, 0.9);
+                Self::add(&mut o, &Self::sweep(0.14, 280.0, 90.0, 5.0, true), 0, 0.7);
             }
             Sfx::EnemyDie => {
-                Self::add(&mut o, &self.burst(0.35, 4.0, 0.3), 0, 0.8);
-                Self::add(&mut o, &Self::sweep(0.4, 360.0, 50.0, 4.0, true), 0, 0.6);
+                Self::add(&mut o, &self.burst(0.45, 3.5, 0.35), 0, 1.15);
+                Self::add(&mut o, &Self::sweep(0.48, 420.0, 40.0, 3.5, true), 0, 0.95);
+                Self::add(&mut o, &Self::sweep(0.2, 90.0, 30.0, 4.0, false), 0, 0.7);
             }
             Sfx::EnemyShoot => {
                 Self::add(&mut o, &Self::sweep(0.16, 1100.0, 220.0, 5.0, true), 0, 0.5);
@@ -253,9 +272,10 @@ impl Synth {
                 Self::add(&mut o, &v, 0, 0.8);
             }
             Sfx::Explosion => {
-                Self::add(&mut o, &self.burst(1.3, 3.2, 0.18), 0, 1.3);
-                Self::add(&mut o, &Self::sweep(0.9, 110.0, 25.0, 3.0, false), 0, 1.4);
-                Self::add(&mut o, &self.burst(0.2, 5.0, 0.7), 0, 0.8);
+                Self::add(&mut o, &self.burst(1.45, 2.8, 0.2), 0, 1.55);
+                Self::add(&mut o, &Self::sweep(1.0, 130.0, 20.0, 2.6, false), 0, 1.6);
+                Self::add(&mut o, &self.burst(0.25, 5.0, 0.75), 0, 1.0);
+                Self::add(&mut o, &Self::sweep(0.35, 70.0, 28.0, 3.0, false), 0, 0.9);
             }
             Sfx::Jump => Self::add(&mut o, &Self::sweep(0.12, 200.0, 420.0, 4.0, false), 0, 0.5),
             Sfx::Land => {
@@ -281,13 +301,14 @@ impl Synth {
                 Self::add(&mut o, &Self::sweep(0.25, 200.0, 900.0, 3.0, false), 0, 0.3);
             }
             Sfx::Melee => {
-                Self::add(&mut o, &self.burst(0.2, 4.0, 0.5), 0, 0.6);
+                Self::add(&mut o, &self.burst(0.24, 4.0, 0.55), 0, 0.9);
                 Self::add(
                     &mut o,
-                    &Self::sweep(0.14, 160.0, 60.0, 5.0, false),
-                    Self::secs(0.05),
-                    0.9,
+                    &Self::sweep(0.16, 190.0, 45.0, 4.5, false),
+                    Self::secs(0.04),
+                    1.15,
                 );
+                Self::add(&mut o, &self.burst(0.06, 8.0, 0.9), Self::secs(0.05), 0.6);
             }
             Sfx::PlayerHurt => {
                 Self::add(&mut o, &Self::sweep(0.25, 140.0, 60.0, 4.0, true), 0, 0.8);
@@ -330,16 +351,17 @@ impl Synth {
             Sfx::Streak => {
                 Self::add(
                     &mut o,
-                    &Self::sweep(0.25, 400.0, 1200.0, 2.0, true),
+                    &Self::sweep(0.28, 380.0, 1400.0, 2.0, true),
                     0,
-                    0.35,
+                    0.55,
                 );
                 Self::add(
                     &mut o,
-                    &Self::sweep(0.2, 800.0, 1600.0, 3.0, false),
-                    Self::secs(0.1),
-                    0.35,
+                    &Self::sweep(0.22, 900.0, 1800.0, 2.8, false),
+                    Self::secs(0.08),
+                    0.55,
                 );
+                Self::add(&mut o, &self.burst(0.1, 6.0, 0.7), 0, 0.4);
             }
             Sfx::Alert => Self::add(&mut o, &Self::sweep(0.12, 500.0, 750.0, 3.0, true), 0, 0.3),
             Sfx::BombBeep => Self::add(
@@ -349,8 +371,44 @@ impl Synth {
                 0.4,
             ),
             Sfx::Impact => {
-                Self::add(&mut o, &self.burst(0.08, 8.0, 0.9), 0, 0.5);
-                Self::add(&mut o, &Self::sweep(0.05, 2400.0, 800.0, 6.0, true), 0, 0.2);
+                Self::add(&mut o, &self.burst(0.1, 8.0, 0.95), 0, 0.75);
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.06, 2600.0, 700.0, 6.0, true),
+                    0,
+                    0.35,
+                );
+            }
+            Sfx::KillConfirm => {
+                Self::add(&mut o, &Self::sweep(0.12, 900.0, 1400.0, 4.0, true), 0, 0.7);
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.16, 1600.0, 2200.0, 3.5, false),
+                    Self::secs(0.04),
+                    0.65,
+                );
+                Self::add(&mut o, &self.burst(0.08, 7.0, 0.8), 0, 0.45);
+            }
+            Sfx::Finisher => {
+                Self::add(&mut o, &self.burst(0.35, 3.5, 0.45), 0, 1.2);
+                Self::add(&mut o, &Self::sweep(0.3, 220.0, 70.0, 3.5, false), 0, 1.1);
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.25, 1200.0, 2800.0, 2.5, true),
+                    Self::secs(0.08),
+                    0.7,
+                );
+                Self::add(
+                    &mut o,
+                    &Self::sweep(0.2, 60.0, 30.0, 3.0, false),
+                    Self::secs(0.05),
+                    0.9,
+                );
+            }
+            Sfx::Gib => {
+                Self::add(&mut o, &self.burst(0.4, 3.8, 0.5), 0, 1.1);
+                Self::add(&mut o, &Self::sweep(0.28, 500.0, 80.0, 4.0, true), 0, 0.75);
+                Self::add(&mut o, &self.burst(0.15, 5.0, 0.85), Self::secs(0.05), 0.7);
             }
         }
         let peak = o.iter().fold(0.001_f32, |m, v| m.max(v.abs()));
@@ -387,12 +445,14 @@ fn midi_hz(note: i32) -> f32 {
     440.0 * 2f32.powf((note - 69) as f32 / 12.0)
 }
 
-/// A looping synth track: driving bass, arpeggio, kick/snare/hat.
+/// Track 0 = menu ambience; 1+ = distinct combat loops.
 fn make_music(variant: usize) -> Vec<f32> {
     let mut rng = StdRng::seed_from_u64(900 + variant as u64);
-    let (bpm, roots, minor): (f32, [i32; 4], bool) = match variant {
-        0 => (146.0, [33, 29, 31, 28], true),
-        _ => (132.0, [31, 31, 26, 29], true),
+    let (bpm, roots, minor, aggression): (f32, [i32; 4], bool, f32) = match variant {
+        0 => (92.0, [36, 33, 31, 29], true, 0.35), // menu: sparse chill
+        1 => (152.0, [33, 29, 31, 26], true, 1.15), // combat: racing
+        2 => (138.0, [28, 31, 26, 24], true, 1.05), // combat: heavy doom
+        _ => (168.0, [35, 31, 33, 28], true, 1.25), // combat: overdrive
     };
     let step = 60.0 / bpm / 4.0;
     let bars = 8;
@@ -407,6 +467,7 @@ fn make_music(variant: usize) -> Vec<f32> {
         }
     };
     let mut lp = 0.0f32;
+    let menu = variant == 0;
     for s in 0..steps {
         let bar = s / 16;
         let in_bar = s % 16;
@@ -414,66 +475,108 @@ fn make_music(variant: usize) -> Vec<f32> {
         let start = (s as f32 * step * SR) as usize;
         let len = (step * SR) as usize;
 
-        // Bass: pumping sixteenths with an octave accent.
-        let bass_note = if matches!(in_bar, 3 | 7 | 11 | 14) {
-            root + 12
-        } else {
-            root
-        };
-        let f = midi_hz(bass_note);
-        for i in 0..(len * 9 / 10) {
-            let t = i as f32 / SR;
-            let env = (-(i as f32 / len as f32) * 2.5).exp();
-            let saw = ((t * f) % 1.0) * 2.0 - 1.0;
-            lp += 0.18 * (saw - lp);
-            mix[start + i] += lp * env * 0.55;
-        }
-
-        // Arpeggio in pulse wave, bar-dependent pattern.
-        if in_bar % 2 == 0 || bar % 4 == 3 {
-            let notes = chord(root);
-            let note = notes[(in_bar / 2 + bar) % 4];
-            let f = midi_hz(note);
-            for i in 0..len {
+        let play_bass = if menu { matches!(in_bar, 0 | 8) } else { true };
+        if play_bass {
+            let bass_note = if !menu && matches!(in_bar, 3 | 7 | 11 | 14) {
+                root + 12
+            } else {
+                root
+            };
+            let f = midi_hz(bass_note);
+            let cut = if menu { 0.12 } else { 0.2 };
+            for i in 0..(len * 9 / 10) {
                 let t = i as f32 / SR;
-                let env = (-(i as f32 / len as f32) * 3.5).exp();
-                let pulse = if (t * f) % 1.0 < 0.25 { 1.0 } else { -1.0 };
-                mix[start + i] += pulse * env * 0.11;
+                let env = (-(i as f32 / len as f32) * if menu { 1.6 } else { 2.8 }).exp();
+                let saw = ((t * f) % 1.0) * 2.0 - 1.0;
+                lp += cut * (saw - lp);
+                mix[start + i] += lp * env * (0.42 * aggression);
             }
         }
 
-        // Drums.
-        if in_bar % 4 == 0 {
-            let klen = (0.16 * SR) as usize;
+        if menu {
+            if in_bar % 8 == 0 {
+                let notes = chord(root);
+                let note = notes[(bar / 2) % 4];
+                let f = midi_hz(note);
+                let plen = (len as f32 * 3.5) as usize;
+                for i in 0..plen.min(mix.len().saturating_sub(start)) {
+                    let k = i as f32 / plen as f32;
+                    let env = (k * std::f32::consts::PI).sin().max(0.0) * (-k * 1.2).exp();
+                    let sine = ((i as f32 / SR) * f * TAU).sin();
+                    mix[start + i] += sine * env * 0.16;
+                }
+            }
+        } else if in_bar % 2 == 0 || bar % 4 == 3 {
+            let notes = chord(root);
+            let note = notes[(in_bar / 2 + bar) % 4];
+            let f = midi_hz(note + if aggression > 1.1 { 12 } else { 0 });
+            for i in 0..len {
+                let t = i as f32 / SR;
+                let env = (-(i as f32 / len as f32) * 3.8).exp();
+                let pulse = if (t * f) % 1.0 < 0.22 { 1.0 } else { -1.0 };
+                mix[start + i] += pulse * env * (0.13 * aggression);
+            }
+        }
+
+        let kick_on = if menu {
+            in_bar == 0 || in_bar == 8
+        } else {
+            in_bar % 4 == 0 || (aggression > 1.1 && in_bar % 8 == 6)
+        };
+        if kick_on {
+            let klen = ((if menu { 0.2 } else { 0.15 }) * SR) as usize;
             let mut phase = 0.0;
             for i in 0..klen {
                 let k = i as f32 / klen as f32;
-                phase += (130.0 * (1.0 - k) + 38.0) / SR;
-                mix[start + i] += (phase * TAU).sin() * (-k * 4.0).exp() * 0.9;
+                phase += (140.0 * (1.0 - k) + 34.0) / SR;
+                mix[start + i] += (phase * TAU).sin() * (-k * 4.2).exp() * (0.75 * aggression);
             }
         }
-        if in_bar % 8 == 4 {
-            let slen = (0.14 * SR) as usize;
+        if !menu && in_bar % 8 == 4 {
+            let slen = (0.15 * SR) as usize;
             for i in 0..slen {
                 let k = i as f32 / slen as f32;
                 let n: f32 = rng.gen_range(-1.0..1.0);
                 mix[start + i] +=
-                    (n * 0.6 + (k * 180.0 * TAU).sin() * 0.3) * (-k * 5.0).exp() * 0.5;
+                    (n * 0.7 + (k * 200.0 * TAU).sin() * 0.35) * (-k * 5.0).exp() * 0.65;
             }
         }
-        if in_bar % 2 == 0 {
+        if menu {
+            if in_bar % 4 == 2 {
+                let hlen = (0.03 * SR) as usize;
+                for i in 0..hlen {
+                    let k = i as f32 / hlen as f32;
+                    let n: f32 = rng.gen_range(-1.0..1.0);
+                    mix[start + i] += n * (-k * 7.0).exp() * 0.08;
+                }
+            }
+        } else if in_bar % 2 == 0 {
             let hlen = (0.04 * SR) as usize;
             for i in 0..hlen {
                 let k = i as f32 / hlen as f32;
                 let n: f32 = rng.gen_range(-1.0..1.0);
-                mix[start + i] += n * (-k * 6.0).exp() * if in_bar % 4 == 2 { 0.22 } else { 0.12 };
+                mix[start + i] += n * (-k * 6.0).exp() * if in_bar % 4 == 2 { 0.28 } else { 0.16 };
+            }
+        }
+
+        if !menu && matches!(in_bar, 0 | 6 | 10) && bar % 2 == 1 {
+            let f = midi_hz(root + 24);
+            for i in 0..(len / 2) {
+                let k = i as f32 / (len as f32 * 0.5);
+                let sq = if ((i as f32 / SR) * f) % 1.0 < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                mix[start + i] += sq * (-k * 5.0).exp() * 0.1 * aggression;
             }
         }
     }
     mix.truncate(total);
     let peak = mix.iter().fold(0.001_f32, |m, v| m.max(v.abs()));
+    let target = if menu { 0.72 } else { 0.85 };
     for v in &mut mix {
-        *v = (*v / peak * 0.8).clamp(-1.0, 1.0);
+        *v = (*v / peak * target).clamp(-1.0, 1.0);
     }
     mix
 }
@@ -492,7 +595,7 @@ fn build_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
             .collect();
         sfx.insert(kind, variants);
     }
-    let music = (0..2)
+    let music = (0..4)
         .map(|v| {
             sources.add(AudioSource {
                 bytes: to_wav(&make_music(v)).into(),
@@ -505,7 +608,7 @@ fn build_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
 fn start_music(mut commands: Commands, bank: Res<SoundBank>, settings: Res<Settings>) {
     commands.spawn((
         AudioPlayer::<AudioSource>(bank.music[0].clone()),
-        PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.6)),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.55)),
         Music(0),
     ));
 }
@@ -522,7 +625,7 @@ fn play_sfx(
     let listener = camera.single().map(|t| t.translation).ok();
     let mut rng = rand::thread_rng();
     for ev in events.read() {
-        if active >= 40 {
+        if active >= 48 {
             break;
         }
         let Some(variants) = bank.sfx.get(&ev.sfx) else {
@@ -544,7 +647,7 @@ fn play_sfx(
         commands.spawn((
             AudioPlayer::<AudioSource>(handle),
             PlaybackSettings::DESPAWN
-                .with_volume(Volume::Linear(volume))
+                .with_volume(Volume::Linear(volume.clamp(0.0, 1.6)))
                 .with_speed(speed),
             SfxVoice,
         ));
@@ -557,19 +660,18 @@ fn sync_music_volume(settings: Res<Settings>, mut sinks: Query<&mut AudioSink, W
         return;
     }
     for mut sink in &mut sinks {
-        sink.set_volume(Volume::Linear(settings.music * 0.6));
+        sink.set_volume(Volume::Linear(settings.music * 0.55));
     }
 }
 
-/// Swap the looping track (called when a new floor starts).
-pub fn switch_track(
+fn spawn_track(
     commands: &mut Commands,
     bank: &SoundBank,
     settings: &Settings,
     current: &Query<(Entity, &Music)>,
-    floor: u32,
+    want: usize,
 ) {
-    let want = (floor as usize / 2) % bank.music.len();
+    let want = want.min(bank.music.len().saturating_sub(1));
     for (entity, music) in current {
         if music.0 == want {
             return;
@@ -578,9 +680,41 @@ pub fn switch_track(
     }
     commands.spawn((
         AudioPlayer::<AudioSource>(bank.music[want].clone()),
-        PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.6)),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.55)),
         Music(want),
     ));
+}
+
+/// Menu ambience (track 0).
+pub fn switch_menu_track(
+    commands: &mut Commands,
+    bank: &SoundBank,
+    settings: &Settings,
+    current: &Query<(Entity, &Music)>,
+) {
+    spawn_track(commands, bank, settings, current, 0);
+}
+
+/// Combat track for the current floor (never the menu track).
+pub fn switch_track(
+    commands: &mut Commands,
+    bank: &SoundBank,
+    settings: &Settings,
+    current: &Query<(Entity, &Music)>,
+    floor: u32,
+) {
+    let combat_count = bank.music.len().saturating_sub(1).max(1);
+    let want = 1 + ((floor.saturating_sub(1) as usize) % combat_count);
+    spawn_track(commands, bank, settings, current, want);
+}
+
+fn resume_menu_music(
+    mut commands: Commands,
+    bank: Res<SoundBank>,
+    settings: Res<Settings>,
+    music: Query<(Entity, &Music)>,
+) {
+    switch_menu_track(&mut commands, &bank, &settings, &music);
 }
 
 pub struct AudioPlugin;
@@ -588,6 +722,10 @@ pub struct AudioPlugin;
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (build_bank, start_music).chain())
+            .add_systems(
+                OnEnter(AppState::Menu),
+                resume_menu_music.run_if(resource_exists::<SoundBank>),
+            )
             .add_systems(Update, (play_sfx, sync_music_volume));
     }
 }

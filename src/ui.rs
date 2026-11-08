@@ -563,7 +563,9 @@ fn hud_update(
         } else {
             0.0
         };
-        bg.0 = if cam_fx.heal > 0.0 {
+        bg.0 = if cam_fx.kill_flash > 0.0 {
+            Color::srgba(1.0, 0.75, 0.25, cam_fx.kill_flash * 0.32)
+        } else if cam_fx.heal > 0.0 {
             Color::srgba(0.1, 1.0, 0.3, cam_fx.heal * 0.18)
         } else {
             Color::srgba(1.0, 0.0, 0.0, cam_fx.hurt * 0.4 + low)

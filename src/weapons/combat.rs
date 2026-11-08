@@ -165,9 +165,10 @@ pub(super) fn weapon_fire(
     let aiming = cam_fx.zoom;
     cam_fx.recoil += def.recoil * if aiming { 0.5 } else { 1.0 };
     pl.pitch = (pl.pitch + def.recoil.to_radians() * 0.22).min(1.5);
-    cam_fx.shake(def.shake);
+    cam_fx.shake(def.shake * 1.15);
     cam_fx.muzzle = 1.0;
-    sfx.write(PlaySfx::ui(def.sfx));
+    cam_fx.bloom_boost = cam_fx.bloom_boost.max(0.15 + def.shake * 0.35);
+    sfx.write(PlaySfx::loud(def.sfx, 1.15));
     noise.write(Noise {
         pos: ptf.translation,
         radius: match def.mode {
@@ -351,10 +352,9 @@ pub(super) fn melee_attack(
         pl.melee_cd = 0.35;
         arsenal.melee_t = 0.32;
         arsenal.finisher_t = 0.55;
-        sfx.write(PlaySfx::ui(Sfx::Melee));
-        sfx.write(PlaySfx::ui(Sfx::HeadShot));
-        cam_fx.shake(0.55);
-        cam_fx.fov_kick += 10.0;
+        sfx.write(PlaySfx::loud(Sfx::Melee, 1.2));
+        sfx.write(PlaySfx::loud(Sfx::Finisher, 1.3));
+        cam_fx.kill_hit(fx::KillFxKind::Finisher);
         cam_fx.say("FINISH HIM");
         hits.write(Hit {
             target: entity,
