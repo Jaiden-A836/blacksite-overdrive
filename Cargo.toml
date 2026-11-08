@@ -1,0 +1,19 @@
+[package]
+name = "blacksite_overdrive"
+version = "0.1.0"
+edition = "2021"
+description = "BLACKSITE: OVERDRIVE - an endless retro arcade FPS"
+
+[dependencies]
+bevy = { version = "0.16", features = ["wav"] }
+rand = "0.8"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"

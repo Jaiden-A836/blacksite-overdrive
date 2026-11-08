@@ -1,0 +1,371 @@
+//! XP, levelling, upgrades, score, combos and killstreaks.
+
+use bevy::prelude::*;
+use rand::seq::SliceRandom;
+
+use crate::audio::Sfx;
+use crate::core::{CameraFx, EnemyKind, HitKind, Kill, Phase, PlaySfx, RunStats, Sim, Vitals};
+use crate::weapons::{Arsenal, WeaponKind};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpgradeId {
+    Damage,
+    Speed,
+    Reload,
+    MaxHp,
+    FireRate,
+    Crit,
+    Explosive,
+    Melee,
+    Ammo,
+    DashCd,
+    Xp,
+    Vampire,
+    Headshot,
+    Shotgun,
+    Slide,
+    Armor,
+    Suppressor,
+}
+
+pub const ALL_UPGRADES: [UpgradeId; 17] = [
+    UpgradeId::Damage,
+    UpgradeId::Speed,
+    UpgradeId::Reload,
+    UpgradeId::MaxHp,
+    UpgradeId::FireRate,
+    UpgradeId::Crit,
+    UpgradeId::Explosive,
+    UpgradeId::Melee,
+    UpgradeId::Ammo,
+    UpgradeId::DashCd,
+    UpgradeId::Xp,
+    UpgradeId::Vampire,
+    UpgradeId::Headshot,
+    UpgradeId::Shotgun,
+    UpgradeId::Slide,
+    UpgradeId::Armor,
+    UpgradeId::Suppressor,
+];
+
+impl UpgradeId {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Damage => "HOLLOW POINTS",
+            Self::Speed => "ADRENAL PUMP",
+            Self::Reload => "SPEED LOADER",
+            Self::MaxHp => "REINFORCED VEST",
+            Self::FireRate => "HAIR TRIGGER",
+            Self::Crit => "TARGETING CHIP",
+            Self::Explosive => "HIGH EXPLOSIVES",
+            Self::Melee => "KNUCKLE DUSTERS",
+            Self::Ammo => "EXTENDED MAGS",
+            Self::DashCd => "SERVO LEGS",
+            Self::Xp => "DATA MINER",
+            Self::Vampire => "BLOODLUST",
+            Self::Headshot => "HEADHUNTER",
+            Self::Shotgun => "SCATTER MASTER",
+            Self::Slide => "SLIDE SHRED",
+            Self::Armor => "NANO PLATING",
+            Self::Suppressor => "SUPPRESSOR",
+        }
+    }
+
+    pub fn desc(self) -> &'static str {
+        match self {
+            Self::Damage => "+15% damage with all weapons",
+            Self::Speed => "+8% movement speed",
+            Self::Reload => "-20% reload time",
+            Self::MaxHp => "+25 max HP and heal 25",
+            Self::FireRate => "+12% fire rate",
+            Self::Crit => "+8% crit chance (crits deal x2)",
+            Self::Explosive => "+30% explosion damage and radius",
+            Self::Melee => "+50% melee damage",
+            Self::Ammo => "+25% ammo capacity, refill 30%",
+            Self::DashCd => "-25% dash cooldown",
+            Self::Xp => "+20% XP gain",
+            Self::Vampire => "Kills heal 4 HP",
+            Self::Headshot => "+40% headshot damage",
+            Self::Shotgun => "Shotgun +25% damage, +2 pellets",
+            Self::Slide => "Slides deal +80% damage and last longer",
+            Self::Armor => "+30 max armor and refill it",
+            Self::Suppressor => "SMG/Rifle/Minigun +20% damage",
+        }
+    }
+}
+
+#[derive(Resource, Clone)]
+pub struct Upgrades {
+    pub damage: f32,
+    pub speed: f32,
+    pub reload: f32,
+    pub fire_rate: f32,
+    pub crit: f32,
+    pub explosive: f32,
+    pub melee: f32,
+    pub ammo: f32,
+    pub dash_cd: f32,
+    pub xp: f32,
+    pub vampire: f32,
+    pub headshot: f32,
+    pub shotgun: f32,
+    pub shotgun_pellets: u32,
+    pub slide: f32,
+    pub suppressor: f32,
+    pub taken: Vec<(UpgradeId, u32)>,
+}
+
+impl Default for Upgrades {
+    fn default() -> Self {
+        Self {
+            damage: 1.0,
+            speed: 1.0,
+            reload: 1.0,
+            fire_rate: 1.0,
+            crit: 0.05,
+            explosive: 1.0,
+            melee: 1.0,
+            ammo: 1.0,
+            dash_cd: 1.0,
+            xp: 1.0,
+            vampire: 0.0,
+            headshot: 1.0,
+            shotgun: 1.0,
+            shotgun_pellets: 0,
+            slide: 1.0,
+            suppressor: 1.0,
+            taken: Vec::new(),
+        }
+    }
+}
+
+impl Upgrades {
+    pub fn stacks(&self, id: UpgradeId) -> u32 {
+        self.taken
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map_or(0, |(_, n)| *n)
+    }
+}
+
+pub fn apply_upgrade(id: UpgradeId, up: &mut Upgrades, vitals: &mut Vitals, arsenal: &mut Arsenal) {
+    match id {
+        UpgradeId::Damage => up.damage += 0.15,
+        UpgradeId::Speed => up.speed += 0.08,
+        UpgradeId::Reload => up.reload *= 0.8,
+        UpgradeId::MaxHp => {
+            vitals.max_hp += 25.0;
+            vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
+        }
+        UpgradeId::FireRate => up.fire_rate += 0.12,
+        UpgradeId::Crit => up.crit += 0.08,
+        UpgradeId::Explosive => up.explosive += 0.3,
+        UpgradeId::Melee => up.melee += 0.5,
+        UpgradeId::Ammo => {
+            up.ammo += 0.25;
+            arsenal.add_ammo_all(0.3, up.ammo);
+        }
+        UpgradeId::DashCd => up.dash_cd *= 0.75,
+        UpgradeId::Xp => up.xp += 0.2,
+        UpgradeId::Vampire => up.vampire += 4.0,
+        UpgradeId::Headshot => up.headshot += 0.4,
+        UpgradeId::Shotgun => {
+            up.shotgun += 0.25;
+            up.shotgun_pellets += 2;
+        }
+        UpgradeId::Slide => up.slide += 0.8,
+        UpgradeId::Armor => {
+            vitals.max_armor += 30.0;
+            vitals.armor = vitals.max_armor;
+        }
+        UpgradeId::Suppressor => up.suppressor += 0.2,
+    }
+    match up.taken.iter_mut().find(|(i, _)| *i == id) {
+        Some((_, n)) => *n += 1,
+        None => up.taken.push((id, 1)),
+    }
+}
+
+#[derive(Resource)]
+pub struct Progress {
+    pub xp: f32,
+    pub level: u32,
+    pub next: f32,
+    pub pending: u32,
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Self {
+            xp: 0.0,
+            level: 1,
+            next: xp_needed(1),
+            pending: 0,
+        }
+    }
+}
+
+fn xp_needed(level: u32) -> f32 {
+    60.0 + 38.0 * (level as f32 - 1.0).powf(1.15)
+}
+
+#[derive(Resource, Default)]
+pub struct Combo {
+    pub count: u32,
+    pub timer: f32,
+}
+
+impl Combo {
+    pub fn multiplier(&self) -> f32 {
+        (1.0 + self.count.saturating_sub(1) as f32 * 0.1).min(5.0)
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct LevelUpChoices(pub Vec<UpgradeId>);
+
+pub fn roll_choices(up: &Upgrades, arsenal: &Arsenal) -> Vec<UpgradeId> {
+    let mut rng = rand::thread_rng();
+    let mut pool: Vec<UpgradeId> = ALL_UPGRADES
+        .iter()
+        .copied()
+        .filter(|id| match id {
+            UpgradeId::Shotgun => arsenal.slots[WeaponKind::Shotgun.index()].owned,
+            UpgradeId::Vampire => up.stacks(*id) < 5,
+            UpgradeId::Crit => up.crit < 0.6,
+            UpgradeId::DashCd => up.stacks(*id) < 4,
+            _ => true,
+        })
+        .collect();
+    pool.shuffle(&mut rng);
+    pool.truncate(3);
+    pool
+}
+
+fn kill_value(kind: EnemyKind) -> (u64, f32) {
+    match kind {
+        EnemyKind::Grunt => (100, 10.0),
+        EnemyKind::Rusher => (90, 8.0),
+        EnemyKind::Bomber => (150, 12.0),
+        EnemyKind::Marksman => (220, 18.0),
+        EnemyKind::Heavy => (450, 40.0),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_kills(
+    mut kills: EventReader<Kill>,
+    mut stats: ResMut<RunStats>,
+    mut progress: ResMut<Progress>,
+    mut combo: ResMut<Combo>,
+    mut vitals: ResMut<Vitals>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut arsenal: ResMut<Arsenal>,
+    up: Res<Upgrades>,
+    choices: ResMut<LevelUpChoices>,
+    mut next_phase: ResMut<NextState<Phase>>,
+    mut sfx: EventWriter<PlaySfx>,
+) {
+    let mut choices = choices;
+    for kill in kills.read() {
+        let (base_score, base_xp) = kill_value(kill.kind);
+        let elite_mult = if kill.elite { 3 } else { 1 };
+        combo.count = if combo.timer > 0.0 {
+            combo.count + 1
+        } else {
+            1
+        };
+        combo.timer = 3.5;
+        stats.best_combo = stats.best_combo.max(combo.count);
+        stats.streak += 1;
+        stats.best_streak = stats.best_streak.max(stats.streak);
+        stats.kills += 1;
+        stats.floor_kills += 1;
+
+        let mut bonus = 0;
+        if kill.headshot {
+            bonus += 50;
+            stats.headshots += 1;
+        }
+        match kill.via {
+            HitKind::Explosion => bonus += 75,
+            HitKind::Melee | HitKind::Slide | HitKind::Dash => bonus += 100,
+            HitKind::Bullet => {}
+        }
+        if kill.execution {
+            bonus += 200;
+            stats.executions += 1;
+            vitals.hp = (vitals.hp + 12.0).min(vitals.max_hp);
+            cam_fx.say("EXECUTION");
+        }
+        stats.score += ((base_score * elite_mult + bonus) as f32 * combo.multiplier()) as u64;
+        progress.xp += base_xp * elite_mult as f32 * up.xp;
+        if up.vampire > 0.0 {
+            vitals.hp = (vitals.hp + up.vampire).min(vitals.max_hp);
+        }
+
+        let message = match combo.count {
+            3 => Some(("TRIPLE KILL", 0.0)),
+            5 => Some(("RAMPAGE!", 0.0)),
+            8 => Some(("UNSTOPPABLE!", 6.0)),
+            12 => Some(("OVERDRIVE!!", 10.0)),
+            16 => Some(("BLACKSITE LEGEND", 10.0)),
+            n if n > 16 && n % 8 == 0 => Some(("GODLIKE", 8.0)),
+            _ => None,
+        };
+        if let Some((text, boost)) = message {
+            cam_fx.say(text);
+            vitals.dmg_boost = vitals.dmg_boost.max(boost);
+            if combo.count >= 8 {
+                arsenal.add_ammo_all(0.2, up.ammo);
+                vitals.hp = (vitals.hp + 15.0).min(vitals.max_hp);
+            }
+            sfx.write(PlaySfx::ui(Sfx::Streak));
+        }
+    }
+
+    while progress.xp >= progress.next {
+        progress.xp -= progress.next;
+        progress.level += 1;
+        progress.pending += 1;
+        progress.next = xp_needed(progress.level);
+        stats.max_level = progress.level;
+    }
+    if progress.pending > 0 {
+        choices.0 = roll_choices(&up, &arsenal);
+        sfx.write(PlaySfx::ui(Sfx::LevelUp));
+        next_phase.set(Phase::LevelUp);
+    }
+}
+
+fn tick_timers(
+    time: Res<Time>,
+    mut combo: ResMut<Combo>,
+    mut vitals: ResMut<Vitals>,
+    mut stats: ResMut<RunStats>,
+) {
+    let dt = time.delta_secs();
+    stats.time += dt;
+    combo.timer = (combo.timer - dt).max(0.0);
+    if combo.timer <= 0.0 {
+        combo.count = 0;
+    }
+    vitals.dmg_boost = (vitals.dmg_boost - dt).max(0.0);
+    vitals.speed_boost = (vitals.speed_boost - dt).max(0.0);
+    vitals.invuln = (vitals.invuln - dt).max(0.0);
+}
+
+pub struct ProgressionPlugin;
+
+impl Plugin for ProgressionPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Upgrades>()
+            .init_resource::<Progress>()
+            .init_resource::<Combo>()
+            .init_resource::<LevelUpChoices>()
+            .add_systems(
+                Update,
+                (tick_timers, process_kills).chain().in_set(Sim::Resolve),
+            );
+    }
+}

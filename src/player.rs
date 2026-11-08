@@ -1,0 +1,385 @@
+//! Player input, movement (run, jump, slide, dash), damage intake and the camera rig.
+
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::prelude::*;
+
+use crate::audio::Sfx;
+use crate::core::{
+    horizontal, BotMode, CameraFx, GameCamera, Hit, HitKind, Phase, PlaySfx, Player, PlayerHit,
+    PlayerInput, Settings, Sim, Vitals, COVER_H, EYE_H, GRAVITY, PLAYER_RADIUS, WALL_H,
+};
+use crate::enemy::Enemy;
+use crate::level::Level;
+use crate::progression::Upgrades;
+
+const RUN_SPEED: f32 = 9.0;
+
+#[allow(clippy::too_many_arguments)]
+fn gather_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    settings: Res<Settings>,
+    cam_fx: Res<CameraFx>,
+    bot: Option<Res<BotMode>>,
+    mut input: ResMut<PlayerInput>,
+) {
+    if bot.is_some() {
+        return;
+    }
+    let mut axis = Vec2::ZERO;
+    if keys.pressed(KeyCode::KeyW) {
+        axis.y += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyS) {
+        axis.y -= 1.0;
+    }
+    if keys.pressed(KeyCode::KeyD) {
+        axis.x += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyA) {
+        axis.x -= 1.0;
+    }
+    let zoom = if cam_fx.zoom { 0.4 } else { 1.0 };
+    let select = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+    ]
+    .iter()
+    .position(|k| keys.just_pressed(*k));
+    *input = PlayerInput {
+        axis,
+        look: motion.delta * 0.0022 * settings.sensitivity * zoom,
+        jump_pressed: keys.just_pressed(KeyCode::Space),
+        jump_held: keys.pressed(KeyCode::Space),
+        sprint: keys.pressed(KeyCode::ShiftLeft),
+        slide_pressed: keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC),
+        slide_held: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::KeyC),
+        dash: keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE),
+        fire_pressed: mouse.just_pressed(MouseButton::Left),
+        fire_held: mouse.pressed(MouseButton::Left),
+        aim_held: mouse.pressed(MouseButton::Right),
+        reload: keys.just_pressed(KeyCode::KeyR),
+        melee: keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::KeyV),
+        select,
+        scroll: -(scroll.delta.y.signum() as i32) * (scroll.delta.y != 0.0) as i32,
+    };
+}
+
+#[allow(clippy::too_many_arguments)]
+fn player_move(
+    time: Res<Time>,
+    input: Res<PlayerInput>,
+    level: Res<Level>,
+    up: Res<Upgrades>,
+    mut vitals: ResMut<Vitals>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut sfx: EventWriter<PlaySfx>,
+    mut hits: EventWriter<Hit>,
+    mut q: Query<(&mut Transform, &mut Player)>,
+    enemies: Query<(Entity, &Transform, &Enemy), Without<Player>>,
+) {
+    let Ok((mut tf, mut pl)) = q.single_mut() else {
+        return;
+    };
+    let dt = time.delta_secs().min(0.05);
+
+    pl.yaw -= input.look.x;
+    pl.pitch = (pl.pitch - input.look.y).clamp(-1.5, 1.5);
+    pl.dash_cd = (pl.dash_cd - dt).max(0.0);
+    pl.dash_t = (pl.dash_t - dt).max(0.0);
+    pl.melee_cd = (pl.melee_cd - dt).max(0.0);
+    pl.coyote -= dt;
+    pl.jump_buffer -= dt;
+    pl.slide_t = (pl.slide_t - dt).max(0.0);
+
+    let rot = Quat::from_rotation_y(pl.yaw);
+    let forward = rot * Vec3::NEG_Z;
+    let right = rot * Vec3::X;
+    let wish = (forward * input.axis.y + right * input.axis.x).normalize_or_zero();
+    let sprinting = input.sprint && input.axis.y > 0.1;
+    let speed = RUN_SPEED
+        * up.speed
+        * if vitals.speed_boost > 0.0 { 1.35 } else { 1.0 }
+        * if sprinting { 1.3 } else { 1.0 };
+
+    let mut vel = pl.vel;
+    let mut vel_h = horizontal(vel);
+
+    if input.dash && pl.dash_cd <= 0.0 && pl.dash_t <= 0.0 {
+        pl.dash_dir = if wish != Vec3::ZERO {
+            wish
+        } else {
+            horizontal(forward).normalize_or_zero()
+        };
+        pl.dash_t = 0.17;
+        pl.dash_cd = 1.5 * up.dash_cd;
+        pl.slide_t = 0.0;
+        vitals.invuln = vitals.invuln.max(0.3);
+        cam_fx.fov_kick += 12.0;
+        sfx.write(PlaySfx::ui(Sfx::Dash));
+    }
+
+    if input.jump_pressed {
+        pl.jump_buffer = 0.12;
+    }
+    if input.jump_held && pl.grounded {
+        pl.jump_buffer = pl.jump_buffer.max(0.05);
+    }
+
+    if input.slide_pressed
+        && pl.grounded
+        && pl.slide_t <= 0.0
+        && pl.dash_t <= 0.0
+        && vel_h.length() > 4.5
+    {
+        pl.slide_t = 0.9 + 0.25 * (up.slide - 1.0);
+        vel_h = vel_h.normalize() * vel_h.length().max(speed * 1.55).max(15.5);
+        cam_fx.fov_kick += 7.0;
+        sfx.write(PlaySfx::ui(Sfx::Slide));
+    }
+
+    if pl.dash_t > 0.0 {
+        vel_h = pl.dash_dir * 36.0;
+        vel.y = 0.0;
+    } else {
+        if pl.slide_t > 0.0 {
+            if !input.slide_held && pl.slide_t > 0.15 {
+                pl.slide_t = 0.15;
+            }
+            let before = vel_h.length();
+            vel_h *= (1.0 - 1.05 * dt).max(0.0);
+            vel_h += wish * 7.0 * dt;
+            if vel_h.length() > before {
+                vel_h = vel_h.normalize_or_zero() * before;
+            }
+            if vel_h.length() < 5.0 {
+                pl.slide_t = 0.0;
+            }
+        } else if pl.grounded {
+            let rate = if vel_h.length() > speed * 1.05 {
+                18.0
+            } else {
+                80.0
+            };
+            vel_h = vel_h.move_towards(wish * speed, rate * dt);
+        } else {
+            let cur = vel_h.dot(wish);
+            let add = (speed * 0.85 - cur).clamp(0.0, 48.0 * dt);
+            vel_h += wish * add;
+        }
+        vel.y -= GRAVITY * dt;
+    }
+
+    if pl.jump_buffer > 0.0 && (pl.grounded || pl.coyote > 0.0) && pl.dash_t <= 0.0 {
+        vel.y = 9.8;
+        if pl.slide_t > 0.0 {
+            vel_h *= 1.1;
+            pl.slide_t = 0.0;
+        }
+        pl.grounded = false;
+        pl.coyote = 0.0;
+        pl.jump_buffer = 0.0;
+        sfx.write(PlaySfx::ui(Sfx::Jump));
+    }
+
+    vel.x = vel_h.x;
+    vel.z = vel_h.z;
+
+    let pos = tf.translation;
+    let delta = Vec3::new(vel.x, 0.0, vel.z) * dt;
+    let (mut np, blocked) = level.slide_move(pos, delta, PLAYER_RADIUS);
+    if (np.x - pos.x - delta.x).abs() > 1e-4 {
+        vel.x = 0.0;
+    }
+    if (np.z - pos.z - delta.z).abs() > 1e-4 {
+        vel.z = 0.0;
+    }
+    if blocked
+        && !pl.grounded
+        && input.jump_held
+        && pos.y > 0.3
+        && pos.y < COVER_H
+        && !level.solid_at(pos.x + delta.x, pos.z + delta.z, PLAYER_RADIUS, COVER_H)
+    {
+        vel.y = vel.y.max(6.5);
+    }
+
+    let ground = level.ground_at(np.x, np.z, PLAYER_RADIUS, pos.y);
+    let mut y = pos.y + vel.y * dt;
+    if vel.y <= 0.0 && y <= ground {
+        if !pl.grounded && (pl.air_time > 0.3 || vel.y < -10.0) {
+            sfx.write(PlaySfx::ui(Sfx::Land));
+            cam_fx.shake((-vel.y / 40.0).clamp(0.05, 0.3));
+        }
+        y = ground;
+        vel.y = 0.0;
+        pl.grounded = true;
+        pl.coyote = 0.1;
+        pl.air_time = 0.0;
+    } else {
+        pl.grounded = false;
+        pl.air_time += dt;
+    }
+    if y + 1.8 > WALL_H {
+        y = WALL_H - 1.8;
+        vel.y = vel.y.min(0.0);
+    }
+    np.y = y;
+    tf.translation = np;
+    tf.rotation = Quat::from_rotation_y(pl.yaw);
+    pl.vel = vel;
+
+    let speed_h = horizontal(vel).length();
+    if pl.grounded && speed_h > 3.0 && pl.slide_t <= 0.0 {
+        pl.step_t += speed_h * dt * 0.12;
+        pl.bob += speed_h * dt * 1.15;
+        if pl.step_t >= 1.0 {
+            pl.step_t = 0.0;
+            sfx.write(PlaySfx {
+                sfx: Sfx::Step,
+                pos: None,
+                volume: 0.5,
+            });
+        }
+    }
+    let roll_target = -input.axis.x * 0.035 + if pl.slide_t > 0.0 { 0.05 } else { 0.0 };
+    pl.roll += (roll_target - pl.roll) * (10.0 * dt).min(1.0);
+    let eye_target = if pl.slide_t > 0.0 { 0.8 } else { EYE_H };
+    pl.eye += (eye_target - pl.eye) * (14.0 * dt).min(1.0);
+
+    if pl.slide_t > 0.15 || pl.dash_t > 0.0 {
+        let sliding = pl.dash_t <= 0.0;
+        let dir = horizontal(vel).normalize_or_zero();
+        for (entity, etf, en) in &enemies {
+            if en.slide_cd > 0.0 || en.hp <= 0.0 {
+                continue;
+            }
+            let d = horizontal(etf.translation - np);
+            if d.length() < en.radius + PLAYER_RADIUS + 0.55
+                && (etf.translation.y - np.y).abs() < 1.6
+            {
+                hits.write(Hit {
+                    target: entity,
+                    damage: if sliding {
+                        42.0 * up.slide * up.damage
+                    } else {
+                        30.0 * up.damage
+                    },
+                    dir: (dir + Vec3::Y * 0.35).normalize_or_zero(),
+                    knockback: 20.0,
+                    headshot: false,
+                    point: etf.translation + Vec3::Y,
+                    kind: if sliding {
+                        HitKind::Slide
+                    } else {
+                        HitKind::Dash
+                    },
+                });
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn player_damage(
+    mut events: EventReader<PlayerHit>,
+    mut vitals: ResMut<Vitals>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut stats: ResMut<crate::core::RunStats>,
+    mut sfx: EventWriter<PlaySfx>,
+    mut next_phase: ResMut<NextState<Phase>>,
+    bot: Option<Res<BotMode>>,
+    mut player: Query<(&Transform, &mut Player)>,
+) {
+    let Ok((tf, mut pl)) = player.single_mut() else {
+        return;
+    };
+    for ev in events.read() {
+        if vitals.invuln > 0.0 {
+            continue;
+        }
+        let absorbed = vitals.armor.min(ev.damage * 0.6);
+        vitals.armor -= absorbed;
+        let dmg = ev.damage - absorbed;
+        vitals.hp -= dmg;
+        vitals.invuln = 0.08;
+        stats.damage_taken += dmg;
+        cam_fx.hurt = (cam_fx.hurt + 0.6).min(1.0);
+        cam_fx.shake(0.25);
+        sfx.write(PlaySfx::ui(Sfx::PlayerHurt));
+        if ev.knock > 0.0 {
+            let away = horizontal(tf.translation - ev.from).normalize_or_zero();
+            pl.vel += away * ev.knock + Vec3::Y * 1.5;
+        }
+        if vitals.hp <= 0.0 {
+            if bot.as_ref().is_some_and(|b| b.god) {
+                vitals.hp = vitals.max_hp;
+            } else {
+                vitals.hp = 0.0;
+                next_phase.set(Phase::Dead);
+                return;
+            }
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn camera_rig(
+    time: Res<Time>,
+    settings: Res<Settings>,
+    cam_fx: Res<CameraFx>,
+    player: Query<(&Transform, &Player), Without<GameCamera>>,
+    mut camera: Query<(&mut Transform, &mut Projection), With<GameCamera>>,
+) {
+    let (Ok((ptf, pl)), Ok((mut ctf, mut proj))) = (player.single(), camera.single_mut()) else {
+        return;
+    };
+    let t = time.elapsed_secs();
+    let dt = time.delta_secs();
+    let shake = cam_fx.trauma * cam_fx.trauma;
+    let bob = if pl.grounded && pl.slide_t <= 0.0 {
+        pl.bob.sin().abs() * 0.045 - 0.02
+    } else {
+        0.0
+    };
+    ctf.translation = pl.eye_pos(ptf.translation)
+        + Vec3::new((t * 53.0).sin(), (t * 61.0).cos(), (t * 47.0).sin()) * shake * 0.12
+        + Vec3::Y * bob;
+    let pitch = pl.pitch + cam_fx.recoil.to_radians() * 0.7 + (t * 71.0).sin() * shake * 0.05;
+    let yaw = pl.yaw + (t * 43.0).cos() * shake * 0.05;
+    let roll = pl.roll + (t * 57.0).sin() * shake * 0.08;
+    ctf.rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll);
+
+    let speed_h = horizontal(pl.vel).length();
+    let mut fov = settings.fov + cam_fx.fov_kick + (speed_h - 9.0).clamp(0.0, 8.0) * 0.8;
+    if pl.slide_t > 0.0 {
+        fov += 5.0;
+    }
+    if cam_fx.zoom {
+        fov = 28.0;
+    }
+    if let Projection::Perspective(p) = proj.as_mut() {
+        let current = p.fov.to_degrees();
+        let next = current + (fov - current) * (12.0 * dt).min(1.0);
+        p.fov = next.to_radians();
+    }
+}
+
+pub struct PlayerPlugin;
+
+impl Plugin for PlayerPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PlayerInput>()
+            .add_systems(Update, gather_input.in_set(Sim::Input))
+            .add_systems(Update, player_move.in_set(Sim::Move))
+            .add_systems(Update, player_damage.in_set(Sim::Resolve))
+            .add_systems(Update, camera_rig.in_set(Sim::Camera));
+    }
+}

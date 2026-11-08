@@ -1,0 +1,301 @@
+//! Rockets, enemy bullets and explosion damage resolution.
+
+use bevy::prelude::*;
+
+use crate::assets::GameAssets;
+use crate::core::{
+    Explode, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim, PLAYER_RADIUS,
+};
+use crate::enemy::Enemy;
+use crate::fx;
+use crate::level::Level;
+use crate::progression::Upgrades;
+use crate::props::Prop;
+
+#[derive(Component)]
+pub struct Projectile {
+    pub vel: Vec3,
+    pub damage: f32,
+    pub from_player: bool,
+    pub life: f32,
+    pub rocket: bool,
+    pub size: f32,
+}
+
+pub fn spawn_enemy_bullet(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    vel: Vec3,
+    damage: f32,
+    size: f32,
+    material: Handle<StandardMaterial>,
+) {
+    commands.spawn((
+        Mesh3d(assets.sphere.clone()),
+        MeshMaterial3d(material),
+        Transform::from_translation(pos).with_scale(Vec3::splat(size * 2.0)),
+        Projectile {
+            vel,
+            damage,
+            from_player: false,
+            life: 4.5,
+            rocket: false,
+            size,
+        },
+        LevelEntity,
+    ));
+}
+
+pub fn spawn_rocket(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    damage: f32,
+) {
+    let transform = Transform::from_translation(pos)
+        .looking_to(dir, Vec3::Y)
+        .with_scale(Vec3::new(0.16, 0.16, 0.55));
+    commands.spawn((
+        Mesh3d(assets.cube.clone()),
+        MeshMaterial3d(assets.gold.clone()),
+        transform,
+        Projectile {
+            vel: dir * 42.0,
+            damage,
+            from_player: true,
+            life: 4.0,
+            rocket: true,
+            size: 0.25,
+        },
+        LevelEntity,
+    ));
+}
+
+pub fn cylinder_contains(center: Vec3, radius: f32, height: f32, p: Vec3, pad: f32) -> bool {
+    let dx = p.x - center.x;
+    let dz = p.z - center.z;
+    dx * dx + dz * dz < (radius + pad) * (radius + pad)
+        && p.y > center.y - pad
+        && p.y < center.y + height + pad
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn projectile_update(
+    mut commands: Commands,
+    time: Res<Time>,
+    level: Res<Level>,
+    assets: Res<GameAssets>,
+    mut explosions: EventWriter<Explode>,
+    mut player_hits: EventWriter<PlayerHit>,
+    mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
+    player: Query<&Transform, (With<Player>, Without<Projectile>)>,
+    enemies: Query<(&Transform, &Enemy), Without<Projectile>>,
+    props: Query<(&Transform, &Prop), (Without<Projectile>, Without<Enemy>)>,
+) {
+    let dt = time.delta_secs();
+    let ptf = player.single().ok();
+    for (entity, mut tf, mut proj) in &mut projectiles {
+        proj.life -= dt;
+        if proj.life <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let steps = 3;
+        let step = proj.vel * dt / steps as f32;
+        let mut impact = false;
+        for _ in 0..steps {
+            let next = tf.translation + step;
+            if level.point_solid(next) {
+                impact = true;
+                break;
+            }
+            tf.translation = next;
+            if proj.from_player {
+                impact = enemies.iter().any(|(etf, e)| {
+                    cylinder_contains(etf.translation, e.radius, e.height, next, 0.2)
+                }) || props.iter().any(|(ptf, p)| {
+                    cylinder_contains(
+                        ptf.translation - Vec3::Y * p.height * 0.5,
+                        p.radius,
+                        p.height,
+                        next,
+                        0.15,
+                    )
+                });
+            } else if let Some(p) = ptf {
+                if cylinder_contains(p.translation, PLAYER_RADIUS, 1.75, next, proj.size) {
+                    player_hits.write(PlayerHit {
+                        damage: proj.damage,
+                        from: tf.translation - step * 3.0,
+                        knock: 0.0,
+                    });
+                    commands.entity(entity).despawn();
+                    impact = false;
+                    break;
+                }
+            }
+            if impact {
+                break;
+            }
+        }
+        if proj.rocket {
+            fx::burst(
+                &mut commands,
+                &assets,
+                &assets.smoke,
+                tf.translation,
+                -proj.vel.normalize_or_zero(),
+                1,
+                2.0,
+                0.28,
+                0.6,
+                -0.5,
+                false,
+            );
+            fx::burst(
+                &mut commands,
+                &assets,
+                &assets.fire,
+                tf.translation,
+                -proj.vel.normalize_or_zero(),
+                1,
+                3.0,
+                0.18,
+                0.25,
+                0.0,
+                false,
+            );
+        }
+        if impact {
+            if proj.rocket {
+                explosions.write(Explode {
+                    pos: tf.translation - proj.vel.normalize_or_zero() * 0.2,
+                    radius: 5.2,
+                    damage: proj.damage,
+                    by_player: true,
+                    force: 22.0,
+                });
+            } else {
+                fx::burst(
+                    &mut commands,
+                    &assets,
+                    &assets.red,
+                    tf.translation,
+                    Vec3::Y,
+                    4,
+                    3.0,
+                    0.08,
+                    0.3,
+                    6.0,
+                    false,
+                );
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn resolve_explosions(
+    mut events: EventReader<Explode>,
+    level: Res<Level>,
+    up: Res<Upgrades>,
+    mut hits: EventWriter<Hit>,
+    mut player_hits: EventWriter<PlayerHit>,
+    mut noise: EventWriter<Noise>,
+    enemies: Query<(Entity, &Transform, &Enemy)>,
+    props: Query<(Entity, &Transform, &Prop)>,
+    mut player: Query<(&Transform, &mut Player), (Without<Enemy>, Without<Prop>)>,
+) {
+    for ev in events.read() {
+        let (damage, radius) = if ev.by_player {
+            (
+                ev.damage * up.explosive,
+                ev.radius * (1.0 + 0.4 * (up.explosive - 1.0)),
+            )
+        } else {
+            (ev.damage, ev.radius)
+        };
+        noise.write(Noise {
+            pos: ev.pos,
+            radius: 40.0,
+        });
+        let friendly = if ev.by_player { 1.0 } else { 0.5 };
+        for (entity, tf, enemy) in &enemies {
+            let chest = tf.translation + Vec3::Y * enemy.height * 0.5;
+            let offset = chest - ev.pos;
+            let d = offset.length();
+            if d > radius + enemy.radius {
+                continue;
+            }
+            let falloff = (1.0 - (d / (radius + enemy.radius)).min(1.0) * 0.7).max(0.2);
+            let cover = if level.los(ev.pos + Vec3::Y * 0.4, chest) {
+                1.0
+            } else {
+                0.45
+            };
+            let dir = (offset + Vec3::Y * 0.6).normalize_or_zero();
+            hits.write(Hit {
+                target: entity,
+                damage: damage * falloff * cover * friendly,
+                dir,
+                knockback: ev.force * falloff,
+                headshot: false,
+                point: chest,
+                kind: HitKind::Explosion,
+            });
+        }
+        for (entity, tf, prop) in &props {
+            let offset = tf.translation - ev.pos;
+            let d = offset.length();
+            if d > radius + prop.radius {
+                continue;
+            }
+            let falloff = (1.0 - d / (radius + prop.radius)).max(0.2);
+            hits.write(Hit {
+                target: entity,
+                damage: damage * falloff,
+                dir: (offset + Vec3::Y).normalize_or_zero(),
+                knockback: ev.force * falloff * 1.5,
+                headshot: false,
+                point: tf.translation,
+                kind: HitKind::Explosion,
+            });
+        }
+        if let Ok((tf, mut pl)) = player.single_mut() {
+            let chest = tf.translation + Vec3::Y * 1.0;
+            let offset = chest - ev.pos;
+            let d = offset.length();
+            if d < radius + 0.5 {
+                let falloff = (1.0 - d / (radius + 0.5)).max(0.0);
+                let cover = if level.los(ev.pos + Vec3::Y * 0.4, chest) {
+                    1.0
+                } else {
+                    0.4
+                };
+                let self_scale = if ev.by_player { 0.22 } else { 1.0 };
+                if falloff * cover > 0.05 {
+                    player_hits.write(PlayerHit {
+                        damage: damage * falloff * cover * self_scale,
+                        from: ev.pos,
+                        knock: 0.0,
+                    });
+                }
+                let dir = (offset + Vec3::Y * 0.8).normalize_or_zero();
+                pl.vel += dir * ev.force * falloff * 0.9;
+                pl.grounded = false;
+            }
+        }
+    }
+}
+
+pub struct ProjectilePlugin;
+
+impl Plugin for ProjectilePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, projectile_update.in_set(Sim::Combat))
+            .add_systems(Update, resolve_explosions.in_set(Sim::Resolve));
+    }
+}

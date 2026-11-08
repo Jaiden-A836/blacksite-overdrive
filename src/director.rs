@@ -1,0 +1,691 @@
+//! Run lifecycle and the "director": builds each floor, spawns encounters, handles the exit portal.
+
+use bevy::ecs::system::SystemParam;
+use bevy::pbr::{DistanceFog, FogFalloff};
+use bevy::prelude::*;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+
+use crate::assets::{glow, matte, GameAssets};
+use crate::audio::{self, Music, Sfx, SoundBank};
+use crate::core::{
+    AppState, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunEntity,
+    RunStats, Settings, Sim, Vitals, CELL,
+};
+use crate::enemy::{spawn_enemy, Enemy, PlayerField};
+use crate::level::{self, cell_center, Level, RoomKind, THEMES};
+use crate::pickups::{spawn_pickup, PickupKind};
+use crate::progression::{Combo, Progress, Upgrades};
+use crate::props::{spawn_barrel, spawn_crate};
+use crate::weapons::{Arsenal, WeaponKind};
+
+/// Set to request a fresh floor to be generated next frame.
+#[derive(Resource, Default)]
+pub struct GenRequest(pub bool);
+
+#[derive(Resource)]
+pub struct RunSeed {
+    pub seed: u64,
+    pub theme_offset: usize,
+}
+
+#[derive(Resource, Default)]
+pub struct FloorState {
+    pub total: u32,
+    pub exit_open: bool,
+    pub exit_pos: Vec3,
+    pub ambush_done: Vec<bool>,
+    pub arena_alive: Vec<u32>,
+    pub timer: f32,
+    pub transition_t: f32,
+}
+
+#[derive(Component)]
+pub struct ExitPortal;
+
+#[derive(Component)]
+struct PortalRing;
+
+#[allow(clippy::too_many_arguments)]
+fn reset_run(
+    mut commands: Commands,
+    mut vitals: ResMut<Vitals>,
+    mut stats: ResMut<RunStats>,
+    mut progress: ResMut<Progress>,
+    mut upgrades: ResMut<Upgrades>,
+    mut arsenal: ResMut<Arsenal>,
+    mut combo: ResMut<Combo>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut gen: ResMut<GenRequest>,
+    mut floor: ResMut<FloorState>,
+) {
+    *vitals = Vitals::default();
+    *stats = RunStats::default();
+    *progress = Progress::default();
+    *upgrades = Upgrades::default();
+    *arsenal = Arsenal::default();
+    *combo = Combo::default();
+    *cam_fx = CameraFx::default();
+    *floor = FloorState::default();
+    let mut rng = rand::thread_rng();
+    commands.insert_resource(RunSeed {
+        seed: rng.gen(),
+        theme_offset: rng.gen_range(0..THEMES.len()),
+    });
+    commands.spawn((
+        Transform::default(),
+        Visibility::default(),
+        Player::new(0.0),
+        RunEntity,
+    ));
+    gen.0 = true;
+}
+
+fn cleanup_run(
+    mut commands: Commands,
+    run: Query<Entity, With<RunEntity>>,
+    level_entities: Query<Entity, With<LevelEntity>>,
+) {
+    for e in &run {
+        commands.entity(e).despawn();
+    }
+    for e in &level_entities {
+        commands.entity(e).despawn();
+    }
+    commands.remove_resource::<Level>();
+}
+
+fn to_restart(mut next: ResMut<NextState<AppState>>) {
+    next.set(AppState::Run);
+}
+
+fn hp_scale(diff: f32) -> f32 {
+    1.0 + 0.05 * diff
+}
+
+fn dmg_scale(diff: f32) -> f32 {
+    (1.0 + 0.03 * diff).min(2.5)
+}
+
+pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
+    stats.floor.saturating_sub(1) as f32 * 0.9
+        + (progress.level.saturating_sub(1)) as f32 * 0.25
+        + stats.time / 120.0 * 0.5
+        + stats.kills as f32 / 80.0
+}
+
+/// Pick enemy kinds for a room encounter. Returns (kind, elite) entries.
+fn compose_encounter(
+    rng: &mut impl Rng,
+    diff: f32,
+    budget: f32,
+    kind: RoomKind,
+) -> Vec<(EnemyKind, bool)> {
+    let mut out = Vec::new();
+    let elite_chance = ((diff - 3.0) * 0.04).clamp(0.0, 0.3);
+    let cost = |k: EnemyKind| match k {
+        EnemyKind::Grunt => 1.0,
+        EnemyKind::Rusher => 1.0,
+        EnemyKind::Bomber => 1.4,
+        EnemyKind::Marksman => 2.0,
+        EnemyKind::Heavy => 4.0,
+    };
+    let mut pool = vec![EnemyKind::Grunt, EnemyKind::Grunt];
+    if diff >= 0.4 {
+        pool.push(EnemyKind::Rusher);
+    }
+    if diff >= 1.5 {
+        pool.push(EnemyKind::Bomber);
+    }
+    if diff >= 2.0 {
+        pool.push(EnemyKind::Marksman);
+    }
+    if diff >= 3.0 {
+        pool.push(EnemyKind::Heavy);
+    }
+    let mut left = budget;
+    // Themed squads that make rooms play differently.
+    match rng.gen_range(0..4) {
+        0 if diff >= 3.0 => {
+            out.push((EnemyKind::Heavy, false));
+            left -= 4.0;
+        }
+        1 if diff >= 2.0 => {
+            out.push((EnemyKind::Marksman, false));
+            left -= 2.0;
+        }
+        2 if diff >= 0.4 => {
+            for _ in 0..3 {
+                out.push((EnemyKind::Rusher, false));
+                left -= 1.0;
+            }
+        }
+        _ => {}
+    }
+    while left > 0.5 && out.len() < 22 {
+        let k = pool[rng.gen_range(0..pool.len())];
+        if cost(k) > left + 1.0 {
+            continue;
+        }
+        left -= cost(k);
+        out.push((k, false));
+    }
+    for entry in out.iter_mut() {
+        if entry.0 != EnemyKind::Bomber && rng.gen::<f32>() < elite_chance {
+            entry.1 = true;
+        }
+    }
+    if kind == RoomKind::Elite {
+        let k = if diff >= 3.0 && rng.gen_bool(0.5) {
+            EnemyKind::Heavy
+        } else {
+            EnemyKind::Grunt
+        };
+        out.push((k, true));
+        out.push((EnemyKind::Rusher, true));
+        if diff >= 2.0 {
+            out.push((EnemyKind::Marksman, true));
+        }
+    }
+    out
+}
+
+#[derive(SystemParam)]
+struct GenEnv<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
+    ambient: ResMut<'w, AmbientLight>,
+    clear: ResMut<'w, ClearColor>,
+    field: ResMut<'w, PlayerField>,
+    cam_fx: ResMut<'w, CameraFx>,
+    settings: Res<'w, Settings>,
+    sfx: EventWriter<'w, PlaySfx>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn generate_floor(
+    mut commands: Commands,
+    mut gen: ResMut<GenRequest>,
+    seed: Res<RunSeed>,
+    assets: Res<GameAssets>,
+    mut stats: ResMut<RunStats>,
+    progress: Res<Progress>,
+    mut floor_state: ResMut<FloorState>,
+    mut env: GenEnv,
+    mut camera: Query<&mut DistanceFog, With<GameCamera>>,
+    mut player: Query<(&mut Transform, &mut Player)>,
+    old: Query<Entity, With<LevelEntity>>,
+    mut phase: Option<ResMut<NextState<Phase>>>,
+    music: Query<(Entity, &Music)>,
+    bank: Option<Res<SoundBank>>,
+) {
+    if !gen.0 {
+        return;
+    }
+    gen.0 = false;
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    stats.floor += 1;
+    let floor = stats.floor;
+    stats.floor_kills = 0;
+    let diff = difficulty(&stats, &progress);
+    let mut rng =
+        StdRng::seed_from_u64(seed.seed ^ (floor as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let theme_idx = (seed.theme_offset + floor as usize - 1) % THEMES.len();
+    let theme = &THEMES[theme_idx];
+    let level = level::generate(floor, theme_idx, &mut rng);
+
+    // Environment meshes.
+    let built = level::build_meshes(&level);
+    let wall_tex = env
+        .images
+        .add(level::make_texture(theme.wall, theme.wall_style, &mut rng));
+    let floor_tex = env.images.add(level::make_texture(
+        theme.floor,
+        theme.floor_style,
+        &mut rng,
+    ));
+    let ceil_tex = env.images.add(level::make_texture(theme.ceil, 1, &mut rng));
+    let textured = |tex: Handle<Image>| StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(tex),
+        perceptual_roughness: 1.0,
+        reflectance: 0.04,
+        ..default()
+    };
+    let lamp_color = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
+    let lamp_mat = glow(&mut env.materials, lamp_color);
+    for (mesh, mat) in [
+        (built.walls, textured(wall_tex)),
+        (built.floor, textured(floor_tex)),
+        (built.ceiling, textured(ceil_tex)),
+    ] {
+        commands.spawn((
+            Mesh3d(env.meshes.add(mesh)),
+            MeshMaterial3d(env.materials.add(mat)),
+            Transform::default(),
+            LevelEntity,
+        ));
+    }
+    commands.spawn((
+        Mesh3d(env.meshes.add(built.lamps)),
+        MeshMaterial3d(lamp_mat),
+        Transform::default(),
+        LevelEntity,
+    ));
+
+    let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
+    env.clear.0 = fog;
+    env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
+    env.ambient.brightness = 220.0;
+    if let Ok(mut f) = camera.single_mut() {
+        f.color = fog;
+        f.falloff = FogFalloff::Linear {
+            start: 8.0,
+            end: theme.fog_end,
+        };
+    }
+
+    // Cover blocks (crates and pillars of crates).
+    let cover_mat = matte(
+        &mut env.materials,
+        Color::srgb(theme.cover[0], theme.cover[1], theme.cover[2]),
+    );
+    let trim_mat = glow(
+        &mut env.materials,
+        Color::srgb(theme.trim[0], theme.trim[1], theme.trim[2]),
+    );
+    for z in 0..level.h {
+        for x in 0..level.w {
+            if level.tile(x, z) == level::Tile::Cover {
+                let c = cell_center(x, z);
+                commands
+                    .spawn((
+                        Mesh3d(assets.cube.clone()),
+                        MeshMaterial3d(cover_mat.clone()),
+                        Transform::from_xyz(c.x, crate::core::COVER_H * 0.5, c.z)
+                            .with_scale(Vec3::new(CELL - 0.4, crate::core::COVER_H, CELL - 0.4)),
+                        LevelEntity,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(assets.cube.clone()),
+                            MeshMaterial3d(trim_mat.clone()),
+                            Transform::from_xyz(0.0, 0.5, 0.0)
+                                .with_scale(Vec3::new(1.02, 0.06, 1.02)),
+                        ));
+                    });
+            }
+        }
+    }
+
+    // Lighting: a handful of shadowless point lights spread over rooms.
+    let light_color = Color::srgb(theme.light[0], theme.light[1], theme.light[2]);
+    for room in &level.rooms {
+        let spots = if room.area() > 100 { 3 } else { 1 };
+        for i in 0..spots {
+            let offset = if spots == 1 {
+                Vec3::ZERO
+            } else {
+                Vec3::new((i as f32 - 1.0) * 6.0, 0.0, (i as f32 - 1.0) * -4.0)
+            };
+            commands.spawn((
+                PointLight {
+                    color: light_color,
+                    intensity: 900_000.0,
+                    range: 30.0,
+                    shadows_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(room.center() + offset + Vec3::Y * 3.4),
+                LevelEntity,
+            ));
+        }
+    }
+
+    // Props.
+    let crate_mat = matte(&mut env.materials, Color::srgb(0.45, 0.32, 0.18));
+    let barrel_mat = matte(&mut env.materials, Color::srgb(0.7, 0.12, 0.1));
+    for (i, room) in level.rooms.iter().enumerate() {
+        if i == level.start_room {
+            continue;
+        }
+        let (crates, barrels) = match room.kind {
+            RoomKind::Storage => (rng.gen_range(6..10), rng.gen_range(1..4)),
+            RoomKind::Arena => (rng.gen_range(2..5), rng.gen_range(2..5)),
+            _ => (rng.gen_range(0..4), rng.gen_range(0..3)),
+        };
+        for _ in 0..crates {
+            if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
+                let size = rng.gen_range(0.8..1.3);
+                spawn_crate(&mut commands, &assets, crate_mat.clone(), p, size);
+            }
+        }
+        for _ in 0..barrels {
+            if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
+                spawn_barrel(&mut commands, &assets, barrel_mat.clone(), p);
+            }
+        }
+    }
+
+    // Player placement.
+    let start = level.rooms[level.start_room].center();
+    if let Ok((mut tf, mut pl)) = player.single_mut() {
+        tf.translation = start;
+        pl.vel = Vec3::ZERO;
+        pl.grounded = true;
+        pl.yaw = std::f32::consts::PI * 0.0;
+        // Face the exit room's direction.
+        let exit = level.rooms[level.exit_room].center();
+        let d = exit - start;
+        pl.yaw = (-d.x).atan2(-d.z);
+        pl.pitch = 0.0;
+    }
+
+    // Weapon cache: unowned weapons appear each floor; floor 1 hands one out immediately.
+    let mut cache_spots = Vec::new();
+    for (i, room) in level.rooms.iter().enumerate() {
+        if room.kind == RoomKind::Cache || (floor == 1 && i == level.start_room) {
+            cache_spots.push(room.center());
+        }
+    }
+    let order = [
+        WeaponKind::Shotgun,
+        WeaponKind::Rifle,
+        WeaponKind::Launcher,
+        WeaponKind::Sniper,
+        WeaponKind::Minigun,
+    ];
+    let mut weapon_iter = order
+        .iter()
+        .cycle()
+        .skip((floor as usize - 1) % order.len());
+    for (n, spot) in cache_spots.iter().enumerate() {
+        let kind = *weapon_iter.next().unwrap_or(&WeaponKind::Shotgun);
+        let at = if floor == 1
+            && n == cache_spots.len() - 1
+            && level.rooms[level.start_room].center() == *spot
+        {
+            *spot + Vec3::new(0.0, 0.0, 4.0)
+        } else {
+            *spot
+        };
+        spawn_pickup(&mut commands, &assets, PickupKind::Weapon(kind), at);
+        spawn_pickup(
+            &mut commands,
+            &assets,
+            PickupKind::Ammo,
+            at + Vec3::new(1.5, 0.0, 0.0),
+        );
+        spawn_pickup(
+            &mut commands,
+            &assets,
+            PickupKind::Health,
+            at + Vec3::new(-1.5, 0.0, 0.0),
+        );
+    }
+
+    // Encounters.
+    let mut total = 0;
+    let base_budget = 4.0 + diff * 1.4;
+    floor_state.ambush_done = vec![false; level.rooms.len()];
+    floor_state.arena_alive = vec![0; level.rooms.len()];
+    for (i, room) in level.rooms.iter().enumerate() {
+        let budget = match room.kind {
+            RoomKind::Start | RoomKind::Cache => continue,
+            RoomKind::Arena => base_budget * 1.2,
+            RoomKind::Exit => base_budget * 0.9,
+            RoomKind::Storage => base_budget * 0.6,
+            RoomKind::Elite | RoomKind::Combat => base_budget * (0.7 + room.area() as f32 / 120.0),
+        };
+        let squad = compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
+        for (kind, elite) in squad {
+            let margin = if kind == EnemyKind::Marksman { 0 } else { 1 };
+            let Some(p) = level.random_floor_in(room, &mut rng, margin) else {
+                continue;
+            };
+            spawn_enemy(
+                &mut commands,
+                &assets,
+                &mut env.materials,
+                kind,
+                elite,
+                p,
+                i,
+                hp_scale(diff),
+                dmg_scale(diff),
+                false,
+            );
+            total += 1;
+            if room.kind == RoomKind::Arena {
+                floor_state.arena_alive[i] += 1;
+            }
+        }
+    }
+    // A few wanderers already awake in the corridors keep the pace up on later floors.
+    for _ in 0..(floor.min(6)) {
+        let room = &level.rooms[rng.gen_range(1..level.rooms.len())];
+        if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
+            spawn_enemy(
+                &mut commands,
+                &assets,
+                &mut env.materials,
+                EnemyKind::Rusher,
+                false,
+                p,
+                0,
+                hp_scale(diff),
+                dmg_scale(diff),
+                true,
+            );
+            total += 1;
+        }
+    }
+    floor_state.total = total;
+    stats.floor_total = total;
+
+    // Exit portal.
+    let exit = level.rooms[level.exit_room].center();
+    floor_state.exit_pos = exit;
+    floor_state.exit_open = false;
+    floor_state.timer = 0.0;
+    let portal_mat = glow(&mut env.materials, Color::srgb(1.0, 0.15, 0.1));
+    commands
+        .spawn((
+            Transform::from_translation(exit),
+            Visibility::default(),
+            ExitPortal,
+            LevelEntity,
+        ))
+        .with_children(|p| {
+            for i in 0..3 {
+                p.spawn((
+                    Mesh3d(assets.cylinder.clone()),
+                    MeshMaterial3d(portal_mat.clone()),
+                    Transform::from_xyz(0.0, 0.1 + i as f32 * 1.0, 0.0).with_scale(Vec3::new(
+                        2.6 - i as f32 * 0.4,
+                        0.08,
+                        2.6 - i as f32 * 0.4,
+                    )),
+                    PortalRing,
+                ));
+            }
+            p.spawn((
+                PointLight {
+                    color: Color::srgb(1.0, 0.2, 0.15),
+                    intensity: 1_500_000.0,
+                    range: 18.0,
+                    shadows_enabled: false,
+                    ..default()
+                },
+                Transform::from_xyz(0.0, 1.5, 0.0),
+            ));
+        });
+
+    env.field.data.clear();
+    env.cam_fx
+        .say(format!("SECTOR {floor:02} // {}", theme.name));
+    if let Some(bank) = bank {
+        audio::switch_track(&mut commands, &bank, &env.settings, &music, floor);
+    }
+    env.sfx.write(PlaySfx::ui(Sfx::Switch));
+    commands.insert_resource(level);
+    if let Some(phase) = phase.as_mut() {
+        phase.set(Phase::Playing);
+    }
+}
+
+/// Exit logic, ambushes and arena clears.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn floor_logic(
+    mut commands: Commands,
+    time: Res<Time>,
+    level: Res<Level>,
+    assets: Res<GameAssets>,
+    stats: Res<RunStats>,
+    progress: Res<Progress>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut floor: ResMut<FloorState>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut sfx: EventWriter<PlaySfx>,
+    mut next_phase: ResMut<NextState<Phase>>,
+    player: Query<&Transform, With<Player>>,
+    enemies: Query<&Enemy>,
+    mut rings: Query<
+        (&mut Transform, &mut MeshMaterial3d<StandardMaterial>),
+        (With<PortalRing>, Without<Player>),
+    >,
+) {
+    let Ok(ptf) = player.single() else {
+        return;
+    };
+    let dt = time.delta_secs();
+    floor.timer += dt;
+    let diff = difficulty(&stats, &progress);
+
+    let alive = enemies.iter().count() as u32;
+    let needed = (floor.total as f32 * 0.65).ceil() as u32;
+    let dead = floor.total.saturating_sub(alive);
+    if !floor.exit_open && dead >= needed {
+        floor.exit_open = true;
+        cam_fx.say("EXIT UNLOCKED");
+        sfx.write(PlaySfx::ui(Sfx::PortalOpen));
+        let green = glow(&mut materials, Color::srgb(0.2, 1.0, 0.4));
+        for (_, mut mat) in &mut rings {
+            mat.0 = green.clone();
+        }
+    }
+    let t = time.elapsed_secs();
+    for (i, (mut tf, _)) in rings.iter_mut().enumerate() {
+        tf.rotate_y(dt * (1.0 + i as f32));
+        tf.translation.y = 0.2 + i as f32 * 0.9 + (t * 2.0 + i as f32).sin() * 0.08;
+    }
+
+    // Ambush: stepping into an untriggered arena spawns a reinforcement wave around the player.
+    if let Some(room_idx) = level.room_at(ptf.translation) {
+        let room = &level.rooms[room_idx];
+        if room.kind == RoomKind::Arena && !floor.ambush_done[room_idx] {
+            floor.ambush_done[room_idx] = true;
+            cam_fx.say("AMBUSH!");
+            let mut rng = rand::thread_rng();
+            let squad = compose_encounter(&mut rng, diff, 4.0 + diff * 0.9, RoomKind::Arena);
+            for (kind, elite) in squad {
+                if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
+                    if p.distance(ptf.translation) < 8.0 {
+                        continue;
+                    }
+                    spawn_enemy(
+                        &mut commands,
+                        &assets,
+                        &mut materials,
+                        kind,
+                        elite,
+                        p,
+                        room_idx,
+                        hp_scale(diff),
+                        dmg_scale(diff),
+                        true,
+                    );
+                    floor.total += 1;
+                    floor.arena_alive[room_idx] += 1;
+                    crate::fx::flash_light(
+                        &mut commands,
+                        p + Vec3::Y,
+                        Color::srgb(0.4, 0.8, 1.0),
+                        2_000_000.0,
+                        0.5,
+                        10.0,
+                    );
+                    crate::fx::burst(
+                        &mut commands,
+                        &assets,
+                        &assets.cyan,
+                        p + Vec3::Y,
+                        Vec3::Y,
+                        12,
+                        6.0,
+                        0.15,
+                        0.6,
+                        3.0,
+                        false,
+                    );
+                }
+            }
+        }
+    }
+
+    if floor.exit_open {
+        let d = Vec3::new(
+            ptf.translation.x - floor.exit_pos.x,
+            0.0,
+            ptf.translation.z - floor.exit_pos.z,
+        )
+        .length();
+        if d < 2.0 {
+            floor.transition_t = 0.0;
+            next_phase.set(Phase::Transition);
+        }
+    }
+}
+
+fn transition_tick(
+    time: Res<Time>,
+    mut floor: ResMut<FloorState>,
+    mut gen: ResMut<GenRequest>,
+    mut stats: ResMut<RunStats>,
+    mut vitals: ResMut<Vitals>,
+    mut arsenal: ResMut<Arsenal>,
+    up: Res<Upgrades>,
+) {
+    let before = floor.transition_t;
+    floor.transition_t += time.delta_secs();
+    if before < 1.6 && floor.transition_t >= 1.6 && !gen.0 {
+        // Clearing a floor rewards a bounty and a partial resupply.
+        stats.score += 500 * stats.floor as u64;
+        vitals.hp = (vitals.hp + vitals.max_hp * 0.25).min(vitals.max_hp);
+        arsenal.add_ammo_all(0.25, up.ammo);
+        gen.0 = true;
+    }
+}
+
+pub struct DirectorPlugin;
+
+impl Plugin for DirectorPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<GenRequest>()
+            .init_resource::<FloorState>()
+            .insert_resource(AmbientLight {
+                color: Color::WHITE,
+                brightness: 200.0,
+                ..default()
+            })
+            .add_systems(OnEnter(AppState::Run), reset_run)
+            .add_systems(OnExit(AppState::Run), cleanup_run)
+            .add_systems(OnEnter(AppState::Restart), to_restart)
+            .add_systems(Update, generate_floor.run_if(in_state(AppState::Run)))
+            .add_systems(Update, floor_logic.in_set(Sim::Resolve))
+            .add_systems(Update, transition_tick.run_if(in_state(Phase::Transition)));
+    }
+}

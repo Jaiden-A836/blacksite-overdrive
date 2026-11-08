@@ -1,0 +1,74 @@
+//! Shared meshes and materials used for props, particles, enemies and viewmodels.
+
+use bevy::prelude::*;
+
+#[derive(Resource)]
+pub struct GameAssets {
+    pub cube: Handle<Mesh>,
+    pub sphere: Handle<Mesh>,
+    pub cylinder: Handle<Mesh>,
+    pub spark: Handle<StandardMaterial>,
+    pub fire: Handle<StandardMaterial>,
+    pub blood: Handle<StandardMaterial>,
+    pub smoke: Handle<StandardMaterial>,
+    pub white: Handle<StandardMaterial>,
+    pub cyan: Handle<StandardMaterial>,
+    pub green: Handle<StandardMaterial>,
+    pub red: Handle<StandardMaterial>,
+    pub debris: Handle<StandardMaterial>,
+    pub gold: Handle<StandardMaterial>,
+    pub gun_dark: Handle<StandardMaterial>,
+    pub gun_mid: Handle<StandardMaterial>,
+    pub head: Handle<StandardMaterial>,
+}
+
+pub fn glow(materials: &mut Assets<StandardMaterial>, color: Color) -> Handle<StandardMaterial> {
+    let linear = color.to_linear();
+    materials.add(StandardMaterial {
+        base_color: color,
+        emissive: linear * 2.0,
+        unlit: true,
+        ..default()
+    })
+}
+
+pub fn matte(materials: &mut Assets<StandardMaterial>, color: Color) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: color,
+        perceptual_roughness: 1.0,
+        metallic: 0.0,
+        reflectance: 0.05,
+        ..default()
+    })
+}
+
+pub fn setup_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let assets = GameAssets {
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        sphere: meshes.add(
+            Sphere::new(0.5)
+                .mesh()
+                .ico(1)
+                .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(8, 6)),
+        ),
+        cylinder: meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10)),
+        spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
+        fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
+        blood: glow(&mut materials, Color::srgb(0.75, 0.04, 0.05)),
+        smoke: glow(&mut materials, Color::srgb(0.25, 0.25, 0.27)),
+        white: glow(&mut materials, Color::srgb(1.0, 1.0, 1.0)),
+        cyan: glow(&mut materials, Color::srgb(0.2, 0.9, 1.0)),
+        green: glow(&mut materials, Color::srgb(0.2, 1.0, 0.4)),
+        red: glow(&mut materials, Color::srgb(1.0, 0.1, 0.1)),
+        debris: matte(&mut materials, Color::srgb(0.3, 0.28, 0.25)),
+        gold: glow(&mut materials, Color::srgb(1.0, 0.78, 0.15)),
+        gun_dark: matte(&mut materials, Color::srgb(0.12, 0.12, 0.14)),
+        gun_mid: matte(&mut materials, Color::srgb(0.32, 0.33, 0.36)),
+        head: matte(&mut materials, Color::srgb(0.75, 0.6, 0.5)),
+    };
+    commands.insert_resource(assets);
+}
