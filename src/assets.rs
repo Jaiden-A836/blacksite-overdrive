@@ -10,6 +10,8 @@ pub struct GameAssets {
     pub spark: Handle<StandardMaterial>,
     pub fire: Handle<StandardMaterial>,
     pub blood: Handle<StandardMaterial>,
+    /// Flat matte pools / wall smears (not emissive).
+    pub blood_pool: Handle<StandardMaterial>,
     pub smoke: Handle<StandardMaterial>,
     pub white: Handle<StandardMaterial>,
     pub cyan: Handle<StandardMaterial>,
@@ -60,6 +62,7 @@ pub fn setup_assets(
         spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
         fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
         blood: glow(&mut materials, Color::srgb(0.75, 0.04, 0.05)),
+        blood_pool: matte(&mut materials, Color::srgb(0.45, 0.02, 0.03)),
         smoke: glow(&mut materials, Color::srgb(0.25, 0.25, 0.27)),
         white: glow(&mut materials, Color::srgb(1.0, 1.0, 1.0)),
         cyan: glow(&mut materials, Color::srgb(0.2, 0.9, 1.0)),

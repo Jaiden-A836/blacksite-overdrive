@@ -9,7 +9,7 @@ use crate::audio::Sfx;
 use crate::core::{
     horizontal, CameraFx, EnemyKind, Explode, Hit, HitKind, Kill, PlaySfx, Vitals, GRAVITY,
 };
-use crate::fx;
+use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
 
@@ -17,7 +17,9 @@ use crate::pickups::{spawn_pickup, PickupKind};
 pub(super) fn enemy_hits(
     mut commands: Commands,
     assets: Res<GameAssets>,
+    level: Res<Level>,
     vitals: Res<Vitals>,
+    mut gore: ResMut<GoreBudget>,
     mut hits: EventReader<Hit>,
     mut kills: EventWriter<Kill>,
     mut explosions: EventWriter<Explode>,
@@ -81,24 +83,21 @@ pub(super) fn enemy_hits(
             hit.dir,
             hit.headshot || hit.kind == HitKind::Finisher,
         );
-        fx::burst(
+        let gore_n = if hit.kind == HitKind::Finisher {
+            14
+        } else if hit.headshot {
+            9
+        } else {
+            5
+        };
+        fx::gore_burst(
             &mut commands,
             &assets,
-            &assets.blood,
+            &level,
+            &mut gore,
             hit.point,
             -hit.dir,
-            if hit.kind == HitKind::Finisher {
-                16
-            } else if hit.headshot {
-                9
-            } else {
-                5
-            },
-            5.5,
-            0.11,
-            0.55,
-            14.0,
-            true,
+            gore_n,
         );
         cam_fx.punch(0.06, if hit.headshot { 1.8 } else { 0.7 });
 
@@ -157,7 +156,15 @@ pub(super) fn enemy_hits(
         let launch = hit.dir * (hit.knockback * 1.05 + 6.0)
             + horizontal(en.vel) * 0.5
             + Vec3::Y * (3.5 + hit.knockback * 0.3);
-        fx::kill_burst(&mut commands, &assets, pos, hit.dir, kill_kind);
+        fx::kill_burst(
+            &mut commands,
+            &assets,
+            &level,
+            &mut gore,
+            pos,
+            hit.dir,
+            kill_kind,
+        );
         commands
             .entity(hit.target)
             .remove::<Enemy>()

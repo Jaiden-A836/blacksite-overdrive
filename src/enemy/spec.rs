@@ -31,7 +31,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Grunt => Spec {
             radius: 0.42,
             height: 1.85,
-            hp: 38.0,
+            hp: 58.0,
             speed: 5.2,
             color: Color::srgb(0.62, 0.14, 0.12),
             eye: Color::srgb(1.0, 0.8, 0.2),
@@ -41,7 +41,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Rusher => Spec {
             radius: 0.36,
             height: 1.6,
-            hp: 26.0,
+            hp: 36.0,
             speed: 9.2,
             color: Color::srgb(0.95, 0.45, 0.08),
             eye: Color::srgb(1.0, 0.1, 0.1),
@@ -51,7 +51,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Heavy => Spec {
             radius: 0.78,
             height: 2.8,
-            hp: 220.0,
+            hp: 280.0,
             speed: 3.0,
             color: Color::srgb(0.22, 0.28, 0.5),
             eye: Color::srgb(0.2, 0.9, 1.0),
@@ -61,7 +61,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Marksman => Spec {
             radius: 0.38,
             height: 2.0,
-            hp: 34.0,
+            hp: 52.0,
             speed: 4.5,
             color: Color::srgb(0.12, 0.55, 0.42),
             eye: Color::srgb(1.0, 0.1, 0.2),
@@ -71,7 +71,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Bomber => Spec {
             radius: 0.45,
             height: 1.7,
-            hp: 24.0,
+            hp: 42.0,
             speed: 7.6,
             color: Color::srgb(0.9, 0.78, 0.12),
             eye: Color::srgb(1.0, 0.3, 0.0),
@@ -81,7 +81,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Swarm => Spec {
             radius: 0.28,
             height: 1.1,
-            hp: 14.0,
+            hp: 18.0,
             speed: 10.5,
             color: Color::srgb(0.75, 0.2, 0.55),
             eye: Color::srgb(1.0, 0.4, 0.9),
@@ -91,7 +91,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Spitter => Spec {
             radius: 0.44,
             height: 1.75,
-            hp: 40.0,
+            hp: 64.0,
             speed: 4.8,
             color: Color::srgb(0.25, 0.7, 0.15),
             eye: Color::srgb(0.6, 1.0, 0.2),
@@ -101,7 +101,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Stalker => Spec {
             radius: 0.34,
             height: 1.9,
-            hp: 30.0,
+            hp: 48.0,
             speed: 7.8,
             color: Color::srgb(0.08, 0.08, 0.12),
             eye: Color::srgb(0.9, 0.1, 1.0),
@@ -111,7 +111,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Berserker => Spec {
             radius: 0.48,
             height: 2.1,
-            hp: 70.0,
+            hp: 110.0,
             speed: 6.2,
             color: Color::srgb(0.85, 0.05, 0.05),
             eye: Color::srgb(1.0, 0.85, 0.1),
@@ -121,7 +121,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Shield => Spec {
             radius: 0.6,
             height: 2.2,
-            hp: 140.0,
+            hp: 190.0,
             speed: 3.4,
             color: Color::srgb(0.35, 0.4, 0.55),
             eye: Color::srgb(0.4, 0.8, 1.0),
@@ -131,7 +131,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Drone => Spec {
             radius: 0.4,
             height: 1.4,
-            hp: 28.0,
+            hp: 44.0,
             speed: 6.8,
             color: Color::srgb(0.15, 0.45, 0.75),
             eye: Color::srgb(0.2, 1.0, 1.0),
@@ -141,12 +141,52 @@ pub fn spec(kind: EnemyKind) -> Spec {
         EnemyKind::Bruiser => Spec {
             radius: 0.7,
             height: 2.5,
-            hp: 160.0,
+            hp: 210.0,
             speed: 4.2,
             color: Color::srgb(0.45, 0.2, 0.1),
             eye: Color::srgb(1.0, 0.5, 0.1),
             scale: 1.35,
             resist: 0.5,
+        },
+        EnemyKind::Cannon => Spec {
+            radius: 0.85,
+            height: 2.4,
+            hp: 240.0,
+            speed: 2.2,
+            color: Color::srgb(0.55, 0.12, 0.18),
+            eye: Color::srgb(1.0, 0.35, 0.1),
+            scale: 1.55,
+            resist: 0.4,
+        },
+        EnemyKind::Leaper => Spec {
+            radius: 0.4,
+            height: 1.55,
+            hp: 46.0,
+            speed: 8.4,
+            color: Color::srgb(0.2, 0.85, 0.55),
+            eye: Color::srgb(0.1, 1.0, 0.6),
+            scale: 0.92,
+            resist: 1.2,
+        },
+        EnemyKind::Warden => Spec {
+            radius: 0.95,
+            height: 3.1,
+            hp: 420.0,
+            speed: 2.6,
+            color: Color::srgb(0.45, 0.08, 0.55),
+            eye: Color::srgb(1.0, 0.2, 0.9),
+            scale: 1.7,
+            resist: 0.3,
+        },
+        EnemyKind::Phantom => Spec {
+            radius: 0.32,
+            height: 1.85,
+            hp: 40.0,
+            speed: 8.6,
+            color: Color::srgb(0.15, 0.2, 0.35),
+            eye: Color::srgb(0.4, 0.9, 1.0),
+            scale: 0.9,
+            resist: 1.3,
         },
     }
 }
@@ -165,6 +205,10 @@ pub fn kind_name(kind: EnemyKind) -> &'static str {
         EnemyKind::Shield => "SHIELD",
         EnemyKind::Drone => "DRONE",
         EnemyKind::Bruiser => "BRUISER",
+        EnemyKind::Cannon => "CANNON",
+        EnemyKind::Leaper => "LEAPER",
+        EnemyKind::Warden => "WARDEN",
+        EnemyKind::Phantom => "PHANTOM",
     }
 }
 
@@ -172,7 +216,12 @@ pub fn roll_variant(rng: &mut impl Rng, kind: EnemyKind) -> Variant {
     // Swarm stays small; heavies stay chunky. Everything else gets wild mutations.
     let wild = !matches!(
         kind,
-        EnemyKind::Swarm | EnemyKind::Heavy | EnemyKind::Shield | EnemyKind::Bruiser
+        EnemyKind::Swarm
+            | EnemyKind::Heavy
+            | EnemyKind::Shield
+            | EnemyKind::Bruiser
+            | EnemyKind::Cannon
+            | EnemyKind::Warden
     );
     let size = if wild {
         rng.gen_range(0.82..1.28)

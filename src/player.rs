@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::audio::Sfx;
 use crate::core::{
     horizontal, BotMode, CameraFx, GameCamera, Hit, HitKind, Phase, PlaySfx, Player, PlayerHit,
-    PlayerInput, Settings, Sim, Vitals, COVER_H, EYE_H, GRAVITY, PLAYER_RADIUS, WALL_H,
+    PlayerInput, Settings, Sim, Vitals, AIR_JUMPS, COVER_H, EYE_H, GRAVITY, PLAYER_RADIUS, WALL_H,
 };
 use crate::enemy::Enemy;
 use crate::level::Level;
@@ -103,6 +103,10 @@ fn player_move(
     pl.coyote -= dt;
     pl.jump_buffer -= dt;
     pl.slide_t = (pl.slide_t - dt).max(0.0);
+    pl.wall_coyote = (pl.wall_coyote - dt).max(0.0);
+    if pl.wall_run_t > 0.0 {
+        pl.wall_run_t = (pl.wall_run_t - dt).max(0.0);
+    }
 
     let rot = Quat::from_rotation_y(pl.yaw);
     let forward = rot * Vec3::NEG_Z;
@@ -124,15 +128,16 @@ fn player_move(
             horizontal(forward).normalize_or_zero()
         };
         pl.dash_t = 0.17;
-        pl.dash_cd = 1.5 * up.dash_cd;
+        pl.dash_cd = 1.15 * up.dash_cd;
         pl.slide_t = 0.0;
+        pl.wall_run_t = 0.0;
         vitals.invuln = vitals.invuln.max(0.3);
         cam_fx.fov_kick += 12.0;
         sfx.write(PlaySfx::ui(Sfx::Dash));
     }
 
     if input.jump_pressed {
-        pl.jump_buffer = 0.12;
+        pl.jump_buffer = 0.14;
     }
     if input.jump_held && pl.grounded {
         pl.jump_buffer = pl.jump_buffer.max(0.05);
@@ -150,9 +155,38 @@ fn player_move(
         sfx.write(PlaySfx::ui(Sfx::Slide));
     }
 
+    let wall_n = level.wall_normal_at(tf.translation, PLAYER_RADIUS);
+    let wall_running = pl.wall_run_t > 0.0;
+
     if pl.dash_t > 0.0 {
-        vel_h = pl.dash_dir * 36.0;
+        vel_h = pl.dash_dir * 38.0;
         vel.y = 0.0;
+    } else if wall_running {
+        if let Some(n) = wall_n {
+            pl.wall_normal = n;
+            pl.wall_coyote = 0.16;
+            let along = horizontal(wish - n * wish.dot(n));
+            let along = if along.length_squared() > 0.01 {
+                along.normalize()
+            } else {
+                let tangent = Vec3::new(-n.z, 0.0, n.x);
+                if forward.dot(tangent) >= 0.0 {
+                    tangent
+                } else {
+                    -tangent
+                }
+            };
+            let run_speed = speed * 1.35;
+            vel_h = along * run_speed - n * 1.5;
+            vel.y += (0.35 - vel.y) * (28.0 * dt).min(1.0);
+            pl.air_jumps = AIR_JUMPS;
+            cam_fx.fov_kick = cam_fx.fov_kick.max(4.0);
+        } else {
+            pl.wall_run_t = 0.0;
+        }
+        if !input.jump_held && input.axis.y < 0.1 {
+            pl.wall_run_t = 0.0;
+        }
     } else {
         if pl.slide_t > 0.0 {
             if !input.slide_held && pl.slide_t > 0.15 {
@@ -176,22 +210,82 @@ fn player_move(
             vel_h = vel_h.move_towards(wish * speed, rate * dt);
         } else {
             let cur = vel_h.dot(wish);
-            let add = (speed * 0.85 - cur).clamp(0.0, 48.0 * dt);
+            let add = (speed * 0.95 - cur).clamp(0.0, 56.0 * dt);
             vel_h += wish * add;
         }
         vel.y -= GRAVITY * dt;
     }
 
-    if pl.jump_buffer > 0.0 && (pl.grounded || pl.coyote > 0.0) && pl.dash_t <= 0.0 {
-        vel.y = 9.8;
-        if pl.slide_t > 0.0 {
-            vel_h *= 1.1;
-            pl.slide_t = 0.0;
+    // Start a wall-run when airborne beside a wall with forward speed.
+    if !pl.grounded
+        && pl.dash_t <= 0.0
+        && pl.wall_run_t <= 0.0
+        && pl.slide_t <= 0.0
+        && tf.translation.y > 0.45
+        && vel_h.length() > 5.5
+        && (input.jump_held || input.axis.y > 0.2)
+    {
+        if let Some(n) = wall_n {
+            let approach = if wish != Vec3::ZERO {
+                wish
+            } else {
+                horizontal(forward)
+            };
+            let into = (-n).dot(approach);
+            let along = horizontal(vel_h - n * vel_h.dot(n)).length();
+            if into > -0.15 && along > 3.5 {
+                pl.wall_run_t = 1.35;
+                pl.wall_normal = n;
+                pl.wall_coyote = 0.16;
+                pl.air_jumps = AIR_JUMPS;
+                cam_fx.fov_kick += 5.0;
+                sfx.write(PlaySfx::ui(Sfx::Slide));
+            }
         }
-        pl.grounded = false;
-        pl.coyote = 0.0;
-        pl.jump_buffer = 0.0;
-        sfx.write(PlaySfx::ui(Sfx::Jump));
+    }
+
+    // Jump: ground / coyote, wall-jump, then air-jump.
+    if pl.jump_buffer > 0.0 && pl.dash_t <= 0.0 {
+        let can_ground = pl.grounded || pl.coyote > 0.0;
+        let can_wall = pl.wall_run_t > 0.0 || pl.wall_coyote > 0.0;
+        if can_ground {
+            vel.y = 10.2;
+            if pl.slide_t > 0.0 {
+                vel_h *= 1.15;
+                pl.slide_t = 0.0;
+            }
+            pl.grounded = false;
+            pl.coyote = 0.0;
+            pl.jump_buffer = 0.0;
+            pl.air_jumps = AIR_JUMPS;
+            sfx.write(PlaySfx::ui(Sfx::Jump));
+        } else if can_wall {
+            let n = if pl.wall_normal.length_squared() > 0.1 {
+                pl.wall_normal.normalize()
+            } else {
+                wall_n.unwrap_or(horizontal(forward))
+            };
+            vel_h = horizontal(vel_h + n * 11.5 + wish * 3.0);
+            if vel_h.length() < 12.0 {
+                vel_h = vel_h.normalize_or_zero() * 12.0;
+            }
+            vel.y = 10.5;
+            pl.wall_run_t = 0.0;
+            pl.wall_coyote = 0.0;
+            pl.jump_buffer = 0.0;
+            pl.air_jumps = AIR_JUMPS;
+            cam_fx.fov_kick += 6.0;
+            sfx.write(PlaySfx::ui(Sfx::Jump));
+        } else if pl.air_jumps > 0 {
+            vel.y = 9.0;
+            if wish != Vec3::ZERO {
+                vel_h = vel_h.move_towards(wish * speed * 1.15, 8.0);
+            }
+            pl.air_jumps -= 1;
+            pl.jump_buffer = 0.0;
+            cam_fx.fov_kick += 3.0;
+            sfx.write(PlaySfx::ui(Sfx::Jump));
+        }
     }
 
     vel.x = vel_h.x;
@@ -201,19 +295,25 @@ fn player_move(
     let delta = Vec3::new(vel.x, 0.0, vel.z) * dt;
     let (mut np, blocked) = level.slide_move(pos, delta, PLAYER_RADIUS);
     if (np.x - pos.x - delta.x).abs() > 1e-4 {
-        vel.x = 0.0;
+        vel.x *= 0.2;
     }
     if (np.z - pos.z - delta.z).abs() > 1e-4 {
-        vel.z = 0.0;
+        vel.z *= 0.2;
     }
+    // Mantle onto cover / platforms while holding jump.
     if blocked
         && !pl.grounded
         && input.jump_held
-        && pos.y > 0.3
-        && pos.y < COVER_H
-        && !level.solid_at(pos.x + delta.x, pos.z + delta.z, PLAYER_RADIUS, COVER_H)
+        && pos.y > 0.25
+        && pos.y < COVER_H + 0.4
+        && !level.solid_at(
+            pos.x + delta.x,
+            pos.z + delta.z,
+            PLAYER_RADIUS,
+            COVER_H + 0.1,
+        )
     {
-        vel.y = vel.y.max(6.5);
+        vel.y = vel.y.max(7.0);
     }
 
     let ground = level.ground_at(np.x, np.z, PLAYER_RADIUS, pos.y);
@@ -226,8 +326,10 @@ fn player_move(
         y = ground;
         vel.y = 0.0;
         pl.grounded = true;
-        pl.coyote = 0.1;
+        pl.coyote = 0.12;
         pl.air_time = 0.0;
+        pl.air_jumps = AIR_JUMPS;
+        pl.wall_run_t = 0.0;
     } else {
         pl.grounded = false;
         pl.air_time += dt;
@@ -254,7 +356,13 @@ fn player_move(
             });
         }
     }
-    let roll_target = -input.axis.x * 0.035 + if pl.slide_t > 0.0 { 0.05 } else { 0.0 };
+    let wall_lean = if pl.wall_run_t > 0.0 && pl.wall_normal.length_squared() > 0.1 {
+        let n = pl.wall_normal.normalize();
+        (n.x * forward.z - n.z * forward.x).clamp(-1.0, 1.0) * 0.12
+    } else {
+        0.0
+    };
+    let roll_target = -input.axis.x * 0.035 + if pl.slide_t > 0.0 { 0.05 } else { 0.0 } + wall_lean;
     pl.roll += (roll_target - pl.roll) * (10.0 * dt).min(1.0);
     let eye_target = if pl.slide_t > 0.0 { 0.8 } else { EYE_H };
     pl.eye += (eye_target - pl.eye) * (14.0 * dt).min(1.0);
@@ -370,6 +478,9 @@ fn camera_rig(
     let mut fov = settings.fov + cam_fx.fov_kick + (speed_h - 9.0).clamp(0.0, 8.0) * 0.8;
     if pl.slide_t > 0.0 {
         fov += 5.0;
+    }
+    if pl.wall_run_t > 0.0 {
+        fov += 6.0;
     }
     if cam_fx.zoom {
         fov = 28.0;

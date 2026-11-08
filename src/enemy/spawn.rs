@@ -38,8 +38,10 @@ pub fn spawn_enemy(
     let accent = match kind {
         EnemyKind::Shield => glow(materials, Color::srgb(0.3, 0.7, 1.0)),
         EnemyKind::Spitter => glow(materials, Color::srgb(0.4, 1.0, 0.2)),
-        EnemyKind::Drone => glow(materials, Color::srgb(0.2, 0.9, 1.0)),
-        EnemyKind::Berserker => glow(materials, Color::srgb(1.0, 0.2, 0.05)),
+        EnemyKind::Drone | EnemyKind::Phantom => glow(materials, Color::srgb(0.2, 0.9, 1.0)),
+        EnemyKind::Berserker | EnemyKind::Cannon => glow(materials, Color::srgb(1.0, 0.2, 0.05)),
+        EnemyKind::Warden => glow(materials, Color::srgb(1.0, 0.2, 0.9)),
+        EnemyKind::Leaper => glow(materials, Color::srgb(0.2, 1.0, 0.55)),
         _ => assets.gun_dark.clone(),
     };
 
@@ -51,7 +53,10 @@ pub fn spawn_enemy(
         ))
         .with_children(|p| {
             let wide = match kind {
-                EnemyKind::Heavy | EnemyKind::Bruiser | EnemyKind::Shield => 1.4,
+                EnemyKind::Heavy | EnemyKind::Bruiser | EnemyKind::Shield | EnemyKind::Cannon => {
+                    1.4
+                }
+                EnemyKind::Warden => 1.65,
                 EnemyKind::Swarm => 0.75,
                 _ => 1.0,
             };
@@ -83,10 +88,14 @@ pub fn spawn_enemy(
             ));
             let gun_len = match kind {
                 EnemyKind::Marksman => 1.1,
-                EnemyKind::Heavy => 0.8,
-                EnemyKind::Rusher | EnemyKind::Swarm | EnemyKind::Stalker | EnemyKind::Bruiser => {
-                    0.15
-                }
+                EnemyKind::Heavy | EnemyKind::Cannon => 0.9,
+                EnemyKind::Rusher
+                | EnemyKind::Swarm
+                | EnemyKind::Stalker
+                | EnemyKind::Bruiser
+                | EnemyKind::Leaper
+                | EnemyKind::Phantom
+                | EnemyKind::Warden => 0.15,
                 EnemyKind::Spitter => 0.7,
                 EnemyKind::Drone => 0.45,
                 _ => 0.55,
@@ -123,6 +132,34 @@ pub fn spawn_enemy(
                     Mesh3d(assets.cube.clone()),
                     MeshMaterial3d(accent.clone()),
                     Transform::from_xyz(0.0, 1.35, 0.2).with_scale(Vec3::new(0.55, 0.35, 0.2)),
+                ));
+            }
+            if kind == EnemyKind::Cannon {
+                p.spawn((
+                    Mesh3d(assets.sphere.clone()),
+                    MeshMaterial3d(accent.clone()),
+                    Transform::from_xyz(0.0, 1.45, -0.55).with_scale(Vec3::splat(0.55)),
+                ));
+            }
+            if kind == EnemyKind::Warden {
+                p.spawn((
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(accent.clone()),
+                    Transform::from_xyz(0.0, 0.35, 0.0).with_scale(Vec3::new(1.1, 0.2, 1.1)),
+                ));
+            }
+            if kind == EnemyKind::Phantom {
+                p.spawn((
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(accent.clone()),
+                    Transform::from_xyz(0.0, 1.2, 0.0).with_scale(Vec3::new(0.5, 0.9, 0.15)),
+                ));
+            }
+            if kind == EnemyKind::Leaper {
+                p.spawn((
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(accent.clone()),
+                    Transform::from_xyz(0.0, 0.55, 0.15).with_scale(Vec3::new(0.45, 0.2, 0.55)),
                 ));
             }
             if elite {

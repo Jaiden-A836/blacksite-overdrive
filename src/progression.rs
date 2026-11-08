@@ -249,16 +249,17 @@ fn kill_value(kind: EnemyKind) -> (u64, f32) {
     match kind {
         EnemyKind::Swarm => (60, 6.0),
         EnemyKind::Grunt => (100, 10.0),
-        EnemyKind::Rusher => (90, 8.0),
-        EnemyKind::Stalker => (130, 11.0),
+        EnemyKind::Rusher | EnemyKind::Leaper => (95, 9.0),
+        EnemyKind::Stalker | EnemyKind::Phantom => (140, 12.0),
         EnemyKind::Bomber => (150, 12.0),
         EnemyKind::Spitter => (160, 13.0),
         EnemyKind::Drone => (170, 14.0),
         EnemyKind::Marksman => (220, 18.0),
         EnemyKind::Berserker => (250, 20.0),
-        EnemyKind::Shield => (300, 26.0),
+        EnemyKind::Shield | EnemyKind::Cannon => (320, 28.0),
         EnemyKind::Bruiser => (380, 34.0),
         EnemyKind::Heavy => (450, 40.0),
+        EnemyKind::Warden => (550, 48.0),
     }
 }
 

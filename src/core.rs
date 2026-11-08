@@ -5,9 +5,11 @@ use bevy::prelude::*;
 use crate::audio::Sfx;
 
 pub const CELL: f32 = 3.0;
-pub const WALL_H: f32 = 4.2;
+pub const WALL_H: f32 = 7.5;
 pub const COVER_H: f32 = 1.25;
+pub const PLATFORM_H: f32 = 2.6;
 pub const EYE_H: f32 = 1.65;
+pub const AIR_JUMPS: u8 = 1;
 pub const GRAVITY: f32 = 28.0;
 pub const PLAYER_RADIUS: f32 = 0.38;
 
@@ -74,6 +76,14 @@ pub struct Player {
     pub bob: f32,
     pub melee_cd: f32,
     pub air_time: f32,
+    /// Remaining mid-air jumps (refreshed on ground / wall run).
+    pub air_jumps: u8,
+    /// Active wall-run timer.
+    pub wall_run_t: f32,
+    /// Outward normal of the wall currently (or recently) contacted.
+    pub wall_normal: Vec3,
+    /// Brief window after leaving a wall to still wall-jump.
+    pub wall_coyote: f32,
 }
 
 impl Player {
@@ -95,6 +105,10 @@ impl Player {
             bob: 0.0,
             melee_cd: 0.0,
             air_time: 0.0,
+            air_jumps: AIR_JUMPS,
+            wall_run_t: 0.0,
+            wall_normal: Vec3::ZERO,
+            wall_coyote: 0.0,
         }
     }
 
@@ -223,6 +237,14 @@ pub enum EnemyKind {
     Shield,
     Drone,
     Bruiser,
+    /// Slow, high-HP mortar face — big glowing shots.
+    Cannon,
+    /// Aggressive jumper that closes gaps fast.
+    Leaper,
+    /// Ultra-tank that ground-slams at close range.
+    Warden,
+    /// Blinks toward the player and claws.
+    Phantom,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

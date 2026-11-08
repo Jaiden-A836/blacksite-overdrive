@@ -7,7 +7,9 @@ use super::arsenal::Arsenal;
 use super::defs::{FireMode, WeaponKind};
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
-use crate::core::{CameraFx, Hit, HitKind, Noise, PlaySfx, Player, PlayerInput, Vitals};
+use crate::core::{
+    horizontal, CameraFx, Hit, HitKind, Noise, PlaySfx, Player, PlayerInput, Vitals,
+};
 use crate::enemy::Enemy;
 use crate::fx;
 use crate::level::Level;
@@ -177,6 +179,22 @@ pub(super) fn weapon_fire(
             _ => 36.0,
         },
     });
+
+    // Point-blank blast propulsion (Ultrakill-style shotgun surfing).
+    let blast = match kind {
+        WeaponKind::Shotgun => 7.5,
+        WeaponKind::SuperShotgun => 12.0,
+        WeaponKind::HandCannon => 4.5,
+        WeaponKind::Launcher | WeaponKind::Bfg => 3.0,
+        _ => 0.0,
+    };
+    if blast > 0.0 {
+        let push = horizontal(-forward) * blast + Vec3::Y * (blast * 0.15);
+        pl.vel += push;
+        if !pl.grounded {
+            pl.vel.y += blast * 0.08;
+        }
+    }
 
     let mut damage_mult = up.damage * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
     match kind {

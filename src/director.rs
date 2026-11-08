@@ -13,6 +13,7 @@ use crate::core::{
     RunStats, Settings, Sim, Vitals, CELL,
 };
 use crate::enemy::{spawn_enemy, Enemy, PlayerField};
+use crate::fx::GoreBudget;
 use crate::level::{self, cell_center, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Combo, Progress, Upgrades};
@@ -117,13 +118,13 @@ pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
 fn enemy_cost(k: EnemyKind) -> f32 {
     match k {
         EnemyKind::Swarm => 0.55,
-        EnemyKind::Grunt | EnemyKind::Rusher => 1.0,
-        EnemyKind::Bomber | EnemyKind::Stalker => 1.3,
+        EnemyKind::Grunt | EnemyKind::Rusher | EnemyKind::Leaper => 1.0,
+        EnemyKind::Bomber | EnemyKind::Stalker | EnemyKind::Phantom => 1.35,
         EnemyKind::Spitter | EnemyKind::Drone => 1.5,
         EnemyKind::Marksman | EnemyKind::Berserker => 2.0,
-        EnemyKind::Shield => 2.8,
+        EnemyKind::Shield | EnemyKind::Cannon => 2.9,
         EnemyKind::Bruiser => 3.2,
-        EnemyKind::Heavy => 4.0,
+        EnemyKind::Heavy | EnemyKind::Warden => 4.2,
     }
 }
 
@@ -139,10 +140,12 @@ fn compose_encounter(
     let mut pool = vec![EnemyKind::Grunt, EnemyKind::Grunt, EnemyKind::Swarm];
     if diff >= 0.3 {
         pool.push(EnemyKind::Rusher);
+        pool.push(EnemyKind::Leaper);
     }
     if diff >= 0.8 {
         pool.push(EnemyKind::Swarm);
         pool.push(EnemyKind::Stalker);
+        pool.push(EnemyKind::Phantom);
     }
     if diff >= 1.2 {
         pool.push(EnemyKind::Bomber);
@@ -151,6 +154,7 @@ fn compose_encounter(
     if diff >= 1.8 {
         pool.push(EnemyKind::Drone);
         pool.push(EnemyKind::Marksman);
+        pool.push(EnemyKind::Cannon);
     }
     if diff >= 2.4 {
         pool.push(EnemyKind::Berserker);
@@ -159,9 +163,10 @@ fn compose_encounter(
     if diff >= 3.0 {
         pool.push(EnemyKind::Bruiser);
         pool.push(EnemyKind::Heavy);
+        pool.push(EnemyKind::Warden);
     }
     let mut left = budget;
-    match rng.gen_range(0..6) {
+    match rng.gen_range(0..8) {
         0 if diff >= 3.0 => {
             out.push((EnemyKind::Heavy, false));
             left -= 4.0;
@@ -185,6 +190,14 @@ fn compose_encounter(
             out.push((EnemyKind::Berserker, false));
             left -= 2.0;
         }
+        5 if diff >= 1.8 => {
+            out.push((EnemyKind::Cannon, false));
+            left -= 2.9;
+        }
+        6 if diff >= 3.0 => {
+            out.push((EnemyKind::Warden, false));
+            left -= 4.2;
+        }
         _ => {}
     }
     while left > 0.4 && out.len() < 24 {
@@ -202,7 +215,9 @@ fn compose_encounter(
         }
     }
     if kind == RoomKind::Elite {
-        let k = if diff >= 3.0 && rng.gen_bool(0.5) {
+        let k = if diff >= 3.0 && rng.gen_bool(0.45) {
+            EnemyKind::Warden
+        } else if diff >= 3.0 {
             EnemyKind::Heavy
         } else if diff >= 2.4 {
             EnemyKind::Bruiser
@@ -210,9 +225,9 @@ fn compose_encounter(
             EnemyKind::Berserker
         };
         out.push((k, true));
-        out.push((EnemyKind::Rusher, true));
+        out.push((EnemyKind::Leaper, true));
         if diff >= 1.8 {
-            out.push((EnemyKind::Marksman, true));
+            out.push((EnemyKind::Cannon, true));
         }
     }
     out
@@ -240,6 +255,7 @@ fn generate_floor(
     mut stats: ResMut<RunStats>,
     progress: Res<Progress>,
     mut floor_state: ResMut<FloorState>,
+    mut gore: ResMut<GoreBudget>,
     mut env: GenEnv,
     mut camera: Query<&mut DistanceFog, With<GameCamera>>,
     mut player: Query<(&mut Transform, &mut Player)>,
@@ -255,6 +271,7 @@ fn generate_floor(
     for e in &old {
         commands.entity(e).despawn();
     }
+    gore.decals.clear();
     stats.floor += 1;
     let floor = stats.floor;
     stats.floor_kills = 0;
@@ -316,10 +333,18 @@ fn generate_floor(
         };
     }
 
-    // Cover blocks (crates and pillars of crates).
+    // Cover crates and raised parkour platforms.
     let cover_mat = matte(
         &mut env.materials,
         Color::srgb(theme.cover[0], theme.cover[1], theme.cover[2]),
+    );
+    let platform_mat = matte(
+        &mut env.materials,
+        Color::srgb(
+            (theme.cover[0] * 0.7 + theme.trim[0] * 0.3).min(1.0),
+            (theme.cover[1] * 0.7 + theme.trim[1] * 0.3).min(1.0),
+            (theme.cover[2] * 0.7 + theme.trim[2] * 0.3).min(1.0),
+        ),
     );
     let trim_mat = glow(
         &mut env.materials,
@@ -327,7 +352,8 @@ fn generate_floor(
     );
     for z in 0..level.h {
         for x in 0..level.w {
-            if level.tile(x, z) == level::Tile::Cover {
+            let tile = level.tile(x, z);
+            if tile == level::Tile::Cover {
                 let c = cell_center(x, z);
                 commands
                     .spawn((
@@ -343,6 +369,28 @@ fn generate_floor(
                             MeshMaterial3d(trim_mat.clone()),
                             Transform::from_xyz(0.0, 0.5, 0.0)
                                 .with_scale(Vec3::new(1.02, 0.06, 1.02)),
+                        ));
+                    });
+            } else if tile == level::Tile::Platform {
+                let c = cell_center(x, z);
+                let h = crate::core::PLATFORM_H;
+                commands
+                    .spawn((
+                        Mesh3d(assets.cube.clone()),
+                        MeshMaterial3d(platform_mat.clone()),
+                        Transform::from_xyz(c.x, h * 0.5, c.z).with_scale(Vec3::new(
+                            CELL - 0.15,
+                            h,
+                            CELL - 0.15,
+                        )),
+                        LevelEntity,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(assets.cube.clone()),
+                            MeshMaterial3d(trim_mat.clone()),
+                            Transform::from_xyz(0.0, 0.48, 0.0)
+                                .with_scale(Vec3::new(1.04, 0.05, 1.04)),
                         ));
                     });
             }

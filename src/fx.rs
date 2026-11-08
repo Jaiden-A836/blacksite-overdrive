@@ -1,4 +1,6 @@
-//! Particles, tracers, shockwaves, kill feedback and screen FX.
+//! Particles, tracers, shockwaves, kill feedback, gore and screen FX.
+
+use std::collections::VecDeque;
 
 use bevy::core_pipeline::bloom::Bloom;
 use bevy::prelude::*;
@@ -7,8 +9,20 @@ use rand::Rng;
 
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
-use crate::core::{CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
+use crate::core::{horizontal, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
 use crate::level::Level;
+
+const MAX_BLOOD_DECALS: usize = 96;
+
+#[derive(Resource, Default)]
+pub struct GoreBudget {
+    pub decals: VecDeque<Entity>,
+}
+
+#[derive(Component)]
+pub struct BloodDecal {
+    pub life: f32,
+}
 
 #[derive(Component)]
 pub struct Particle {
@@ -280,6 +294,8 @@ pub fn ring_burst(
 pub fn kill_burst(
     commands: &mut Commands,
     assets: &GameAssets,
+    level: &Level,
+    budget: &mut GoreBudget,
     pos: Vec3,
     dir: Vec3,
     kind: KillFxKind,
@@ -303,6 +319,20 @@ pub fn kill_burst(
         light_peak,
         0.22,
         radius * 3.5,
+    );
+    gore_burst(
+        commands,
+        assets,
+        level,
+        budget,
+        pos,
+        dir,
+        blood_n
+            + if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
+                14
+            } else {
+                6
+            },
     );
     burst(
         commands,
@@ -394,6 +424,138 @@ pub fn impact_sparks(
             0.08,
             4.0,
         );
+    }
+}
+
+/// Project a blood smear onto nearby floor / wall geometry.
+pub fn spawn_blood_decal(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    level: &Level,
+    budget: &mut GoreBudget,
+    pos: Vec3,
+    dir: Vec3,
+    size: f32,
+) {
+    let mut rng = rand::thread_rng();
+    let mut hit = pos;
+    let normal;
+    let down = level.ray(pos + Vec3::Y * 0.2, Vec3::NEG_Y, 3.5);
+    if down < 3.4 {
+        hit = pos + Vec3::Y * 0.2 + Vec3::NEG_Y * down;
+        normal = Vec3::Y;
+    } else {
+        let along = horizontal(dir).normalize_or_zero();
+        let along = if along == Vec3::ZERO { Vec3::X } else { along };
+        let wall = level.ray(pos, along, 2.5);
+        if wall < 2.4 {
+            hit = pos + along * wall;
+            normal = -along;
+        } else {
+            hit.y = 0.02;
+            normal = Vec3::Y;
+        }
+    }
+    hit += normal * 0.03;
+    let s = size * rng.gen_range(0.7..1.35);
+    let rot = Quat::from_rotation_arc(Vec3::Y, normal)
+        * Quat::from_rotation_y(rng.gen_range(0.0..std::f32::consts::TAU));
+    let entity = commands
+        .spawn((
+            Mesh3d(assets.cube.clone()),
+            MeshMaterial3d(assets.blood_pool.clone()),
+            Transform::from_translation(hit)
+                .with_rotation(rot)
+                .with_scale(Vec3::new(s, 0.03, s * rng.gen_range(0.55..1.1))),
+            BloodDecal { life: 55.0 },
+            LevelEntity,
+        ))
+        .id();
+    budget.decals.push_back(entity);
+    while budget.decals.len() > MAX_BLOOD_DECALS {
+        if let Some(old) = budget.decals.pop_front() {
+            commands.entity(old).despawn();
+        }
+    }
+}
+
+/// Chunks of flesh + blood pools for hits and kills.
+pub fn gore_burst(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    level: &Level,
+    budget: &mut GoreBudget,
+    pos: Vec3,
+    dir: Vec3,
+    amount: usize,
+) {
+    let mut rng = rand::thread_rng();
+    burst(
+        commands,
+        assets,
+        &assets.blood,
+        pos + Vec3::Y * 0.6,
+        dir,
+        amount,
+        7.5,
+        0.14,
+        1.1,
+        16.0,
+        true,
+    );
+    for _ in 0..(amount / 3).max(2) {
+        let v = (dir * 0.4 + random_dir(&mut rng) + Vec3::Y * 0.5).normalize_or_zero()
+            * rng.gen_range(4.0..11.0);
+        let s = rng.gen_range(0.12..0.28);
+        let l = rng.gen_range(0.7..1.4);
+        commands.spawn((
+            Mesh3d(assets.cube.clone()),
+            MeshMaterial3d(assets.blood_pool.clone()),
+            Transform::from_translation(pos + Vec3::Y * 0.9).with_scale(Vec3::splat(s)),
+            Particle {
+                vel: v,
+                life: l,
+                max: l,
+                gravity: 18.0,
+                size: s,
+                bounce: true,
+            },
+            LevelEntity,
+        ));
+    }
+    let pools = (amount / 4).clamp(1, 6);
+    for _ in 0..pools {
+        let offset = random_dir(&mut rng) * rng.gen_range(0.2..1.4);
+        spawn_blood_decal(
+            commands,
+            assets,
+            level,
+            budget,
+            pos + offset,
+            dir,
+            rng.gen_range(0.35..0.9),
+        );
+    }
+}
+
+fn update_blood_decals(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut budget: ResMut<GoreBudget>,
+    mut q: Query<(Entity, &mut Transform, &mut BloodDecal)>,
+) {
+    let dt = time.delta_secs();
+    for (e, mut tf, mut d) in &mut q {
+        d.life -= dt;
+        if d.life <= 0.0 {
+            commands.entity(e).despawn();
+            budget.decals.retain(|&x| x != e);
+            continue;
+        }
+        if d.life < 4.0 {
+            let k = (d.life / 4.0).clamp(0.15, 1.0);
+            tf.scale.y = 0.03 * k;
+        }
     }
 }
 
@@ -655,20 +817,22 @@ pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                update_particles,
-                update_tracers,
-                update_lights,
-                update_fireballs,
-                update_shockwaves,
-                explosion_visuals,
-                decay_fx,
-                apply_bloom,
+        app.init_resource::<GoreBudget>()
+            .add_systems(
+                Update,
+                (
+                    update_particles,
+                    update_tracers,
+                    update_lights,
+                    update_fireballs,
+                    update_shockwaves,
+                    update_blood_decals,
+                    explosion_visuals,
+                    decay_fx,
+                    apply_bloom,
+                )
+                    .in_set(Sim::Fx),
             )
-                .in_set(Sim::Fx),
-        )
-        .add_systems(Update, apply_hitstop);
+            .add_systems(Update, apply_hitstop);
     }
 }

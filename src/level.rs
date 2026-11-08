@@ -9,7 +9,7 @@ use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use rand::{rngs::StdRng, Rng};
 
-use crate::core::{CELL, COVER_H, WALL_H};
+use crate::core::{CELL, COVER_H, PLATFORM_H, WALL_H};
 
 pub const GRID_W: i32 = 64;
 pub const GRID_H: i32 = 64;
@@ -19,6 +19,8 @@ pub enum Tile {
     Wall,
     Floor,
     Cover,
+    /// Raised parkour ledge the player can stand on / wall-run past.
+    Platform,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -214,6 +216,14 @@ impl Level {
         self.tile(x, z) == Tile::Floor
     }
 
+    fn obstacle_inset(tile: Tile) -> Option<(f32, f32)> {
+        match tile {
+            Tile::Cover => Some((COVER_H, COVER_INSET)),
+            Tile::Platform => Some((PLATFORM_H, 0.08)),
+            _ => None,
+        }
+    }
+
     /// Does a square footprint of half-size `r` at (x, z) with feet at height `feet` intersect geometry?
     pub fn solid_at(&self, x: f32, z: f32, r: f32, feet: f32) -> bool {
         let (cx0, cz0) = cell_of(Vec3::new(x - r, 0.0, z - r));
@@ -222,11 +232,17 @@ impl Level {
             for cx in cx0..=cx1 {
                 match self.tile(cx, cz) {
                     Tile::Wall => return true,
-                    Tile::Cover if feet < COVER_H - 0.05 => {
-                        let lo_x = cx as f32 * CELL + COVER_INSET;
-                        let hi_x = (cx + 1) as f32 * CELL - COVER_INSET;
-                        let lo_z = cz as f32 * CELL + COVER_INSET;
-                        let hi_z = (cz + 1) as f32 * CELL - COVER_INSET;
+                    t @ (Tile::Cover | Tile::Platform) => {
+                        let Some((top, inset)) = Self::obstacle_inset(t) else {
+                            continue;
+                        };
+                        if feet >= top - 0.05 {
+                            continue;
+                        }
+                        let lo_x = cx as f32 * CELL + inset;
+                        let hi_x = (cx + 1) as f32 * CELL - inset;
+                        let lo_z = cz as f32 * CELL + inset;
+                        let hi_z = (cz + 1) as f32 * CELL - inset;
                         if x + r > lo_x && x - r < hi_x && z + r > lo_z && z - r < hi_z {
                             return true;
                         }
@@ -238,28 +254,30 @@ impl Level {
         false
     }
 
-    /// Height of the floor under a footprint (cover tops can be stood on).
+    /// Height of the floor under a footprint (cover / platform tops can be stood on).
     pub fn ground_at(&self, x: f32, z: f32, r: f32, feet: f32) -> f32 {
-        if feet < COVER_H - 0.45 {
-            return 0.0;
-        }
         let r = r * 0.9;
         let (cx0, cz0) = cell_of(Vec3::new(x - r, 0.0, z - r));
         let (cx1, cz1) = cell_of(Vec3::new(x + r, 0.0, z + r));
+        let mut best: f32 = 0.0;
         for cz in cz0..=cz1 {
             for cx in cx0..=cx1 {
-                if self.tile(cx, cz) == Tile::Cover {
-                    let lo_x = cx as f32 * CELL + COVER_INSET;
-                    let hi_x = (cx + 1) as f32 * CELL - COVER_INSET;
-                    let lo_z = cz as f32 * CELL + COVER_INSET;
-                    let hi_z = (cz + 1) as f32 * CELL - COVER_INSET;
-                    if x + r > lo_x && x - r < hi_x && z + r > lo_z && z - r < hi_z {
-                        return COVER_H;
-                    }
+                let Some((top, inset)) = Self::obstacle_inset(self.tile(cx, cz)) else {
+                    continue;
+                };
+                if feet < top - 0.45 {
+                    continue;
+                }
+                let lo_x = cx as f32 * CELL + inset;
+                let hi_x = (cx + 1) as f32 * CELL - inset;
+                let lo_z = cz as f32 * CELL + inset;
+                let hi_z = (cz + 1) as f32 * CELL - inset;
+                if x + r > lo_x && x - r < hi_x && z + r > lo_z && z - r < hi_z {
+                    best = best.max(top);
                 }
             }
         }
-        0.0
+        best
     }
 
     pub fn point_solid(&self, p: Vec3) -> bool {
@@ -269,16 +287,35 @@ impl Level {
         let (cx, cz) = cell_of(p);
         match self.tile(cx, cz) {
             Tile::Wall => true,
-            Tile::Cover if p.y < COVER_H => {
+            t @ (Tile::Cover | Tile::Platform) => {
+                let Some((top, inset)) = Self::obstacle_inset(t) else {
+                    return false;
+                };
+                if p.y >= top {
+                    return false;
+                }
                 let lx = p.x - cx as f32 * CELL;
                 let lz = p.z - cz as f32 * CELL;
-                lx > COVER_INSET
-                    && lx < CELL - COVER_INSET
-                    && lz > COVER_INSET
-                    && lz < CELL - COVER_INSET
+                lx > inset && lx < CELL - inset && lz > inset && lz < CELL - inset
             }
             _ => false,
         }
+    }
+
+    /// Outward normal of the nearest vertical wall beside the player, if any.
+    pub fn wall_normal_at(&self, pos: Vec3, r: f32) -> Option<Vec3> {
+        let probe = r + 0.22;
+        let feet = pos.y.max(0.2);
+        let dirs = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
+        for dir in dirs {
+            let hit = pos + dir * probe;
+            if self.solid_at(hit.x, hit.z, 0.08, feet)
+                && !self.solid_at(pos.x - dir.x * 0.05, pos.z - dir.z * 0.05, r * 0.85, feet)
+            {
+                return Some(-dir);
+            }
+        }
+        None
     }
 
     /// Distance along a ray to the first solid point, or `max` if clear.
@@ -491,20 +528,30 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     let (w, h) = (GRID_W, GRID_H);
     let mut tiles = vec![Tile::Wall; (w * h) as usize];
     let mut rooms: Vec<Room> = Vec::new();
-    let target = 9 + floor_idx.min(7) as usize;
+    let target = 8 + floor_idx.min(6) as usize;
 
-    for attempt in 0..800 {
+    for attempt in 0..900 {
         if rooms.len() >= target {
             break;
         }
         let first = rooms.is_empty();
-        let big = !first && rng.gen_bool(0.24);
+        let roll = rng.gen::<f32>();
         let (rw, rh) = if first {
-            (7, 7)
-        } else if big {
-            (rng.gen_range(11..=16), rng.gen_range(10..=15))
+            (9, 9)
+        } else if roll < 0.28 {
+            // Open combat arenas for vertical movement.
+            (rng.gen_range(14..=20), rng.gen_range(12..=18))
+        } else if roll < 0.55 {
+            (rng.gen_range(10..=14), rng.gen_range(9..=13))
+        } else if roll < 0.75 {
+            // Long galleries good for wall-runs.
+            if rng.gen_bool(0.5) {
+                (rng.gen_range(14..=18), rng.gen_range(5..=7))
+            } else {
+                (rng.gen_range(5..=7), rng.gen_range(14..=18))
+            }
         } else {
-            (rng.gen_range(5..=9), rng.gen_range(5..=9))
+            (rng.gen_range(6..=10), rng.gen_range(6..=10))
         };
         let x0 = rng.gen_range(2..w - rw - 2);
         let z0 = rng.gen_range(2..h - rh - 2);
@@ -515,7 +562,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             z1: z0 + rh,
             kind: RoomKind::Combat,
         };
-        let margin = if attempt > 500 { 2 } else { 3 };
+        let margin = if attempt > 500 { 1 } else { 2 };
         if rooms.iter().any(|r| r.overlaps(&room, margin)) {
             continue;
         }
@@ -536,7 +583,14 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         let j = (0..i)
             .min_by_key(|&j| center_dist(&rooms[i], &rooms[j]))
             .unwrap_or(0);
-        let width = if rng.gen_bool(0.35) { 2 } else { 1 };
+        // Prefer wide routes so hallways feel like chambers, not tunnels.
+        let width = if rng.gen_bool(0.55) {
+            3
+        } else if rng.gen_bool(0.7) {
+            2
+        } else {
+            1
+        };
         carve_corridor(
             &mut tiles,
             rooms[i].center_cell(),
@@ -545,7 +599,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             rng.gen_bool(0.5),
         );
     }
-    for _ in 0..3 {
+    for _ in 0..5 {
         let a = rng.gen_range(0..rooms.len());
         let b = rng.gen_range(0..rooms.len());
         if a != b {
@@ -553,7 +607,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
                 &mut tiles,
                 rooms[a].center_cell(),
                 rooms[b].center_cell(),
-                if rng.gen_bool(0.5) { 2 } else { 1 },
+                if rng.gen_bool(0.65) { 3 } else { 2 },
                 rng.gen_bool(0.5),
             );
         }
@@ -588,19 +642,24 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     let mut elite_done = floor_idx < 2;
     for i in 0..count {
         let area = level.rooms[i].area();
+        let (rw, rh) = (
+            level.rooms[i].x1 - level.rooms[i].x0,
+            level.rooms[i].z1 - level.rooms[i].z0,
+        );
+        let gallery = rw.max(rh) >= 14 && rw.min(rh) <= 7;
         let kind = if i == 0 {
             RoomKind::Start
         } else if i == exit_room {
             RoomKind::Exit
-        } else if area >= 100 {
+        } else if area >= 120 || gallery {
             RoomKind::Arena
         } else if !cache_done && area <= 64 {
             cache_done = true;
             RoomKind::Cache
-        } else if !elite_done && area <= 81 && rng.gen_bool(0.5) {
+        } else if !elite_done && area <= 90 && rng.gen_bool(0.55) {
             elite_done = true;
             RoomKind::Elite
-        } else if rng.gen_bool(0.3) {
+        } else if rng.gen_bool(0.22) {
             RoomKind::Storage
         } else {
             RoomKind::Combat
@@ -617,27 +676,144 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     level
 }
 
-/// Place wall pillars and crate cover without ever disconnecting the floor.
+fn try_place(level: &mut Level, start: (i32, i32), cells: &[(i32, i32)], kind: Tile) -> bool {
+    if cells.is_empty() {
+        return false;
+    }
+    let bad = cells.iter().any(|&(cx, cz)| {
+        if (cx - start.0).abs() < 2 && (cz - start.1).abs() < 2 {
+            return true;
+        }
+        if level.tile(cx, cz) != Tile::Floor {
+            return true;
+        }
+        (-1..=1).any(|dz| {
+            (-1..=1).any(|dx| {
+                (dx != 0 || dz != 0)
+                    && matches!(level.tile(cx + dx, cz + dz), Tile::Cover | Tile::Platform)
+            })
+        })
+    });
+    if bad {
+        return false;
+    }
+    let previous: Vec<_> = cells
+        .iter()
+        .map(|&(cx, cz)| level.tiles[(cz * GRID_W + cx) as usize])
+        .collect();
+    for &(cx, cz) in cells {
+        level.tiles[(cz * GRID_W + cx) as usize] = kind;
+    }
+    let floor_count = level.tiles.iter().filter(|&&t| t == Tile::Floor).count();
+    if reachable(&level.tiles, start) != floor_count {
+        for (&(cx, cz), &t) in cells.iter().zip(&previous) {
+            level.tiles[(cz * GRID_W + cx) as usize] = t;
+        }
+        return false;
+    }
+    true
+}
+
+/// Place pillars, crates and raised platforms without sealing the floor graph.
 fn decorate(level: &mut Level, rng: &mut StdRng) {
     let start = level.rooms[0].center_cell();
     for room_idx in 0..level.rooms.len() {
         let room = level.rooms[room_idx].clone();
-        if matches!(room.kind, RoomKind::Start | RoomKind::Cache) {
+        if matches!(
+            room.kind,
+            RoomKind::Start | RoomKind::Cache | RoomKind::Exit
+        ) {
             continue;
         }
         let (rw, rh) = (room.x1 - room.x0, room.z1 - room.z0);
-        if rw < 7 || rh < 7 {
+        if rw < 6 || rh < 6 {
             continue;
         }
+
+        // Perimeter platforms / ledges for wall-run and air routes.
+        if matches!(
+            room.kind,
+            RoomKind::Arena | RoomKind::Combat | RoomKind::Elite
+        ) && rw >= 8
+            && rh >= 8
+        {
+            let ledge_runs = if room.kind == RoomKind::Arena { 5 } else { 2 };
+            for _ in 0..ledge_runs {
+                let along_x = rng.gen_bool(0.5);
+                let len = rng.gen_range(2..=4);
+                let mut cells = Vec::new();
+                if along_x {
+                    let z = if rng.gen_bool(0.5) {
+                        room.z0 + 1
+                    } else {
+                        room.z1 - 2
+                    };
+                    let lo = room.x0 + 2;
+                    let hi = room.x1 - 2;
+                    if lo >= hi {
+                        continue;
+                    }
+                    let x = rng.gen_range(lo..hi);
+                    for k in 0..len {
+                        let cx = x + k;
+                        if cx >= room.x1 - 1 {
+                            break;
+                        }
+                        cells.push((cx, z));
+                    }
+                } else {
+                    let x = if rng.gen_bool(0.5) {
+                        room.x0 + 1
+                    } else {
+                        room.x1 - 2
+                    };
+                    let lo = room.z0 + 2;
+                    let hi = room.z1 - 2;
+                    if lo >= hi {
+                        continue;
+                    }
+                    let z = rng.gen_range(lo..hi);
+                    for k in 0..len {
+                        let cz = z + k;
+                        if cz >= room.z1 - 1 {
+                            break;
+                        }
+                        cells.push((x, cz));
+                    }
+                }
+                try_place(level, start, &cells, Tile::Platform);
+            }
+        }
+
+        // Mid-room stepping platforms / islands in big arenas.
+        if room.kind == RoomKind::Arena && rw >= 10 && rh >= 10 {
+            for _ in 0..rng.gen_range(2..=4) {
+                let x = rng.gen_range(room.x0 + 3..room.x1 - 3);
+                let z = rng.gen_range(room.z0 + 3..room.z1 - 3);
+                let cells = [(x, z), (x + 1, z)];
+                try_place(level, start, &cells, Tile::Platform);
+            }
+        }
+
         let clusters = match room.kind {
-            RoomKind::Arena => 7,
-            RoomKind::Storage => 8,
+            RoomKind::Arena => 6,
+            RoomKind::Storage => 7,
             _ => 2 + rng.gen_range(0..3),
         };
+        if rw < 6 || rh < 6 {
+            continue;
+        }
         for _ in 0..clusters {
-            let x = rng.gen_range(room.x0 + 2..room.x1 - 2);
-            let z = rng.gen_range(room.z0 + 2..room.z1 - 2);
-            let pillar = room.kind == RoomKind::Arena && rng.gen_bool(0.4);
+            let x_lo = room.x0 + 2;
+            let x_hi = room.x1 - 2;
+            let z_lo = room.z0 + 2;
+            let z_hi = room.z1 - 2;
+            if x_lo >= x_hi || z_lo >= z_hi {
+                break;
+            }
+            let x = rng.gen_range(x_lo..x_hi);
+            let z = rng.gen_range(z_lo..z_hi);
+            let pillar = room.kind == RoomKind::Arena && rng.gen_bool(0.35);
             let horizontal = rng.gen_bool(0.5);
             let len = if pillar { 1 } else { rng.gen_range(1..=3) };
             let mut cells = Vec::new();
@@ -648,32 +824,8 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
                 }
                 cells.push((cx, cz));
             }
-            let blocked = cells.iter().any(|&(cx, cz)| {
-                (cx - start.0).abs() < 2 && (cz - start.1).abs() < 2
-                    || (-1..=1).any(|dz| {
-                        (-1..=1).any(|dx| {
-                            (dx != 0 || dz != 0) && level.tile(cx + dx, cz + dz) == Tile::Cover
-                        })
-                    })
-                    || level.tile(cx, cz) != Tile::Floor
-            });
-            if cells.is_empty() || blocked {
-                continue;
-            }
             let kind = if pillar { Tile::Wall } else { Tile::Cover };
-            let previous: Vec<_> = cells
-                .iter()
-                .map(|&(cx, cz)| level.tiles[(cz * GRID_W + cx) as usize])
-                .collect();
-            for &(cx, cz) in &cells {
-                level.tiles[(cz * GRID_W + cx) as usize] = kind;
-            }
-            let floor_count = level.tiles.iter().filter(|&&t| t == Tile::Floor).count();
-            if reachable(&level.tiles, start) != floor_count {
-                for (&(cx, cz), &t) in cells.iter().zip(&previous) {
-                    level.tiles[(cz * GRID_W + cx) as usize] = t;
-                }
-            }
+            try_place(level, start, &cells, kind);
         }
     }
 }
