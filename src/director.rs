@@ -100,18 +100,31 @@ fn to_restart(mut next: ResMut<NextState<AppState>>) {
 }
 
 fn hp_scale(diff: f32) -> f32 {
-    1.0 + 0.05 * diff
+    1.0 + 0.035 * diff
 }
 
 fn dmg_scale(diff: f32) -> f32 {
-    (1.0 + 0.03 * diff).min(2.5)
+    (1.0 + 0.02 * diff).min(1.9)
 }
 
 pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
-    stats.floor.saturating_sub(1) as f32 * 0.9
-        + (progress.level.saturating_sub(1)) as f32 * 0.25
-        + stats.time / 120.0 * 0.5
-        + stats.kills as f32 / 80.0
+    stats.floor.saturating_sub(1) as f32 * 0.65
+        + (progress.level.saturating_sub(1)) as f32 * 0.18
+        + stats.time / 150.0 * 0.35
+        + stats.kills as f32 / 100.0
+}
+
+fn enemy_cost(k: EnemyKind) -> f32 {
+    match k {
+        EnemyKind::Swarm => 0.55,
+        EnemyKind::Grunt | EnemyKind::Rusher => 1.0,
+        EnemyKind::Bomber | EnemyKind::Stalker => 1.3,
+        EnemyKind::Spitter | EnemyKind::Drone => 1.5,
+        EnemyKind::Marksman | EnemyKind::Berserker => 2.0,
+        EnemyKind::Shield => 2.8,
+        EnemyKind::Bruiser => 3.2,
+        EnemyKind::Heavy => 4.0,
+    }
 }
 
 /// Pick enemy kinds for a room encounter. Returns (kind, elite) entries.
@@ -122,30 +135,33 @@ fn compose_encounter(
     kind: RoomKind,
 ) -> Vec<(EnemyKind, bool)> {
     let mut out = Vec::new();
-    let elite_chance = ((diff - 3.0) * 0.04).clamp(0.0, 0.3);
-    let cost = |k: EnemyKind| match k {
-        EnemyKind::Grunt => 1.0,
-        EnemyKind::Rusher => 1.0,
-        EnemyKind::Bomber => 1.4,
-        EnemyKind::Marksman => 2.0,
-        EnemyKind::Heavy => 4.0,
-    };
-    let mut pool = vec![EnemyKind::Grunt, EnemyKind::Grunt];
-    if diff >= 0.4 {
+    let elite_chance = ((diff - 3.5) * 0.035).clamp(0.0, 0.25);
+    let mut pool = vec![EnemyKind::Grunt, EnemyKind::Grunt, EnemyKind::Swarm];
+    if diff >= 0.3 {
         pool.push(EnemyKind::Rusher);
     }
-    if diff >= 1.5 {
-        pool.push(EnemyKind::Bomber);
+    if diff >= 0.8 {
+        pool.push(EnemyKind::Swarm);
+        pool.push(EnemyKind::Stalker);
     }
-    if diff >= 2.0 {
+    if diff >= 1.2 {
+        pool.push(EnemyKind::Bomber);
+        pool.push(EnemyKind::Spitter);
+    }
+    if diff >= 1.8 {
+        pool.push(EnemyKind::Drone);
         pool.push(EnemyKind::Marksman);
     }
+    if diff >= 2.4 {
+        pool.push(EnemyKind::Berserker);
+        pool.push(EnemyKind::Shield);
+    }
     if diff >= 3.0 {
+        pool.push(EnemyKind::Bruiser);
         pool.push(EnemyKind::Heavy);
     }
     let mut left = budget;
-    // Themed squads that make rooms play differently.
-    match rng.gen_range(0..4) {
+    match rng.gen_range(0..6) {
         0 if diff >= 3.0 => {
             out.push((EnemyKind::Heavy, false));
             left -= 4.0;
@@ -154,20 +170,30 @@ fn compose_encounter(
             out.push((EnemyKind::Marksman, false));
             left -= 2.0;
         }
-        2 if diff >= 0.4 => {
-            for _ in 0..3 {
-                out.push((EnemyKind::Rusher, false));
-                left -= 1.0;
+        2 if diff >= 0.3 => {
+            for _ in 0..4 {
+                out.push((EnemyKind::Swarm, false));
+                left -= 0.55;
             }
+        }
+        3 if diff >= 1.8 => {
+            out.push((EnemyKind::Shield, false));
+            out.push((EnemyKind::Grunt, false));
+            left -= 3.8;
+        }
+        4 if diff >= 2.4 => {
+            out.push((EnemyKind::Berserker, false));
+            left -= 2.0;
         }
         _ => {}
     }
-    while left > 0.5 && out.len() < 22 {
+    while left > 0.4 && out.len() < 24 {
         let k = pool[rng.gen_range(0..pool.len())];
-        if cost(k) > left + 1.0 {
+        let c = enemy_cost(k);
+        if c > left + 1.0 {
             continue;
         }
-        left -= cost(k);
+        left -= c;
         out.push((k, false));
     }
     for entry in out.iter_mut() {
@@ -178,12 +204,14 @@ fn compose_encounter(
     if kind == RoomKind::Elite {
         let k = if diff >= 3.0 && rng.gen_bool(0.5) {
             EnemyKind::Heavy
+        } else if diff >= 2.4 {
+            EnemyKind::Bruiser
         } else {
-            EnemyKind::Grunt
+            EnemyKind::Berserker
         };
         out.push((k, true));
         out.push((EnemyKind::Rusher, true));
-        if diff >= 2.0 {
+        if diff >= 1.8 {
             out.push((EnemyKind::Marksman, true));
         }
     }
@@ -384,31 +412,41 @@ fn generate_floor(
         pl.pitch = 0.0;
     }
 
-    // Weapon cache: unowned weapons appear each floor; floor 1 hands one out immediately.
+    // Weapon caches only — never on the player start (that stuck green health cubes to feet).
     let mut cache_spots = Vec::new();
-    for (i, room) in level.rooms.iter().enumerate() {
-        if room.kind == RoomKind::Cache || (floor == 1 && i == level.start_room) {
+    for room in &level.rooms {
+        if room.kind == RoomKind::Cache {
             cache_spots.push(room.center());
         }
     }
+    // Floor 1: place a single starter SMG pickup well clear of the spawn pad.
+    if floor == 1 {
+        let start_room = &level.rooms[level.start_room];
+        let offset = Vec3::new(0.0, 0.0, CELL * 2.5);
+        cache_spots.insert(0, start_room.center() + offset);
+    }
     let order = [
+        WeaponKind::Smg,
         WeaponKind::Shotgun,
         WeaponKind::Rifle,
+        WeaponKind::HandCannon,
+        WeaponKind::Plasma,
+        WeaponKind::SuperShotgun,
+        WeaponKind::Flamethrower,
         WeaponKind::Launcher,
         WeaponKind::Sniper,
         WeaponKind::Minigun,
+        WeaponKind::Bfg,
     ];
     let mut weapon_iter = order
         .iter()
         .cycle()
         .skip((floor as usize - 1) % order.len());
-    for (n, spot) in cache_spots.iter().enumerate() {
+    for spot in &cache_spots {
         let kind = *weapon_iter.next().unwrap_or(&WeaponKind::Shotgun);
-        let at = if floor == 1
-            && n == cache_spots.len() - 1
-            && level.rooms[level.start_room].center() == *spot
-        {
-            *spot + Vec3::new(0.0, 0.0, 4.0)
+        // Keep pickups off the exact spawn point so magnets can't glue them to the player.
+        let at = if spot.distance(start) < 3.0 {
+            *spot + Vec3::new(CELL * 2.0, 0.0, 0.0)
         } else {
             *spot
         };
@@ -429,7 +467,7 @@ fn generate_floor(
 
     // Encounters.
     let mut total = 0;
-    let base_budget = 4.0 + diff * 1.4;
+    let base_budget = 3.2 + diff * 1.15;
     floor_state.ambush_done = vec![false; level.rooms.len()];
     floor_state.arena_alive = vec![0; level.rooms.len()];
     for (i, room) in level.rooms.iter().enumerate() {
@@ -442,7 +480,11 @@ fn generate_floor(
         };
         let squad = compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
         for (kind, elite) in squad {
-            let margin = if kind == EnemyKind::Marksman { 0 } else { 1 };
+            let margin = if matches!(kind, EnemyKind::Marksman | EnemyKind::Drone) {
+                0
+            } else {
+                1
+            };
             let Some(p) = level.random_floor_in(room, &mut rng, margin) else {
                 continue;
             };
@@ -664,8 +706,9 @@ fn transition_tick(
     if before < 1.6 && floor.transition_t >= 1.6 && !gen.0 {
         // Clearing a floor rewards a bounty and a partial resupply.
         stats.score += 500 * stats.floor as u64;
-        vitals.hp = (vitals.hp + vitals.max_hp * 0.25).min(vitals.max_hp);
-        arsenal.add_ammo_all(0.25, up.ammo);
+        vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
+        vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);
+        arsenal.add_ammo_all(0.4, up.ammo);
         gen.0 = true;
     }
 }

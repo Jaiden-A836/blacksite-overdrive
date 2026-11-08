@@ -1,0 +1,541 @@
+//! Enemy navigation, awareness, and attack behaviours.
+
+use bevy::prelude::*;
+use rand::Rng;
+
+use super::{Enemy, PlayerField};
+use crate::assets::GameAssets;
+use crate::audio::Sfx;
+use crate::core::{
+    horizontal, EnemyKind, Explode, LevelEntity, Noise, PlaySfx, Player, PlayerHit, GRAVITY,
+};
+use crate::fx;
+use crate::level::{cell_center, cell_of, Level};
+use crate::projectile::spawn_enemy_bullet;
+
+pub(super) fn update_field(
+    time: Res<Time>,
+    level: Res<Level>,
+    mut field: ResMut<PlayerField>,
+    player: Query<&Transform, With<Player>>,
+) {
+    let Ok(ptf) = player.single() else {
+        return;
+    };
+    field.timer -= time.delta_secs();
+    let cell = cell_of(ptf.translation);
+    if field.timer <= 0.0 || cell != field.cell || field.data.is_empty() {
+        field.timer = 0.4;
+        if cell != field.cell || field.data.is_empty() {
+            field.data = level.flow_field(cell);
+            field.cell = cell;
+        }
+    }
+}
+
+fn nav_dir(level: &Level, field: &PlayerField, pos: Vec3, target: Vec3, direct: bool) -> Vec3 {
+    let to = horizontal(target - pos).normalize_or_zero();
+    if direct {
+        return to;
+    }
+    match level.flow_step(&field.data, cell_of(pos)) {
+        Some((x, z)) => {
+            let c = cell_center(x, z);
+            let d = horizontal(c - pos);
+            if d.length() < 0.2 {
+                to
+            } else {
+                d.normalize()
+            }
+        }
+        None => to,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn enemy_ai(
+    mut commands: Commands,
+    time: Res<Time>,
+    level: Res<Level>,
+    field: Res<PlayerField>,
+    assets: Res<GameAssets>,
+    mut noise: EventReader<Noise>,
+    mut player_hits: EventWriter<PlayerHit>,
+    mut explosions: EventWriter<Explode>,
+    mut sfx: EventWriter<PlaySfx>,
+    player: Query<(&Transform, &Player), Without<Enemy>>,
+    mut enemies: Query<(Entity, &mut Transform, &mut Enemy)>,
+) {
+    let Ok((ptf, pl)) = player.single() else {
+        return;
+    };
+    let dt = time.delta_secs();
+    let mut rng = rand::thread_rng();
+    let ppos = ptf.translation;
+    let p_eye = ppos + Vec3::Y * 1.4;
+    let noises: Vec<(Vec3, f32)> = noise.read().map(|n| (n.pos, n.radius)).collect();
+    let mut woke: Vec<Vec3> = Vec::new();
+
+    for (entity, mut tf, mut en) in &mut enemies {
+        let pos = tf.translation;
+        en.anim += dt * (1.0 + horizontal(en.vel).length() * 0.25);
+        en.stagger = (en.stagger - dt).max(0.0);
+        en.flash = (en.flash - dt).max(0.0);
+        en.slide_cd = (en.slide_cd - dt).max(0.0);
+        en.attack_cd -= dt;
+        en.lunge_cd -= dt;
+        en.lunge = (en.lunge - dt).max(0.0);
+
+        let eye = pos + Vec3::Y * en.height * 0.85;
+        let to = horizontal(ppos - pos);
+        let dist = to.length();
+        let dir_to = to.normalize_or_zero();
+        en.los_t -= dt;
+        if en.los_t <= 0.0 {
+            en.los = level.los(eye, p_eye);
+            en.los_t = 0.12 + rng.gen_range(0.0..0.1);
+        }
+
+        if !en.awake {
+            let heard = noises.iter().any(|(p, r)| p.distance(pos) < *r);
+            if (dist < 24.0 && en.los) || dist < 5.0 || heard {
+                en.awake = true;
+                woke.push(pos);
+                sfx.write(PlaySfx::at(Sfx::Alert, pos));
+            } else {
+                en.vel = Vec3::ZERO;
+                continue;
+            }
+        }
+
+        let mut move_dir = Vec3::ZERO;
+        let mut speed_mul = 1.0;
+        let direct = en.los && dist < 14.0;
+        let aim_point = ppos + Vec3::Y * 1.15 + horizontal(pl.vel) * (0.1 + dist * 0.004);
+        let muzzle = pos + Vec3::Y * en.height * 0.7 + dir_to * 0.7;
+
+        en.strafe_t -= dt;
+        if en.strafe_t <= 0.0 {
+            en.strafe = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+            en.strafe_t = rng.gen_range(1.0..2.8);
+        }
+        let side = Vec3::new(-dir_to.z, 0.0, dir_to.x) * en.strafe;
+
+        // Berserkers enrage under half HP.
+        if en.kind == EnemyKind::Berserker && en.hp < en.max_hp * 0.5 {
+            speed_mul = 1.55;
+        }
+
+        match en.kind {
+            EnemyKind::Grunt => {
+                if en.los && dist < 30.0 {
+                    move_dir = if dist > 15.0 {
+                        nav_dir(&level, &field, pos, ppos, true)
+                    } else if dist < 7.0 {
+                        -dir_to + side * 0.4
+                    } else {
+                        side
+                    };
+                    if en.burst_left > 0 {
+                        en.burst_t -= dt;
+                        if en.burst_t <= 0.0 {
+                            let spread = Vec3::new(
+                                rng.gen_range(-0.05..0.05),
+                                rng.gen_range(-0.04..0.04),
+                                rng.gen_range(-0.05..0.05),
+                            );
+                            let d = (aim_point - muzzle).normalize_or_zero() + spread;
+                            spawn_enemy_bullet(
+                                &mut commands,
+                                &assets,
+                                muzzle,
+                                d.normalize_or_zero() * 25.0,
+                                7.0 * en.dmg_scale,
+                                0.13,
+                                assets.red.clone(),
+                            );
+                            sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
+                            en.burst_left -= 1;
+                            en.burst_t = 0.11;
+                        }
+                    } else if en.attack_cd <= 0.0 && dist < 28.0 {
+                        en.burst_left = if en.elite { 4 } else { 3 };
+                        en.attack_cd = rng.gen_range(1.5..2.6) / if en.elite { 1.3 } else { 1.0 };
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Rusher | EnemyKind::Swarm => {
+                move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                if en.los && dist < 7.0 && en.lunge_cd <= 0.0 {
+                    en.lunge = 0.4;
+                    en.lunge_cd = rng.gen_range(2.2..3.8);
+                }
+                if en.lunge > 0.0 {
+                    speed_mul = if en.kind == EnemyKind::Swarm {
+                        2.6
+                    } else {
+                        2.3
+                    };
+                }
+                let reach = if en.kind == EnemyKind::Swarm {
+                    1.5
+                } else {
+                    1.8
+                };
+                if dist < reach && en.attack_cd <= 0.0 && (ppos.y - pos.y).abs() < 1.8 {
+                    en.attack_cd = if en.kind == EnemyKind::Swarm {
+                        0.55
+                    } else {
+                        0.75
+                    };
+                    player_hits.write(PlayerHit {
+                        damage: if en.kind == EnemyKind::Swarm {
+                            8.0
+                        } else {
+                            11.0
+                        } * en.dmg_scale,
+                        from: pos,
+                        knock: 5.0,
+                    });
+                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                }
+            }
+            EnemyKind::Heavy => {
+                if en.windup > 0.0 {
+                    en.windup -= dt;
+                    if en.windup <= 0.0 {
+                        let base = (aim_point - muzzle).normalize_or_zero();
+                        let shots = if en.elite { 6 } else { 4 };
+                        for i in 0..shots {
+                            let a = (i as f32 - (shots - 1) as f32 * 0.5) * 0.11;
+                            let d = Quat::from_rotation_y(a) * base;
+                            spawn_enemy_bullet(
+                                &mut commands,
+                                &assets,
+                                muzzle,
+                                d * 17.0,
+                                8.0 * en.dmg_scale,
+                                0.2,
+                                assets.fire.clone(),
+                            );
+                        }
+                        sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
+                        en.attack_cd = 2.5;
+                    }
+                } else if en.los && dist < 26.0 {
+                    if dist > 12.0 {
+                        move_dir = nav_dir(&level, &field, pos, ppos, true);
+                    } else if dist < 6.0 {
+                        move_dir = -dir_to * 0.5;
+                    }
+                    if en.attack_cd <= 0.0 {
+                        en.windup = 0.65;
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Marksman => {
+                if en.windup > 0.0 {
+                    en.windup -= dt;
+                    if let Some(l) = en.laser {
+                        let a = eye;
+                        let b = p_eye;
+                        let len = a.distance(b);
+                        if len > 0.1 {
+                            commands.entity(l).insert(
+                                Transform::from_translation((a + b) * 0.5)
+                                    .looking_at(b, Vec3::Y)
+                                    .with_scale(Vec3::new(0.025, 0.025, len)),
+                            );
+                        }
+                    }
+                    if en.windup <= 0.0 {
+                        if let Some(l) = en.laser.take() {
+                            commands.entity(l).despawn();
+                        }
+                        if en.los {
+                            player_hits.write(PlayerHit {
+                                damage: 20.0 * en.dmg_scale,
+                                from: pos,
+                                knock: 2.5,
+                            });
+                            fx::spawn_tracer(&mut commands, &assets, eye, p_eye, 0.07, &assets.red);
+                        }
+                        sfx.write(PlaySfx::at(Sfx::Sniper, pos));
+                        en.attack_cd = 2.4;
+                    }
+                } else if en.los && dist < 13.0 {
+                    move_dir = -dir_to + side * 0.5;
+                    speed_mul = 1.15;
+                } else if !en.los || dist > 32.0 {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                } else {
+                    move_dir = side * 0.3;
+                    if en.attack_cd <= 0.0 && dist < 48.0 {
+                        en.windup = 1.35;
+                        sfx.write(PlaySfx::at(Sfx::Laser, pos));
+                        let laser = commands
+                            .spawn((
+                                Mesh3d(assets.cube.clone()),
+                                MeshMaterial3d(assets.red.clone()),
+                                Transform::from_translation(eye)
+                                    .with_scale(Vec3::new(0.025, 0.025, 0.1)),
+                                LevelEntity,
+                            ))
+                            .id();
+                        en.laser = Some(laser);
+                    }
+                }
+            }
+            EnemyKind::Bomber => {
+                move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                if dist < 12.0 {
+                    en.beep -= dt;
+                    if en.beep <= 0.0 {
+                        en.beep = (dist / 14.0).max(0.12);
+                        sfx.write(PlaySfx::at(Sfx::BombBeep, pos));
+                    }
+                }
+                if dist < 3.0 && (ppos.y - pos.y).abs() < 2.0 {
+                    explosions.write(Explode {
+                        pos: pos + Vec3::Y * 0.8,
+                        radius: 4.2,
+                        damage: 28.0 * en.dmg_scale,
+                        by_player: false,
+                        force: 18.0,
+                    });
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+            }
+            EnemyKind::Spitter => {
+                if en.los && dist < 28.0 {
+                    move_dir = if dist < 9.0 {
+                        -dir_to + side * 0.5
+                    } else if dist > 18.0 {
+                        nav_dir(&level, &field, pos, ppos, true)
+                    } else {
+                        side * 0.6
+                    };
+                    if en.attack_cd <= 0.0 {
+                        let arc = (aim_point - muzzle).normalize_or_zero() + Vec3::Y * 0.18;
+                        spawn_enemy_bullet(
+                            &mut commands,
+                            &assets,
+                            muzzle,
+                            arc.normalize_or_zero() * 16.0,
+                            12.0 * en.dmg_scale,
+                            0.22,
+                            assets.green.clone(),
+                        );
+                        sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
+                        en.attack_cd = rng.gen_range(1.1..1.8);
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Stalker => {
+                if en.los && dist < 10.0 {
+                    move_dir = nav_dir(&level, &field, pos, ppos, true);
+                    speed_mul = 1.35;
+                    if dist < 1.9 && en.attack_cd <= 0.0 {
+                        en.attack_cd = 0.85;
+                        player_hits.write(PlayerHit {
+                            damage: 16.0 * en.dmg_scale,
+                            from: pos,
+                            knock: 8.0,
+                        });
+                        sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    }
+                } else {
+                    // Flank: approach from the side until close.
+                    move_dir = nav_dir(&level, &field, pos, ppos, false) + side * 0.8;
+                }
+            }
+            EnemyKind::Berserker => {
+                move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                if en.los && dist < 8.0 && en.lunge_cd <= 0.0 {
+                    en.lunge = 0.5;
+                    en.lunge_cd = rng.gen_range(1.8..3.0);
+                }
+                if en.lunge > 0.0 {
+                    speed_mul *= 2.1;
+                }
+                if dist < 2.0 && en.attack_cd <= 0.0 {
+                    en.attack_cd = 0.65;
+                    player_hits.write(PlayerHit {
+                        damage: 15.0 * en.dmg_scale,
+                        from: pos,
+                        knock: 9.0,
+                    });
+                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                }
+            }
+            EnemyKind::Shield => {
+                if en.los && dist < 24.0 {
+                    move_dir = if dist > 8.0 {
+                        nav_dir(&level, &field, pos, ppos, true)
+                    } else {
+                        side * 0.4
+                    };
+                    if en.burst_left > 0 {
+                        en.burst_t -= dt;
+                        if en.burst_t <= 0.0 {
+                            let d = (aim_point - muzzle).normalize_or_zero();
+                            spawn_enemy_bullet(
+                                &mut commands,
+                                &assets,
+                                muzzle,
+                                d * 22.0,
+                                6.0 * en.dmg_scale,
+                                0.14,
+                                assets.cyan.clone(),
+                            );
+                            sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
+                            en.burst_left -= 1;
+                            en.burst_t = 0.14;
+                        }
+                    } else if en.attack_cd <= 0.0 {
+                        en.burst_left = 3;
+                        en.attack_cd = 2.0;
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Drone => {
+                if en.los && dist < 32.0 {
+                    move_dir = side * 1.2
+                        + if dist > 14.0 {
+                            dir_to * 0.4
+                        } else if dist < 8.0 {
+                            -dir_to
+                        } else {
+                            Vec3::ZERO
+                        };
+                    if en.attack_cd <= 0.0 {
+                        let d = (aim_point - muzzle).normalize_or_zero();
+                        spawn_enemy_bullet(
+                            &mut commands,
+                            &assets,
+                            muzzle,
+                            d * 28.0,
+                            6.5 * en.dmg_scale,
+                            0.1,
+                            assets.cyan.clone(),
+                        );
+                        sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
+                        en.attack_cd = rng.gen_range(0.55..0.95);
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Bruiser => {
+                move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                if en.los && dist < 6.0 && en.lunge_cd <= 0.0 {
+                    en.lunge = 0.45;
+                    en.lunge_cd = 2.8;
+                }
+                if en.lunge > 0.0 {
+                    speed_mul = 1.9;
+                }
+                if dist < 2.4 && en.attack_cd <= 0.0 {
+                    en.attack_cd = 1.0;
+                    player_hits.write(PlayerHit {
+                        damage: 18.0 * en.dmg_scale,
+                        from: pos,
+                        knock: 14.0,
+                    });
+                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
+                }
+            }
+        }
+
+        let control = en.stagger <= 0.0;
+        let hv = horizontal(en.vel);
+        let accel = match en.kind {
+            EnemyKind::Heavy | EnemyKind::Shield | EnemyKind::Bruiser => 12.0,
+            _ => 26.0,
+        };
+        let new_hv = if control {
+            hv.move_towards(
+                move_dir.normalize_or_zero() * en.speed * speed_mul,
+                accel * dt,
+            )
+        } else {
+            hv * (1.0 - dt * 3.0).max(0.0)
+        };
+        en.vel.x = new_hv.x;
+        en.vel.z = new_hv.z;
+        if en.hover {
+            let hover_y = 1.1 + (en.anim * 2.5).sin() * 0.25;
+            tf.translation.y += (hover_y - tf.translation.y) * (4.0 * dt).min(1.0);
+            en.vel.y = 0.0;
+        } else {
+            en.vel.y -= GRAVITY * dt;
+            tf.translation.y += en.vel.y * dt;
+            if tf.translation.y <= 0.0 {
+                tf.translation.y = 0.0;
+                en.vel.y = 0.0;
+            }
+        }
+        let (moved, blocked) = level.slide_move(pos, new_hv * dt, en.radius);
+        tf.translation.x = moved.x;
+        tf.translation.z = moved.z;
+        if blocked && !control {
+            en.vel.x *= 0.4;
+            en.vel.z *= 0.4;
+        }
+        if dir_to != Vec3::ZERO {
+            let yaw = (-dir_to.x).atan2(-dir_to.z);
+            tf.rotation = tf
+                .rotation
+                .slerp(Quat::from_rotation_y(yaw), 1.0 - (-10.0 * dt).exp());
+        }
+    }
+
+    if !woke.is_empty() {
+        for (_, tf, mut en) in &mut enemies {
+            if !en.awake && woke.iter().any(|p| p.distance(tf.translation) < 14.0) {
+                en.awake = true;
+            }
+        }
+    }
+}
+
+pub(super) fn enemy_separation(
+    mut enemies: Query<(&mut Transform, &Enemy)>,
+    level: Res<Level>,
+    time: Res<Time>,
+) {
+    let dt = time.delta_secs();
+    let snapshot: Vec<(Vec3, f32)> = enemies
+        .iter()
+        .map(|(t, e)| (t.translation, e.radius))
+        .collect();
+    for (i, (mut tf, en)) in enemies.iter_mut().enumerate() {
+        let mut push = Vec3::ZERO;
+        for (j, (p, r)) in snapshot.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let d = horizontal(tf.translation - *p);
+            let reach = en.radius + r;
+            let len = d.length();
+            if len < reach && len > 0.001 {
+                push += d / len * (reach - len);
+            }
+        }
+        if push != Vec3::ZERO {
+            let delta = push * (dt * 8.0).min(1.0) * 0.5;
+            let (moved, _) = level.slide_move(tf.translation, delta, en.radius);
+            tf.translation = moved;
+        }
+    }
+}

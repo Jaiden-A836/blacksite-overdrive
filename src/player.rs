@@ -50,6 +50,11 @@ fn gather_input(
         KeyCode::Digit5,
         KeyCode::Digit6,
         KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
+        KeyCode::Minus,
+        KeyCode::Equal,
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));
@@ -265,18 +270,22 @@ fn player_move(
             if d.length() < en.radius + PLAYER_RADIUS + 0.55
                 && (etf.translation.y - np.y).abs() < 1.6
             {
+                let low = en.hp <= en.max_hp * 0.4;
+                let dmg = if sliding {
+                    70.0 * up.slide * up.damage
+                } else {
+                    48.0 * up.damage
+                };
                 hits.write(Hit {
                     target: entity,
-                    damage: if sliding {
-                        42.0 * up.slide * up.damage
-                    } else {
-                        30.0 * up.damage
-                    },
+                    damage: if low { dmg * 2.0 } else { dmg },
                     dir: (dir + Vec3::Y * 0.35).normalize_or_zero(),
-                    knockback: 20.0,
+                    knockback: if low { 28.0 } else { 22.0 },
                     headshot: false,
                     point: etf.translation + Vec3::Y,
-                    kind: if sliding {
+                    kind: if low && sliding {
+                        HitKind::Finisher
+                    } else if sliding {
                         HitKind::Slide
                     } else {
                         HitKind::Dash

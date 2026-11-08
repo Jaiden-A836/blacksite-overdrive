@@ -19,6 +19,7 @@ pub struct Projectile {
     pub from_player: bool,
     pub life: f32,
     pub rocket: bool,
+    pub bfg: bool,
     pub size: f32,
 }
 
@@ -41,6 +42,7 @@ pub fn spawn_enemy_bullet(
             from_player: false,
             life: 4.5,
             rocket: false,
+            bfg: false,
             size,
         },
         LevelEntity,
@@ -67,7 +69,36 @@ pub fn spawn_rocket(
             from_player: true,
             life: 4.0,
             rocket: true,
+            bfg: false,
             size: 0.25,
+        },
+        LevelEntity,
+    ));
+}
+
+pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: Vec3, damage: f32) {
+    let transform = Transform::from_translation(pos)
+        .looking_to(dir, Vec3::Y)
+        .with_scale(Vec3::new(0.45, 0.45, 0.45));
+    commands.spawn((
+        Mesh3d(assets.sphere.clone()),
+        MeshMaterial3d(assets.green.clone()),
+        transform,
+        PointLight {
+            color: Color::srgb(0.3, 1.0, 0.4),
+            intensity: 2_000_000.0,
+            range: 16.0,
+            shadows_enabled: false,
+            ..default()
+        },
+        Projectile {
+            vel: dir * 28.0,
+            damage,
+            from_player: true,
+            life: 5.0,
+            rocket: true,
+            bfg: true,
+            size: 0.55,
         },
         LevelEntity,
     ));
@@ -170,12 +201,13 @@ fn projectile_update(
         }
         if impact {
             if proj.rocket {
+                let (radius, force) = if proj.bfg { (11.0, 36.0) } else { (5.8, 24.0) };
                 explosions.write(Explode {
                     pos: tf.translation - proj.vel.normalize_or_zero() * 0.2,
-                    radius: 5.2,
+                    radius,
                     damage: proj.damage,
                     by_player: true,
-                    force: 22.0,
+                    force,
                 });
             } else {
                 fx::burst(

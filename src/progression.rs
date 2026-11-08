@@ -89,7 +89,7 @@ impl UpgradeId {
             Self::Shotgun => "Shotgun +25% damage, +2 pellets",
             Self::Slide => "Slides deal +80% damage and last longer",
             Self::Armor => "+30 max armor and refill it",
-            Self::Suppressor => "SMG/Rifle/Minigun +20% damage",
+            Self::Suppressor => "SMG/Rifle/Plasma/Minigun/Flame +20% damage",
         }
     }
 }
@@ -230,7 +230,10 @@ pub fn roll_choices(up: &Upgrades, arsenal: &Arsenal) -> Vec<UpgradeId> {
         .iter()
         .copied()
         .filter(|id| match id {
-            UpgradeId::Shotgun => arsenal.slots[WeaponKind::Shotgun.index()].owned,
+            UpgradeId::Shotgun => {
+                arsenal.slots[WeaponKind::Shotgun.index()].owned
+                    || arsenal.slots[WeaponKind::SuperShotgun.index()].owned
+            }
             UpgradeId::Vampire => up.stacks(*id) < 5,
             UpgradeId::Crit => up.crit < 0.6,
             UpgradeId::DashCd => up.stacks(*id) < 4,
@@ -244,10 +247,17 @@ pub fn roll_choices(up: &Upgrades, arsenal: &Arsenal) -> Vec<UpgradeId> {
 
 fn kill_value(kind: EnemyKind) -> (u64, f32) {
     match kind {
+        EnemyKind::Swarm => (60, 6.0),
         EnemyKind::Grunt => (100, 10.0),
         EnemyKind::Rusher => (90, 8.0),
+        EnemyKind::Stalker => (130, 11.0),
         EnemyKind::Bomber => (150, 12.0),
+        EnemyKind::Spitter => (160, 13.0),
+        EnemyKind::Drone => (170, 14.0),
         EnemyKind::Marksman => (220, 18.0),
+        EnemyKind::Berserker => (250, 20.0),
+        EnemyKind::Shield => (300, 26.0),
+        EnemyKind::Bruiser => (380, 34.0),
         EnemyKind::Heavy => (450, 40.0),
     }
 }
@@ -290,13 +300,21 @@ fn process_kills(
         match kill.via {
             HitKind::Explosion => bonus += 75,
             HitKind::Melee | HitKind::Slide | HitKind::Dash => bonus += 100,
+            HitKind::Finisher => bonus += 350,
             HitKind::Bullet => {}
         }
         if kill.execution {
-            bonus += 200;
+            bonus += 250;
             stats.executions += 1;
-            vitals.hp = (vitals.hp + 12.0).min(vitals.max_hp);
-            cam_fx.say("EXECUTION");
+            vitals.hp = (vitals.hp + 22.0).min(vitals.max_hp);
+            vitals.armor = (vitals.armor + 10.0).min(vitals.max_armor);
+            vitals.invuln = vitals.invuln.max(0.45);
+            cam_fx.say(if kill.via == HitKind::Finisher {
+                "GLORY KILL"
+            } else {
+                "EXECUTION"
+            });
+            cam_fx.shake(0.2);
         }
         stats.score += ((base_score * elite_mult + bonus) as f32 * combo.multiplier()) as u64;
         progress.xp += base_xp * elite_mult as f32 * up.xp;

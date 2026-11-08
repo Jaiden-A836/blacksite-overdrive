@@ -1,0 +1,284 @@
+//! Damage resolution, corpses, and visual feedback.
+
+use bevy::prelude::*;
+use rand::Rng;
+
+use super::{Corpse, Enemy, Model};
+use crate::assets::GameAssets;
+use crate::audio::Sfx;
+use crate::core::{
+    horizontal, CameraFx, EnemyKind, Explode, Hit, HitKind, Kill, PlaySfx, Vitals, GRAVITY,
+};
+use crate::fx;
+use crate::level::Level;
+use crate::pickups::{spawn_pickup, PickupKind};
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn enemy_hits(
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    vitals: Res<Vitals>,
+    mut hits: EventReader<Hit>,
+    mut kills: EventWriter<Kill>,
+    mut explosions: EventWriter<Explode>,
+    mut sfx: EventWriter<PlaySfx>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut enemies: Query<(&Transform, &mut Enemy)>,
+    mut corpses: Query<&mut Corpse>,
+) {
+    let mut rng = rand::thread_rng();
+    for hit in hits.read() {
+        if let Ok(mut corpse) = corpses.get_mut(hit.target) {
+            corpse.vel += hit.dir * hit.knockback * 0.5 + Vec3::Y * 2.0;
+            continue;
+        }
+        let Ok((tf, mut en)) = enemies.get_mut(hit.target) else {
+            continue;
+        };
+        if en.hp <= 0.0 {
+            continue;
+        }
+        let execution = matches!(hit.kind, HitKind::Melee | HitKind::Finisher)
+            && (en.hp <= en.max_hp * 0.4 || hit.kind == HitKind::Finisher);
+        let damage = if execution || hit.kind == HitKind::Finisher {
+            en.hp + 1.0
+        } else {
+            // Shields take reduced frontal bullet damage.
+            let mut d = hit.damage;
+            if en.kind == EnemyKind::Shield && hit.kind == HitKind::Bullet {
+                let to_hit = horizontal(hit.point - tf.translation).normalize_or_zero();
+                let facing = tf.forward();
+                let face = Vec3::new(facing.x, 0.0, facing.z).normalize_or_zero();
+                if to_hit.dot(face) > 0.35 {
+                    d *= 0.35;
+                }
+            }
+            d
+        };
+        en.hp -= damage;
+        en.flash = 0.12;
+        en.awake = true;
+        let resist = en.scale;
+        en.vel += hit.dir * hit.knockback * resist + Vec3::Y * (hit.knockback * 0.12 * resist);
+        if hit.knockback * resist > 6.0 {
+            en.stagger = 0.22;
+        }
+        cam_fx.hitmarker = 1.0;
+        cam_fx.hitmarker_head = hit.headshot || hit.kind == HitKind::Finisher;
+        let pos = tf.translation;
+        sfx.write(PlaySfx::ui(
+            if hit.headshot || hit.kind == HitKind::Finisher {
+                Sfx::HeadShot
+            } else {
+                Sfx::HitMarker
+            },
+        ));
+        fx::burst(
+            &mut commands,
+            &assets,
+            &assets.blood,
+            hit.point,
+            -hit.dir,
+            if hit.kind == HitKind::Finisher { 14 } else { 5 },
+            5.0,
+            0.1,
+            0.5,
+            14.0,
+            true,
+        );
+
+        if en.hp > 0.0 {
+            sfx.write(PlaySfx::at(Sfx::EnemyHurt, pos));
+            continue;
+        }
+
+        if let Some(l) = en.laser.take() {
+            commands.entity(l).despawn();
+        }
+        sfx.write(PlaySfx::at(Sfx::EnemyDie, pos));
+        kills.write(Kill {
+            pos,
+            kind: en.kind,
+            elite: en.elite,
+            headshot: hit.headshot || hit.kind == HitKind::Finisher,
+            via: hit.kind,
+            execution: execution || hit.kind == HitKind::Finisher,
+        });
+        if en.kind == EnemyKind::Bomber {
+            explosions.write(Explode {
+                pos: pos + Vec3::Y * 0.8,
+                radius: 4.2,
+                damage: 28.0 * en.dmg_scale,
+                by_player: true,
+                force: 16.0,
+            });
+        }
+        let big =
+            hit.kind == HitKind::Explosion || hit.kind == HitKind::Finisher || hit.knockback > 14.0;
+        let launch = hit.dir * (hit.knockback * 0.9 + 5.0)
+            + horizontal(en.vel) * 0.5
+            + Vec3::Y * (3.0 + hit.knockback * 0.25);
+        fx::burst(
+            &mut commands,
+            &assets,
+            &assets.blood,
+            hit.point,
+            hit.dir,
+            if big { 26 } else { 10 },
+            8.0,
+            0.14,
+            0.9,
+            16.0,
+            true,
+        );
+        if big {
+            fx::burst(
+                &mut commands,
+                &assets,
+                &assets.debris,
+                pos + Vec3::Y,
+                hit.dir,
+                10,
+                10.0,
+                0.2,
+                1.5,
+                20.0,
+                true,
+            );
+        }
+        commands
+            .entity(hit.target)
+            .remove::<Enemy>()
+            .insert(Corpse {
+                vel: launch,
+                spin: Vec3::new(
+                    rng.gen_range(-6.0..6.0),
+                    rng.gen_range(-3.0..3.0),
+                    rng.gen_range(-6.0..6.0),
+                ),
+                life: 3.0,
+            });
+
+        let low_hp = vitals.hp < vitals.max_hp * 0.55;
+        let mut drops = Vec::new();
+        let roll: f32 = rng.gen();
+        if roll < if low_hp { 0.42 } else { 0.22 } {
+            drops.push(PickupKind::Health);
+        } else if roll < 0.42 {
+            drops.push(PickupKind::Ammo);
+        } else if roll < 0.50 {
+            drops.push(PickupKind::Armor);
+        } else if roll < 0.55 {
+            drops.push(PickupKind::DamageBoost);
+        } else if roll < 0.60 {
+            drops.push(PickupKind::SpeedBoost);
+        }
+        if en.elite {
+            drops.push(PickupKind::Health);
+            drops.push(PickupKind::Ammo);
+            drops.push(PickupKind::Armor);
+        }
+        if hit.kind == HitKind::Finisher {
+            drops.push(PickupKind::Health);
+            drops.push(PickupKind::Ammo);
+        }
+        for (i, kind) in drops.into_iter().enumerate() {
+            let offset = Vec3::new(i as f32 * 0.6 - 0.3, 0.0, 0.0);
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                kind,
+                Vec3::new(pos.x, 0.0, pos.z) + offset,
+            );
+        }
+    }
+}
+
+pub(super) fn corpse_update(
+    mut commands: Commands,
+    time: Res<Time>,
+    level: Res<Level>,
+    mut q: Query<(Entity, &mut Transform, &mut Corpse)>,
+) {
+    let dt = time.delta_secs();
+    for (e, mut tf, mut c) in &mut q {
+        c.life -= dt;
+        if c.life <= 0.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        c.vel.y -= GRAVITY * dt;
+        let (moved, blocked) = level.slide_move(tf.translation, horizontal(c.vel) * dt, 0.3);
+        if blocked {
+            c.vel.x *= -0.3;
+            c.vel.z *= -0.3;
+        }
+        tf.translation.x = moved.x;
+        tf.translation.z = moved.z;
+        tf.translation.y += c.vel.y * dt;
+        if tf.translation.y <= 0.0 {
+            tf.translation.y = 0.0;
+            if c.vel.y < -4.0 {
+                c.vel.y = -c.vel.y * 0.3;
+            } else {
+                c.vel.y = 0.0;
+            }
+            c.vel.x *= 1.0 - dt * 6.0;
+            c.vel.z *= 1.0 - dt * 6.0;
+            c.spin *= 1.0 - dt * 5.0;
+        }
+        let spin = c.spin * dt;
+        tf.rotate(Quat::from_scaled_axis(spin));
+        if c.life < 0.6 {
+            tf.scale = Vec3::splat((c.life / 0.6).max(0.01));
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+pub(super) fn enemy_visuals(
+    time: Res<Time>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    enemies: Query<&Enemy>,
+    mut models: Query<&mut Transform, (With<Model>, Without<Enemy>)>,
+) {
+    let t = time.elapsed_secs();
+    for en in &enemies {
+        if let Some(m) = materials.get_mut(&en.mat) {
+            let base = en.base.to_linear();
+            let mut emissive = if en.elite {
+                base * 0.35
+            } else {
+                LinearRgba::BLACK
+            };
+            if en.flash > 0.0 {
+                emissive = LinearRgba::rgb(2.5, 2.5, 2.5);
+            } else if en.windup > 0.0 {
+                let pulse = ((t * 22.0).sin() * 0.5 + 0.5) * 2.0;
+                emissive = LinearRgba::rgb(pulse, pulse * 0.1, 0.0);
+            } else if en.kind == EnemyKind::Bomber && en.awake {
+                let pulse = ((t * 9.0).sin() * 0.5 + 0.5) * 1.5;
+                emissive = LinearRgba::rgb(pulse, pulse * 0.4, 0.0);
+            } else if en.kind == EnemyKind::Berserker && en.hp < en.max_hp * 0.5 {
+                let pulse = ((t * 14.0).sin() * 0.5 + 0.5) * 1.8;
+                emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.0);
+            } else if en.kind == EnemyKind::Stalker && en.awake {
+                emissive = LinearRgba::rgb(0.35, 0.05, 0.5);
+            }
+            if m.emissive != emissive {
+                m.emissive = emissive;
+            }
+        }
+        if let Ok(mut tf) = models.get_mut(en.model) {
+            let speed = horizontal(en.vel).length();
+            let bob = if en.awake {
+                (en.anim * 9.0).sin().abs() * 0.05 * (speed / 5.0).min(1.5)
+            } else {
+                (en.anim * 1.5).sin() * 0.015
+            };
+            tf.translation.y = bob;
+            tf.rotation = Quat::from_rotation_x(-(speed / 14.0).min(0.35))
+                * Quat::from_rotation_z((en.anim * 9.0).sin() * 0.04 * (speed / 5.0).min(1.0));
+        }
+    }
+}

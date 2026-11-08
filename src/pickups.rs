@@ -91,12 +91,18 @@ fn pickup_update(
         let t = time.elapsed_secs();
         let to_player = center - tf.translation;
         let dist = to_player.length();
+        let usable = match pk.kind {
+            PickupKind::Health => vitals.hp < vitals.max_hp,
+            PickupKind::Armor => vitals.armor < vitals.max_armor,
+            _ => true,
+        };
         let magnet = if matches!(pk.kind, PickupKind::Weapon(_)) {
             3.0
         } else {
             6.0
         };
-        if pk.age > 0.4 && dist < magnet {
+        // Don't magnetize unusable pickups — they used to glue green cubes to the player.
+        if usable && pk.age > 0.4 && dist < magnet {
             let pull = (1.0 - dist / magnet) * 26.0 + 4.0;
             tf.translation += to_player / dist.max(0.01) * pull * dt;
             pk.base_y = tf.translation.y;

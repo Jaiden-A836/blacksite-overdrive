@@ -1,0 +1,207 @@
+//! Enemy archetypes, names, and procedural variant rolls.
+
+use bevy::prelude::*;
+use rand::Rng;
+
+use crate::core::EnemyKind;
+
+pub struct Spec {
+    pub radius: f32,
+    pub height: f32,
+    pub hp: f32,
+    pub speed: f32,
+    pub color: Color,
+    pub eye: Color,
+    pub scale: f32,
+    pub resist: f32,
+}
+
+/// Procedural per-spawn mutation layered on top of a base archetype.
+#[derive(Clone, Copy)]
+pub struct Variant {
+    pub size: f32,
+    pub hp: f32,
+    pub speed: f32,
+    pub dmg: f32,
+    pub tint: Color,
+}
+
+pub fn spec(kind: EnemyKind) -> Spec {
+    match kind {
+        EnemyKind::Grunt => Spec {
+            radius: 0.42,
+            height: 1.85,
+            hp: 38.0,
+            speed: 5.2,
+            color: Color::srgb(0.62, 0.14, 0.12),
+            eye: Color::srgb(1.0, 0.8, 0.2),
+            scale: 1.0,
+            resist: 1.0,
+        },
+        EnemyKind::Rusher => Spec {
+            radius: 0.36,
+            height: 1.6,
+            hp: 26.0,
+            speed: 9.2,
+            color: Color::srgb(0.95, 0.45, 0.08),
+            eye: Color::srgb(1.0, 0.1, 0.1),
+            scale: 0.88,
+            resist: 1.25,
+        },
+        EnemyKind::Heavy => Spec {
+            radius: 0.78,
+            height: 2.8,
+            hp: 220.0,
+            speed: 3.0,
+            color: Color::srgb(0.22, 0.28, 0.5),
+            eye: Color::srgb(0.2, 0.9, 1.0),
+            scale: 1.5,
+            resist: 0.35,
+        },
+        EnemyKind::Marksman => Spec {
+            radius: 0.38,
+            height: 2.0,
+            hp: 34.0,
+            speed: 4.5,
+            color: Color::srgb(0.12, 0.55, 0.42),
+            eye: Color::srgb(1.0, 0.1, 0.2),
+            scale: 1.08,
+            resist: 1.0,
+        },
+        EnemyKind::Bomber => Spec {
+            radius: 0.45,
+            height: 1.7,
+            hp: 24.0,
+            speed: 7.6,
+            color: Color::srgb(0.9, 0.78, 0.12),
+            eye: Color::srgb(1.0, 0.3, 0.0),
+            scale: 0.95,
+            resist: 1.0,
+        },
+        EnemyKind::Swarm => Spec {
+            radius: 0.28,
+            height: 1.1,
+            hp: 14.0,
+            speed: 10.5,
+            color: Color::srgb(0.75, 0.2, 0.55),
+            eye: Color::srgb(1.0, 0.4, 0.9),
+            scale: 0.65,
+            resist: 1.4,
+        },
+        EnemyKind::Spitter => Spec {
+            radius: 0.44,
+            height: 1.75,
+            hp: 40.0,
+            speed: 4.8,
+            color: Color::srgb(0.25, 0.7, 0.15),
+            eye: Color::srgb(0.6, 1.0, 0.2),
+            scale: 1.0,
+            resist: 1.0,
+        },
+        EnemyKind::Stalker => Spec {
+            radius: 0.34,
+            height: 1.9,
+            hp: 30.0,
+            speed: 7.8,
+            color: Color::srgb(0.08, 0.08, 0.12),
+            eye: Color::srgb(0.9, 0.1, 1.0),
+            scale: 0.95,
+            resist: 1.15,
+        },
+        EnemyKind::Berserker => Spec {
+            radius: 0.48,
+            height: 2.1,
+            hp: 70.0,
+            speed: 6.2,
+            color: Color::srgb(0.85, 0.05, 0.05),
+            eye: Color::srgb(1.0, 0.85, 0.1),
+            scale: 1.15,
+            resist: 0.85,
+        },
+        EnemyKind::Shield => Spec {
+            radius: 0.6,
+            height: 2.2,
+            hp: 140.0,
+            speed: 3.4,
+            color: Color::srgb(0.35, 0.4, 0.55),
+            eye: Color::srgb(0.4, 0.8, 1.0),
+            scale: 1.25,
+            resist: 0.45,
+        },
+        EnemyKind::Drone => Spec {
+            radius: 0.4,
+            height: 1.4,
+            hp: 28.0,
+            speed: 6.8,
+            color: Color::srgb(0.15, 0.45, 0.75),
+            eye: Color::srgb(0.2, 1.0, 1.0),
+            scale: 0.9,
+            resist: 1.1,
+        },
+        EnemyKind::Bruiser => Spec {
+            radius: 0.7,
+            height: 2.5,
+            hp: 160.0,
+            speed: 4.2,
+            color: Color::srgb(0.45, 0.2, 0.1),
+            eye: Color::srgb(1.0, 0.5, 0.1),
+            scale: 1.35,
+            resist: 0.5,
+        },
+    }
+}
+
+pub fn kind_name(kind: EnemyKind) -> &'static str {
+    match kind {
+        EnemyKind::Grunt => "GRUNT",
+        EnemyKind::Rusher => "RUSHER",
+        EnemyKind::Heavy => "HEAVY",
+        EnemyKind::Marksman => "MARKSMAN",
+        EnemyKind::Bomber => "BOMBER",
+        EnemyKind::Swarm => "SWARM",
+        EnemyKind::Spitter => "SPITTER",
+        EnemyKind::Stalker => "STALKER",
+        EnemyKind::Berserker => "BERSERKER",
+        EnemyKind::Shield => "SHIELD",
+        EnemyKind::Drone => "DRONE",
+        EnemyKind::Bruiser => "BRUISER",
+    }
+}
+
+pub fn roll_variant(rng: &mut impl Rng, kind: EnemyKind) -> Variant {
+    // Swarm stays small; heavies stay chunky. Everything else gets wild mutations.
+    let wild = !matches!(
+        kind,
+        EnemyKind::Swarm | EnemyKind::Heavy | EnemyKind::Shield | EnemyKind::Bruiser
+    );
+    let size = if wild {
+        rng.gen_range(0.82..1.28)
+    } else {
+        rng.gen_range(0.92..1.12)
+    };
+    let hp = rng.gen_range(0.85..1.25);
+    let speed = rng.gen_range(0.88..1.22);
+    let dmg = rng.gen_range(0.9..1.15);
+    let tint = Color::srgb(
+        rng.gen_range(0.7..1.15),
+        rng.gen_range(0.7..1.15),
+        rng.gen_range(0.7..1.15),
+    );
+    Variant {
+        size,
+        hp,
+        speed,
+        dmg,
+        tint,
+    }
+}
+
+pub fn tint_color(base: Color, tint: Color) -> Color {
+    let b = base.to_srgba();
+    let t = tint.to_srgba();
+    Color::srgb(
+        (b.red * t.red).min(1.0),
+        (b.green * t.green).min(1.0),
+        (b.blue * t.blue).min(1.0),
+    )
+}

@@ -159,10 +159,10 @@ pub struct Vitals {
 impl Default for Vitals {
     fn default() -> Self {
         Self {
-            hp: 100.0,
-            max_hp: 100.0,
-            armor: 0.0,
-            max_armor: 100.0,
+            hp: 125.0,
+            max_hp: 125.0,
+            armor: 25.0,
+            max_armor: 125.0,
             dmg_boost: 0.0,
             speed_boost: 0.0,
             invuln: 0.0,
@@ -210,6 +210,13 @@ pub enum EnemyKind {
     Heavy,
     Marksman,
     Bomber,
+    Swarm,
+    Spitter,
+    Stalker,
+    Berserker,
+    Shield,
+    Drone,
+    Bruiser,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -219,6 +226,7 @@ pub enum HitKind {
     Melee,
     Slide,
     Dash,
+    Finisher,
 }
 
 #[derive(Event)]
