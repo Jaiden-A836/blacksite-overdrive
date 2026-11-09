@@ -6,22 +6,30 @@ use crate::assets::GameAssets;
 use crate::core::EnemyKind;
 
 /// World-space billboard size for a kind (width, height).
+/// Sizes stay readable at typical combat distance; tiny kinds are still human-scale.
 pub fn billboard_size(kind: EnemyKind) -> Vec2 {
     match kind {
-        EnemyKind::Swarm => Vec2::new(0.9, 1.1),
-        EnemyKind::Rusher | EnemyKind::Leaper => Vec2::new(1.15, 1.7),
-        EnemyKind::Heavy | EnemyKind::Bruiser => Vec2::new(1.9, 2.7),
-        EnemyKind::Goliath => Vec2::new(2.8, 3.8),
-        EnemyKind::Warden => Vec2::new(2.4, 3.3),
-        EnemyKind::Shield | EnemyKind::Cannon => Vec2::new(1.8, 2.4),
-        EnemyKind::Marksman | EnemyKind::Sentry => Vec2::new(1.2, 2.1),
-        EnemyKind::Bomber | EnemyKind::Spitter => Vec2::new(1.35, 1.85),
-        EnemyKind::Drone => Vec2::new(1.3, 1.2),
-        EnemyKind::Flayer => Vec2::new(1.5, 1.6),
-        EnemyKind::Virt => Vec2::new(1.6, 2.2),
-        EnemyKind::Stalker | EnemyKind::Phantom | EnemyKind::Crawler => Vec2::new(1.1, 2.0),
-        EnemyKind::Berserker => Vec2::new(1.45, 2.2),
-        EnemyKind::Grunt => Vec2::new(1.2, 1.9),
+        EnemyKind::Swarm => Vec2::new(1.15, 1.45),
+        EnemyKind::Rusher => Vec2::new(1.35, 1.95),
+        EnemyKind::Leaper => Vec2::new(1.4, 1.85),
+        EnemyKind::Heavy => Vec2::new(2.15, 2.95),
+        EnemyKind::Bruiser => Vec2::new(2.0, 2.75),
+        EnemyKind::Goliath => Vec2::new(3.1, 4.2),
+        EnemyKind::Warden => Vec2::new(2.55, 3.5),
+        EnemyKind::Shield => Vec2::new(1.95, 2.55),
+        EnemyKind::Cannon => Vec2::new(2.1, 2.5),
+        EnemyKind::Marksman => Vec2::new(1.35, 2.25),
+        EnemyKind::Sentry => Vec2::new(1.55, 2.15),
+        EnemyKind::Bomber => Vec2::new(1.55, 2.05),
+        EnemyKind::Spitter => Vec2::new(1.5, 2.0),
+        EnemyKind::Drone => Vec2::new(1.55, 1.45),
+        EnemyKind::Flayer => Vec2::new(1.7, 1.85),
+        EnemyKind::Virt => Vec2::new(1.7, 2.35),
+        EnemyKind::Stalker => Vec2::new(1.3, 2.2),
+        EnemyKind::Phantom => Vec2::new(1.25, 2.15),
+        EnemyKind::Crawler => Vec2::new(1.6, 1.55),
+        EnemyKind::Berserker => Vec2::new(1.6, 2.35),
+        EnemyKind::Grunt => Vec2::new(1.4, 2.1),
     }
 }
 

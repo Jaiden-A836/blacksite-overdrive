@@ -27,12 +27,21 @@ pub fn spawn_enemy(
     let mut rng = rand::thread_rng();
     let s = spec(kind);
     let variant = roll_variant(&mut rng, kind);
-    let elite_k = if elite { 1.25 } else { 1.0 };
+    let elite_k = if elite { 1.18 } else { 1.0 };
     let scale = s.scale * elite_k * variant.size;
+    // Mostly preserve sprite palettes; light archetype wash + mild variant tint.
     let color = if elite {
-        Color::srgb(0.95, 0.75, 0.2)
+        Color::srgb(1.0, 0.88, 0.45)
     } else {
-        tint_color(s.color, variant.tint)
+        let b = s.color.to_srgba();
+        tint_color(
+            Color::srgb(
+                (0.78 + b.red * 0.22).min(1.0),
+                (0.78 + b.green * 0.22).min(1.0),
+                (0.78 + b.blue * 0.22).min(1.0),
+            ),
+            variant.tint,
+        )
     };
     let tex = materials
         .get(&sprites.mat(kind))
