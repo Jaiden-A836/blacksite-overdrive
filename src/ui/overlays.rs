@@ -13,7 +13,7 @@ use crate::weapons::Arsenal;
 
 use super::style::{
     button_chrome, full_screen, just_clicked, label, panel, BtnTone, AMBER, BUTTON_BG,
-    BUTTON_HOVER, DIM_GREEN, GREEN, MUTED, RED,
+    BUTTON_HOVER, BUTTON_PRESS, DIM_GREEN, GREEN, MUTED, RED,
 };
 use super::HighScore;
 
@@ -27,6 +27,13 @@ pub struct LevelUpUi;
 
 #[derive(Component)]
 pub(super) struct UpgradeButton(usize);
+
+#[derive(Component)]
+pub(super) struct LevelUpAccept;
+
+/// Currently highlighted upgrade card; applied only via Accept / Enter.
+#[derive(Resource, Default)]
+pub struct LevelUpPick(pub Option<usize>);
 
 #[derive(Component)]
 pub struct DeadUi;
@@ -145,7 +152,7 @@ fn spawn_levelup_ui(commands: &mut Commands, choices: &[UpgradeId], up: &Upgrade
                 TextLayout::new_with_justify(JustifyText::Center),
             ));
             root.spawn((
-                label("CHOOSE AN UPGRADE", 18.0, DIM_GREEN),
+                label("SELECT AN UPGRADE", 18.0, DIM_GREEN),
                 TextLayout::new_with_justify(JustifyText::Center),
                 Node {
                     margin: UiRect::bottom(Val::Px(8.0)),
@@ -192,10 +199,30 @@ fn spawn_levelup_ui(commands: &mut Commands, choices: &[UpgradeId], up: &Upgrade
                 }
             });
             root.spawn((
-                label("click a card  ·  or press 1 / 2 / 3", 14.0, MUTED),
+                button_chrome(BtnTone::Primary),
+                LevelUpAccept,
+                Node {
+                    width: Val::Px(280.0),
+                    height: Val::Px(54.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    margin: UiRect::top(Val::Px(6.0)),
+                    ..default()
+                },
+            ))
+            .with_children(|b| {
+                b.spawn(label("ACCEPT  [ENTER]", 22.0, GREEN));
+            });
+            root.spawn((
+                label(
+                    "click a card  ·  1 / 2 / 3 to select  ·  ENTER to confirm",
+                    14.0,
+                    MUTED,
+                ),
                 TextLayout::new_with_justify(JustifyText::Center),
                 Node {
-                    margin: UiRect::top(Val::Px(10.0)),
+                    margin: UiRect::top(Val::Px(4.0)),
                     ..default()
                 },
             ));
@@ -207,8 +234,38 @@ pub fn enter_levelup(
     choices: Res<LevelUpChoices>,
     up: Res<Upgrades>,
     progress: Res<Progress>,
+    mut pick: ResMut<LevelUpPick>,
 ) {
+    pick.0 = None;
     spawn_levelup_ui(&mut commands, &choices.0, &up, progress.level);
+}
+
+fn paint_levelup_cards(
+    pick: &LevelUpPick,
+    buttons: &mut Query<(
+        &Interaction,
+        &UpgradeButton,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+) {
+    for (interaction, button, mut bg, mut border) in buttons.iter_mut() {
+        let selected = pick.0 == Some(button.0);
+        match *interaction {
+            Interaction::Pressed | Interaction::Hovered => {
+                bg.0 = BUTTON_HOVER;
+                border.0 = AMBER;
+            }
+            Interaction::None if selected => {
+                bg.0 = BUTTON_PRESS;
+                border.0 = AMBER;
+            }
+            Interaction::None => {
+                bg.0 = BUTTON_BG;
+                border.0 = GREEN;
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -222,43 +279,54 @@ pub fn levelup_input(
     mut arsenal: ResMut<Arsenal>,
     mut progress: ResMut<Progress>,
     mut next: ResMut<NextState<Phase>>,
+    mut pick: ResMut<LevelUpPick>,
     mut sfx: EventWriter<PlaySfx>,
     ui: Query<Entity, With<LevelUpUi>>,
-    mut buttons: Query<
-        (
-            &Interaction,
-            &UpgradeButton,
-            &mut BackgroundColor,
-            &mut BorderColor,
-        ),
-        Changed<Interaction>,
-    >,
+    mut cards: Query<(
+        &Interaction,
+        &UpgradeButton,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+    accept: Query<&Interaction, (With<LevelUpAccept>, Changed<Interaction>)>,
 ) {
-    let mut pick = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
-        .iter()
-        .position(|k| keys.just_pressed(*k));
-    for (interaction, button, mut bg, mut border) in &mut buttons {
-        match *interaction {
-            Interaction::Pressed => {
-                pick = Some(button.0);
-                bg.0 = BUTTON_HOVER;
-                border.0 = AMBER;
-            }
-            Interaction::Hovered => {
-                bg.0 = BUTTON_HOVER;
-                border.0 = AMBER;
-            }
-            Interaction::None => {
-                bg.0 = BUTTON_BG;
-                border.0 = GREEN;
-            }
+    let mut selected = pick.0;
+    for (interaction, button, _, _) in &cards {
+        if just_clicked(interaction) {
+            selected = Some(button.0);
         }
     }
-    if bot.is_some() {
-        pick = Some(0);
+    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+        .into_iter()
+        .enumerate()
+    {
+        if keys.just_pressed(key) {
+            selected = Some(i);
+        }
     }
-    let Some(i) = pick else {
+    if selected != pick.0 {
+        pick.0 = selected;
+        if selected.is_some() {
+            sfx.write(PlaySfx::ui(Sfx::UiSelect));
+        }
+    }
+    paint_levelup_cards(&pick, &mut cards);
+
+    let accept_click = accept.iter().any(just_clicked);
+    let confirm = accept_click
+        || keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::NumpadEnter)
+        || bot.is_some();
+    if !confirm {
         return;
+    }
+    let i = if bot.is_some() {
+        pick.0.unwrap_or(0)
+    } else {
+        let Some(i) = pick.0 else {
+            return;
+        };
+        i
     };
     let Some(id) = choices.0.get(i).copied() else {
         return;
@@ -266,6 +334,7 @@ pub fn levelup_input(
     apply_upgrade(id, &mut up, &mut vitals, &mut arsenal);
     sfx.write(PlaySfx::ui(Sfx::UiSelect));
     progress.pending = progress.pending.saturating_sub(1);
+    pick.0 = None;
     if progress.pending > 0 {
         choices.0 = roll_choices(&up, &arsenal);
         for e in &ui {

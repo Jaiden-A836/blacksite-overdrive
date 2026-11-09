@@ -49,6 +49,7 @@ pub fn pointer_ui_active(
             Phase::Paused | Phase::LevelUp | Phase::Dead | Phase::Transition
         )
     });
+    // Tab is an intentional free-cursor peek; hold only (not a sticky unlock).
     overlay || floor.is_some_and(|f| f.is_shop) || keys.pressed(KeyCode::Tab)
 }
 
@@ -59,7 +60,6 @@ fn cursor_control(
     floor: Option<Res<FloorState>>,
     keys: Res<ButtonInput<KeyCode>>,
     bot: Option<Res<BotMode>>,
-    mut last: Local<Option<bool>>,
 ) {
     let Ok(mut window) = windows.single_mut() else {
         return;
@@ -69,16 +69,20 @@ fn cursor_control(
         && *state.get() == AppState::Run
         && phase.is_some_and(|p| *p.get() == Phase::Playing)
         && !pointer;
-    if *last == Some(want_lock) {
-        return;
-    }
-    *last = Some(want_lock);
-    window.cursor_options.grab_mode = if want_lock {
+    // Re-assert every frame while locked so OS focus loss / accidental release
+    // cannot leave the cursor free mid-run.
+    let grab = if want_lock {
         CursorGrabMode::Locked
     } else {
         CursorGrabMode::None
     };
-    window.cursor_options.visible = !want_lock;
+    if window.cursor_options.grab_mode != grab {
+        window.cursor_options.grab_mode = grab;
+    }
+    let visible = !want_lock;
+    if window.cursor_options.visible != visible {
+        window.cursor_options.visible = visible;
+    }
 }
 
 pub struct UiPlugin;
@@ -123,6 +127,7 @@ impl Plugin for UiPlugin {
                 overlays::pause_input.run_if(in_state(Phase::Paused)),
             )
             .add_systems(Update, overlays::pause_toggle.run_if(crate::core::playing))
+            .init_resource::<overlays::LevelUpPick>()
             .add_systems(OnEnter(Phase::LevelUp), overlays::enter_levelup)
             .add_systems(OnExit(Phase::LevelUp), despawn_all::<LevelUpUi>)
             .add_systems(
