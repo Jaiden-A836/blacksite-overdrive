@@ -271,7 +271,7 @@ pub(super) fn corpse_update(
 pub(super) fn enemy_visuals(
     time: Res<Time>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    camera: Query<&Transform, With<crate::core::GameCamera>>,
+    camera: Query<&Transform, (With<crate::core::GameCamera>, Without<Model>)>,
     enemies: Query<(&Transform, &Enemy), Without<Model>>,
     mut models: Query<&mut Transform, (With<Model>, Without<Enemy>)>,
 ) {
