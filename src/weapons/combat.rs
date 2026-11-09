@@ -885,7 +885,10 @@ pub(super) fn parry_projectiles(
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     player: Query<(&Transform, &Player)>,
-    mut projectiles: Query<(&mut Transform, &mut crate::projectile::Projectile)>,
+    mut projectiles: Query<
+        (&mut Transform, &mut crate::projectile::Projectile),
+        Without<Player>,
+    >,
 ) {
     if !melee.parrying() {
         return;
