@@ -42,17 +42,17 @@ fn spawn_camera(mut commands: Commands) {
             far: 300.0,
             ..default()
         }),
-        Msaa::Sample4,
+        Msaa::Off,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.18,
+            intensity: 0.1,
             ..Bloom::NATURAL
         },
         DistanceFog {
             color: Color::BLACK,
             falloff: FogFalloff::Linear {
-                start: 8.0,
-                end: 70.0,
+                start: 10.0,
+                end: 55.0,
             },
             ..default()
         },

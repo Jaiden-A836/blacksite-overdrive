@@ -37,35 +37,18 @@ pub fn spawn_pickup(commands: &mut Commands, assets: &GameAssets, kind: PickupKi
         PickupKind::Weapon(_) => (assets.gold.clone(), 0.6),
     };
     let base_y = pos.y + 0.8;
-    let is_weapon = matches!(kind, PickupKind::Weapon(_));
-    commands
-        .spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(mat),
-            Transform::from_translation(Vec3::new(pos.x, base_y, pos.z))
-                .with_scale(Vec3::splat(size)),
-            Pickup {
-                kind,
-                phase: pos.x * 1.7 + pos.z,
-                age: 0.0,
-                base_y,
-            },
-            LevelEntity,
-        ))
-        .with_children(|p| {
-            if is_weapon {
-                p.spawn((
-                    PointLight {
-                        color: Color::srgb(1.0, 0.9, 0.6),
-                        intensity: 120_000.0,
-                        range: 7.0,
-                        shadows_enabled: false,
-                        ..default()
-                    },
-                    Transform::default(),
-                ));
-            }
-        });
+    commands.spawn((
+        Mesh3d(assets.cube.clone()),
+        MeshMaterial3d(mat),
+        Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)).with_scale(Vec3::splat(size)),
+        Pickup {
+            kind,
+            phase: pos.x * 1.7 + pos.z,
+            age: 0.0,
+            base_y,
+        },
+        LevelEntity,
+    ));
 }
 
 #[allow(clippy::too_many_arguments)]

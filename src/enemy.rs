@@ -2,6 +2,7 @@
 
 mod ai;
 mod combat;
+mod model;
 mod spawn;
 mod spec;
 

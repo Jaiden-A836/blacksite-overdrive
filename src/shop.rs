@@ -161,31 +161,17 @@ pub fn spawn_shop_good(
         ShopOffer::Upgrade(_) => assets.magenta.clone(),
     };
     let base_y = pos.y + 0.9;
-    commands
-        .spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(mat),
-            Transform::from_translation(Vec3::new(pos.x, base_y, pos.z))
-                .with_scale(Vec3::splat(0.55)),
-            ShopGood { offer, cost },
-            ShopFloat {
-                base_y,
-                phase: pos.x * 1.3 + pos.z,
-            },
-            LevelEntity,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                PointLight {
-                    color: Color::srgb(1.0, 0.9, 0.5),
-                    intensity: 90_000.0,
-                    range: 5.0,
-                    shadows_enabled: false,
-                    ..default()
-                },
-                Transform::default(),
-            ));
-        });
+    commands.spawn((
+        Mesh3d(assets.cube.clone()),
+        MeshMaterial3d(mat),
+        Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)).with_scale(Vec3::splat(0.55)),
+        ShopGood { offer, cost },
+        ShopFloat {
+            base_y,
+            phase: pos.x * 1.3 + pos.z,
+        },
+        LevelEntity,
+    ));
 }
 
 #[allow(clippy::too_many_arguments)]

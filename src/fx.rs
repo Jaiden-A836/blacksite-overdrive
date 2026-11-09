@@ -12,7 +12,8 @@ use crate::audio::Sfx;
 use crate::core::{horizontal, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
 use crate::level::Level;
 
-const MAX_BLOOD_DECALS: usize = 96;
+const MAX_BLOOD_DECALS: usize = 40;
+const MAX_PARTICLES: usize = 110;
 
 #[derive(Resource, Default)]
 pub struct GoreBudget {
@@ -301,10 +302,10 @@ pub fn kill_burst(
     kind: KillFxKind,
 ) {
     let (blood_n, spark_n, radius, light_peak, mat) = match kind {
-        KillFxKind::Normal => (18, 10, 2.4, 2_200_000.0, &assets.spark),
-        KillFxKind::Headshot => (22, 18, 2.8, 3_200_000.0, &assets.gold),
-        KillFxKind::Explosive => (30, 22, 4.2, 5_000_000.0, &assets.fire),
-        KillFxKind::Finisher => (40, 28, 4.8, 7_000_000.0, &assets.magenta),
+        KillFxKind::Normal => (8, 5, 2.2, 700_000.0, &assets.spark),
+        KillFxKind::Headshot => (10, 8, 2.5, 1_000_000.0, &assets.gold),
+        KillFxKind::Explosive => (12, 10, 3.6, 1_400_000.0, &assets.fire),
+        KillFxKind::Finisher => (14, 12, 4.0, 1_800_000.0, &assets.magenta),
     };
     spawn_shockwave(commands, assets, pos, radius, mat);
     flash_light(
@@ -329,9 +330,9 @@ pub fn kill_burst(
         dir,
         blood_n
             + if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-                14
+                4
             } else {
-                6
+                2
             },
     );
     burst(
@@ -366,9 +367,9 @@ pub fn kill_burst(
         &assets.debris,
         pos,
         if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-            16
+            8
         } else {
-            10
+            5
         },
         8.0,
         0.14,
@@ -380,14 +381,14 @@ pub fn kill_burst(
             &assets.magenta,
             pos + Vec3::Y,
             -dir,
-            14,
+            6,
             7.0,
             0.12,
-            0.7,
+            0.55,
             6.0,
             false,
         );
-        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.4);
+        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.1);
     }
 }
 
@@ -523,7 +524,7 @@ pub fn gore_burst(
             LevelEntity,
         ));
     }
-    let pools = (amount / 4).clamp(1, 6);
+    let pools = (amount / 5).clamp(1, 3);
     for _ in 0..pools {
         let offset = random_dir(&mut rng) * rng.gen_range(0.2..1.4);
         spawn_blood_decal(
@@ -556,6 +557,17 @@ fn update_blood_decals(
             let k = (d.life / 4.0).clamp(0.15, 1.0);
             tf.scale.y = 0.03 * k;
         }
+    }
+}
+
+fn cull_particles(mut commands: Commands, q: Query<Entity, With<Particle>>) {
+    let total = q.iter().len();
+    if total <= MAX_PARTICLES {
+        return;
+    }
+    let drop = total - MAX_PARTICLES;
+    for e in q.iter().take(drop) {
+        commands.entity(e).despawn();
     }
 }
 
@@ -800,7 +812,7 @@ fn apply_hitstop(
 
 fn apply_bloom(cam_fx: Res<CameraFx>, mut cams: Query<&mut Bloom>) {
     for mut bloom in &mut cams {
-        bloom.intensity = 0.12 + cam_fx.bloom_boost * 0.55 + cam_fx.muzzle * 0.08;
+        bloom.intensity = 0.08 + cam_fx.bloom_boost * 0.35 + cam_fx.muzzle * 0.05;
     }
 }
 
@@ -821,6 +833,7 @@ impl Plugin for FxPlugin {
             .add_systems(
                 Update,
                 (
+                    cull_particles,
                     update_particles,
                     update_tracers,
                     update_lights,

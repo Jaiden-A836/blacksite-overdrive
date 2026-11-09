@@ -1,0 +1,351 @@
+//! Cover, platforms, doors, and secret alcoves.
+
+use rand::{rngs::StdRng, Rng};
+
+use super::generate::{is_open, reachable, try_place};
+use super::{cell_center, Level, Room, RoomKind, Tile, GRID_H, GRID_W};
+
+/// Place pillars, crates and raised platforms without sealing the floor graph.
+pub(super) fn decorate(level: &mut Level, rng: &mut StdRng) {
+    let start = level.rooms[0].center_cell();
+    for room_idx in 0..level.rooms.len() {
+        let room = level.rooms[room_idx].clone();
+        if matches!(
+            room.kind,
+            RoomKind::Start | RoomKind::Cache | RoomKind::Exit | RoomKind::Shop | RoomKind::Secret
+        ) {
+            continue;
+        }
+        let (rw, rh) = (room.x1 - room.x0, room.z1 - room.z0);
+        if rw < 6 || rh < 6 {
+            continue;
+        }
+
+        // Perimeter catwalks / ledges for wall-run and air routes.
+        if matches!(
+            room.kind,
+            RoomKind::Arena | RoomKind::Combat | RoomKind::Elite
+        ) && rw >= 8
+            && rh >= 8
+        {
+            let ledge_runs = if room.kind == RoomKind::Arena { 7 } else { 3 };
+            for _ in 0..ledge_runs {
+                let along_x = rng.gen_bool(0.5);
+                let len = rng.gen_range(3..=6);
+                let mut cells = Vec::new();
+                if along_x {
+                    let z = if rng.gen_bool(0.5) {
+                        room.z0 + 1
+                    } else {
+                        room.z1 - 2
+                    };
+                    let lo = room.x0 + 2;
+                    let hi = room.x1 - 2;
+                    if lo >= hi {
+                        continue;
+                    }
+                    let x = rng.gen_range(lo..hi);
+                    for k in 0..len {
+                        let cx = x + k;
+                        if cx >= room.x1 - 1 {
+                            break;
+                        }
+                        cells.push((cx, z));
+                    }
+                } else {
+                    let x = if rng.gen_bool(0.5) {
+                        room.x0 + 1
+                    } else {
+                        room.x1 - 2
+                    };
+                    let lo = room.z0 + 2;
+                    let hi = room.z1 - 2;
+                    if lo >= hi {
+                        continue;
+                    }
+                    let z = rng.gen_range(lo..hi);
+                    for k in 0..len {
+                        let cz = z + k;
+                        if cz >= room.z1 - 1 {
+                            break;
+                        }
+                        cells.push((x, cz));
+                    }
+                }
+                try_place(level, start, &cells, Tile::Platform);
+            }
+        }
+
+        // Stepping stones / islands — denser in arenas for Ultrakill parkour.
+        if matches!(
+            room.kind,
+            RoomKind::Arena | RoomKind::Combat | RoomKind::Elite
+        ) && rw >= 9
+            && rh >= 9
+        {
+            let islands = if room.kind == RoomKind::Arena {
+                rng.gen_range(4..=7)
+            } else {
+                rng.gen_range(2..=4)
+            };
+            for _ in 0..islands {
+                let x = rng.gen_range(room.x0 + 3..room.x1 - 3);
+                let z = rng.gen_range(room.z0 + 3..room.z1 - 3);
+                let cells = if rng.gen_bool(0.55) {
+                    vec![(x, z), (x + 1, z)]
+                } else {
+                    vec![(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
+                };
+                try_place(level, start, &cells, Tile::Platform);
+            }
+            // Stair-step runs into the room for vertical approach routes.
+            if room.kind == RoomKind::Arena {
+                for _ in 0..2 {
+                    let along_x = rng.gen_bool(0.5);
+                    let steps = rng.gen_range(3..=5);
+                    let mut cells = Vec::new();
+                    if along_x {
+                        let z = rng.gen_range(room.z0 + 3..room.z1 - 3);
+                        let x = room.x0 + 2;
+                        for k in 0..steps {
+                            cells.push((x + k, z));
+                        }
+                    } else {
+                        let x = rng.gen_range(room.x0 + 3..room.x1 - 3);
+                        let z = room.z0 + 2;
+                        for k in 0..steps {
+                            cells.push((x, z + k));
+                        }
+                    }
+                    try_place(level, start, &cells, Tile::Platform);
+                }
+            }
+        }
+
+        let clusters = match room.kind {
+            RoomKind::Arena => 5,
+            RoomKind::Storage => 7,
+            _ => 2 + rng.gen_range(0..3),
+        };
+        if rw < 6 || rh < 6 {
+            continue;
+        }
+        for _ in 0..clusters {
+            let x_lo = room.x0 + 2;
+            let x_hi = room.x1 - 2;
+            let z_lo = room.z0 + 2;
+            let z_hi = room.z1 - 2;
+            if x_lo >= x_hi || z_lo >= z_hi {
+                break;
+            }
+            let x = rng.gen_range(x_lo..x_hi);
+            let z = rng.gen_range(z_lo..z_hi);
+            let pillar = room.kind == RoomKind::Arena && rng.gen_bool(0.4);
+            let horizontal = rng.gen_bool(0.5);
+            let len = if pillar { 1 } else { rng.gen_range(1..=3) };
+            let mut cells = Vec::new();
+            for k in 0..len {
+                let (cx, cz) = if horizontal { (x + k, z) } else { (x, z + k) };
+                if cx >= room.x1 - 2 || cz >= room.z1 - 2 {
+                    break;
+                }
+                cells.push((cx, cz));
+            }
+            let kind = if pillar { Tile::Wall } else { Tile::Cover };
+            try_place(level, start, &cells, kind);
+        }
+    }
+}
+
+/// Seal Storage / Elite / Cache rooms with a smashable door at one entrance.
+pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
+    let start = level.rooms[level.start_room].center_cell();
+    let sealed: Vec<usize> = level
+        .rooms
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            matches!(
+                r.kind,
+                RoomKind::Storage | RoomKind::Elite | RoomKind::Cache
+            )
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for room_idx in sealed {
+        let room = level.rooms[room_idx].clone();
+        let mut candidates = Vec::new();
+        for z in room.z0..room.z1 {
+            for x in room.x0..room.x1 {
+                if level.tile(x, z) != Tile::Floor {
+                    continue;
+                }
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, nz) = (x + dx, z + dz);
+                    if room.contains(cell_center(nx, nz)) {
+                        continue;
+                    }
+                    if level.tile(nx, nz) == Tile::Floor {
+                        // Prefer the corridor cell just outside the room.
+                        candidates.push((nx, nz));
+                    }
+                }
+            }
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let pick = candidates[rng.gen_range(0..candidates.len())];
+        // Don't door-block the start pad or trap the exit path if no alternate route.
+        if (pick.0 - start.0).abs() < 2 && (pick.1 - start.1).abs() < 2 {
+            continue;
+        }
+        let i = (pick.1 * GRID_W + pick.0) as usize;
+        level.tiles[i] = Tile::Door;
+        let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+        if reachable(&level.tiles, start) != open_count {
+            level.tiles[i] = Tile::Floor;
+        }
+    }
+}
+
+/// Carve optional hidden alcoves into solid walls, sealed by a door.
+pub(super) fn place_secrets(level: &mut Level, rng: &mut StdRng) {
+    let start = level.rooms[level.start_room].center_cell();
+    let secret_count = 1 + rng.gen_range(0..2);
+    let mut placed = 0;
+    for _ in 0..40 {
+        if placed >= secret_count {
+            break;
+        }
+        let hosts: Vec<usize> = level
+            .rooms
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                matches!(
+                    r.kind,
+                    RoomKind::Combat | RoomKind::Arena | RoomKind::Storage | RoomKind::Elite
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if hosts.is_empty() {
+            break;
+        }
+        let host = &level.rooms[hosts[rng.gen_range(0..hosts.len())]];
+        if host.x1 - host.x0 < 4 || host.z1 - host.z0 < 4 {
+            continue;
+        }
+        let along_x = rng.gen_bool(0.5);
+        let (door_x, door_z, inward_x, inward_z) = if along_x {
+            let lo = host.x0 + 1;
+            let hi = host.x1 - 1;
+            if lo >= hi {
+                continue;
+            }
+            let x = rng.gen_range(lo..hi);
+            let outward = if rng.gen_bool(0.5) { -1 } else { 1 };
+            let z = if outward < 0 { host.z0 } else { host.z1 - 1 };
+            if level.tile(x, z) != Tile::Floor {
+                continue;
+            }
+            (x, z + outward, 0, outward)
+        } else {
+            let lo = host.z0 + 1;
+            let hi = host.z1 - 1;
+            if lo >= hi {
+                continue;
+            }
+            let z = rng.gen_range(lo..hi);
+            let outward = if rng.gen_bool(0.5) { -1 } else { 1 };
+            let x = if outward < 0 { host.x0 } else { host.x1 - 1 };
+            if level.tile(x, z) != Tile::Floor {
+                continue;
+            }
+            (x + outward, z, outward, 0)
+        };
+        // Door sits in the wall ring; alcove digs further out.
+        if door_x <= 1 || door_z <= 1 || door_x >= GRID_W - 2 || door_z >= GRID_H - 2 {
+            continue;
+        }
+        if level.tile(door_x, door_z) != Tile::Wall {
+            continue;
+        }
+        let depth = rng.gen_range(3..=4);
+        let width = rng.gen_range(2..=3);
+        let mut cells = Vec::new();
+        let mut ok = true;
+        for d in 1..=depth {
+            for w in 0..width {
+                let (cx, cz) = if inward_x != 0 {
+                    (door_x + inward_x * d, door_z - (width / 2) + w)
+                } else {
+                    (door_x - (width / 2) + w, door_z + inward_z * d)
+                };
+                if cx <= 1 || cz <= 1 || cx >= GRID_W - 2 || cz >= GRID_H - 2 {
+                    ok = false;
+                    break;
+                }
+                if level.tile(cx, cz) != Tile::Wall {
+                    ok = false;
+                    break;
+                }
+                // Keep a wall buffer from existing open space (except the door face).
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, nz) = (cx + dx, cz + dz);
+                    if (nx, nz) == (door_x, door_z) {
+                        continue;
+                    }
+                    if is_open(level.tile(nx, nz)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    break;
+                }
+                cells.push((cx, cz));
+            }
+            if !ok {
+                break;
+            }
+        }
+        if !ok || cells.len() < 4 {
+            continue;
+        }
+        let previous: Vec<_> = cells
+            .iter()
+            .map(|&(cx, cz)| level.tiles[(cz * GRID_W + cx) as usize])
+            .collect();
+        let door_prev = level.tiles[(door_z * GRID_W + door_x) as usize];
+        for &(cx, cz) in &cells {
+            level.tiles[(cz * GRID_W + cx) as usize] = Tile::Floor;
+        }
+        level.tiles[(door_z * GRID_W + door_x) as usize] = Tile::Door;
+        let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+        if reachable(&level.tiles, start) != open_count {
+            for (&(cx, cz), &t) in cells.iter().zip(&previous) {
+                level.tiles[(cz * GRID_W + cx) as usize] = t;
+            }
+            level.tiles[(door_z * GRID_W + door_x) as usize] = door_prev;
+            continue;
+        }
+        let (mut x0, mut z0, mut x1, mut z1) = (cells[0].0, cells[0].1, cells[0].0, cells[0].1);
+        for &(cx, cz) in &cells {
+            x0 = x0.min(cx);
+            z0 = z0.min(cz);
+            x1 = x1.max(cx + 1);
+            z1 = z1.max(cz + 1);
+        }
+        level.rooms.push(Room {
+            x0,
+            z0,
+            x1,
+            z1,
+            kind: RoomKind::Secret,
+        });
+        level.secret_doors.push((door_x, door_z));
+        placed += 1;
+    }
+}

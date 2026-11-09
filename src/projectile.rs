@@ -137,8 +137,8 @@ pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: V
         transform,
         PointLight {
             color: Color::srgb(0.3, 1.0, 0.4),
-            intensity: 2_000_000.0,
-            range: 16.0,
+            intensity: 450_000.0,
+            range: 10.0,
             shadows_enabled: false,
             ..default()
         },

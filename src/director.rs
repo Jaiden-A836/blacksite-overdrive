@@ -1,5 +1,9 @@
 //! Run lifecycle and the "director": builds each floor, spawns encounters, handles the exit portal.
 
+mod encounters;
+mod lifecycle;
+mod lighting;
+
 use bevy::ecs::system::SystemParam;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
@@ -9,15 +13,15 @@ use rand::{Rng, SeedableRng};
 use crate::assets::{glow, matte, GameAssets};
 use crate::audio::{self, Music, Sfx, SoundBank};
 use crate::core::{
-    AppState, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunEntity,
-    RunStats, Settings, Sim, Vitals, CELL,
+    AppState, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunStats,
+    Settings, Sim, CELL,
 };
 use crate::doors::spawn_door;
 use crate::enemy::{spawn_enemy, Enemy, PlayerField};
 use crate::fx::GoreBudget;
 use crate::level::{self, cell_center, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
-use crate::progression::{Combo, Progress, Upgrades, Wallet};
+use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
 use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shopkeeper};
 use crate::weapons::{Arsenal, WeaponKind};
@@ -53,220 +57,6 @@ pub struct ExitPortal;
 
 #[derive(Component)]
 struct PortalRing;
-
-#[allow(clippy::too_many_arguments)]
-fn reset_run(
-    mut commands: Commands,
-    mut vitals: ResMut<Vitals>,
-    mut stats: ResMut<RunStats>,
-    mut progress: ResMut<Progress>,
-    mut upgrades: ResMut<Upgrades>,
-    mut arsenal: ResMut<Arsenal>,
-    mut combo: ResMut<Combo>,
-    mut wallet: ResMut<Wallet>,
-    mut cam_fx: ResMut<CameraFx>,
-    mut gen: ResMut<GenRequest>,
-    mut floor: ResMut<FloorState>,
-) {
-    *vitals = Vitals::default();
-    *stats = RunStats::default();
-    *progress = Progress::default();
-    *upgrades = Upgrades::default();
-    *arsenal = Arsenal::default();
-    *combo = Combo::default();
-    *wallet = Wallet { coins: 15 };
-    *cam_fx = CameraFx::default();
-    let mut rng = rand::thread_rng();
-    *floor = FloorState {
-        next_shop_floor: rng.gen_range(3..=4),
-        ..default()
-    };
-    commands.insert_resource(RunSeed {
-        seed: rng.gen(),
-        theme_offset: rng.gen_range(0..THEMES.len()),
-    });
-    commands.spawn((
-        Transform::default(),
-        Visibility::default(),
-        Player::new(0.0),
-        RunEntity,
-    ));
-    gen.0 = true;
-}
-
-fn cleanup_run(
-    mut commands: Commands,
-    run: Query<Entity, With<RunEntity>>,
-    level_entities: Query<Entity, With<LevelEntity>>,
-) {
-    for e in &run {
-        commands.entity(e).despawn();
-    }
-    for e in &level_entities {
-        commands.entity(e).despawn();
-    }
-    commands.remove_resource::<Level>();
-}
-
-fn to_restart(mut next: ResMut<NextState<AppState>>) {
-    next.set(AppState::Run);
-}
-
-fn hp_scale(diff: f32) -> f32 {
-    1.0 + 0.035 * diff
-}
-
-fn dmg_scale(diff: f32) -> f32 {
-    (1.0 + 0.02 * diff).min(1.9)
-}
-
-pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
-    stats.floor.saturating_sub(1) as f32 * 0.65
-        + (progress.level.saturating_sub(1)) as f32 * 0.18
-        + stats.time / 150.0 * 0.35
-        + stats.kills as f32 / 100.0
-}
-
-fn enemy_cost(k: EnemyKind) -> f32 {
-    match k {
-        EnemyKind::Swarm => 0.55,
-        EnemyKind::Grunt | EnemyKind::Rusher | EnemyKind::Leaper => 1.0,
-        EnemyKind::Bomber | EnemyKind::Stalker | EnemyKind::Phantom => 1.35,
-        EnemyKind::Spitter | EnemyKind::Drone => 1.5,
-        EnemyKind::Marksman | EnemyKind::Berserker => 2.0,
-        EnemyKind::Shield | EnemyKind::Cannon => 2.9,
-        EnemyKind::Bruiser => 3.2,
-        EnemyKind::Heavy | EnemyKind::Warden => 4.2,
-    }
-}
-
-/// Pick enemy kinds for a room encounter. Returns (kind, elite) entries.
-fn compose_encounter(
-    rng: &mut impl Rng,
-    diff: f32,
-    budget: f32,
-    kind: RoomKind,
-) -> Vec<(EnemyKind, bool)> {
-    let mut out = Vec::new();
-    let elite_chance = ((diff - 3.5) * 0.035).clamp(0.0, 0.25);
-    let mut pool = vec![EnemyKind::Grunt, EnemyKind::Grunt, EnemyKind::Swarm];
-    if diff >= 0.3 {
-        pool.push(EnemyKind::Rusher);
-        pool.push(EnemyKind::Leaper);
-    }
-    if diff >= 0.8 {
-        pool.push(EnemyKind::Swarm);
-        pool.push(EnemyKind::Stalker);
-        pool.push(EnemyKind::Phantom);
-    }
-    if diff >= 1.2 {
-        pool.push(EnemyKind::Bomber);
-        pool.push(EnemyKind::Spitter);
-    }
-    if diff >= 1.8 {
-        pool.push(EnemyKind::Drone);
-        pool.push(EnemyKind::Marksman);
-        pool.push(EnemyKind::Cannon);
-    }
-    if diff >= 2.4 {
-        pool.push(EnemyKind::Berserker);
-        pool.push(EnemyKind::Shield);
-    }
-    if diff >= 3.0 {
-        pool.push(EnemyKind::Bruiser);
-        pool.push(EnemyKind::Heavy);
-        pool.push(EnemyKind::Warden);
-    }
-    let mut left = budget;
-    // Scripted openers that force movement / priority targeting.
-    match rng.gen_range(0..10) {
-        0 if diff >= 3.0 => {
-            out.push((EnemyKind::Heavy, false));
-            out.push((EnemyKind::Swarm, false));
-            out.push((EnemyKind::Swarm, false));
-            left -= 5.1;
-        }
-        1 if diff >= 2.0 => {
-            out.push((EnemyKind::Marksman, false));
-            out.push((EnemyKind::Rusher, false));
-            out.push((EnemyKind::Rusher, false));
-            left -= 4.0;
-        }
-        2 if diff >= 0.3 => {
-            for _ in 0..5 {
-                out.push((EnemyKind::Swarm, false));
-                left -= 0.55;
-            }
-            out.push((EnemyKind::Leaper, false));
-            left -= 1.0;
-        }
-        3 if diff >= 1.8 => {
-            out.push((EnemyKind::Shield, false));
-            out.push((EnemyKind::Grunt, false));
-            out.push((EnemyKind::Bomber, false));
-            left -= 5.15;
-        }
-        4 if diff >= 2.4 => {
-            out.push((EnemyKind::Berserker, false));
-            out.push((EnemyKind::Drone, false));
-            left -= 3.5;
-        }
-        5 if diff >= 1.8 => {
-            out.push((EnemyKind::Cannon, false));
-            out.push((EnemyKind::Swarm, false));
-            left -= 3.45;
-        }
-        6 if diff >= 3.0 => {
-            out.push((EnemyKind::Warden, false));
-            out.push((EnemyKind::Leaper, false));
-            left -= 5.2;
-        }
-        7 => {
-            out.push((EnemyKind::Rusher, false));
-            out.push((EnemyKind::Rusher, false));
-            out.push((EnemyKind::Grunt, false));
-            left -= 3.0;
-        }
-        8 if diff >= 1.2 => {
-            out.push((EnemyKind::Spitter, false));
-            out.push((EnemyKind::Leaper, false));
-            out.push((EnemyKind::Swarm, false));
-            left -= 3.05;
-        }
-        _ => {}
-    }
-    while left > 0.4 && out.len() < 24 {
-        let k = pool[rng.gen_range(0..pool.len())];
-        let c = enemy_cost(k);
-        if c > left + 1.0 {
-            continue;
-        }
-        left -= c;
-        out.push((k, false));
-    }
-    for entry in out.iter_mut() {
-        if entry.0 != EnemyKind::Bomber && rng.gen::<f32>() < elite_chance {
-            entry.1 = true;
-        }
-    }
-    if kind == RoomKind::Elite {
-        let k = if diff >= 3.0 && rng.gen_bool(0.45) {
-            EnemyKind::Warden
-        } else if diff >= 3.0 {
-            EnemyKind::Heavy
-        } else if diff >= 2.4 {
-            EnemyKind::Bruiser
-        } else {
-            EnemyKind::Berserker
-        };
-        out.push((k, true));
-        out.push((EnemyKind::Leaper, true));
-        if diff >= 1.8 {
-            out.push((EnemyKind::Cannon, true));
-        }
-    }
-    out
-}
 
 #[derive(SystemParam)]
 struct GenEnv<'w> {
@@ -313,7 +103,7 @@ fn generate_floor(
     stats.floor += 1;
     let floor = stats.floor;
     stats.floor_kills = 0;
-    let diff = difficulty(&stats, &progress);
+    let diff = encounters::difficulty(&stats, &progress);
     let mut rng =
         StdRng::seed_from_u64(seed.seed ^ (floor as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let theme_idx = (seed.theme_offset + floor as usize - 1) % THEMES.len();
@@ -371,11 +161,11 @@ fn generate_floor(
     let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
     env.clear.0 = fog;
     env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    env.ambient.brightness = 220.0;
+    env.ambient.brightness = 95.0;
     if let Ok(mut f) = camera.single_mut() {
         f.color = fog;
         f.falloff = FogFalloff::Linear {
-            start: 22.0,
+            start: 10.0,
             end: theme.fog_end,
         };
     }
@@ -444,130 +234,7 @@ fn generate_floor(
         }
     }
 
-    // Lighting: bright room fills + ceiling lamps + wall sconces for readability.
-    let light_color = Color::srgb(theme.light[0], theme.light[1], theme.light[2]);
-    let lamp_glow = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
-    for room in &level.rooms {
-        if room.kind == RoomKind::Secret {
-            continue;
-        }
-        let spots = if room.area() > 160 {
-            5
-        } else if room.area() > 90 {
-            3
-        } else {
-            2
-        };
-        for i in 0..spots {
-            let t = i as f32 / spots.max(1) as f32;
-            let offset = Vec3::new(
-                (t - 0.5) * (room.x1 - room.x0) as f32 * CELL * 0.45,
-                0.0,
-                ((i % 2) as f32 - 0.5) * (room.z1 - room.z0) as f32 * CELL * 0.35,
-            );
-            commands.spawn((
-                PointLight {
-                    color: light_color,
-                    intensity: 1_450_000.0,
-                    range: 30.0,
-                    shadows_enabled: false,
-                    ..default()
-                },
-                Transform::from_translation(room.center() + offset + Vec3::Y * 4.2),
-                LevelEntity,
-            ));
-        }
-    }
-    // Real PointLights under ceiling lamp panels + hanging fixture meshes.
-    let fixture_mat = matte(&mut env.materials, Color::srgb(0.18, 0.18, 0.2));
-    let fixture_glow = glow(&mut env.materials, lamp_glow);
-    for z in 0..level.h {
-        for x in 0..level.w {
-            if level.tile(x, z) == level::Tile::Wall {
-                continue;
-            }
-            if (x * 7 + z * 13) % 3 != 0 {
-                continue;
-            }
-            let c = cell_center(x, z);
-            commands.spawn((
-                PointLight {
-                    color: lamp_glow,
-                    intensity: 780_000.0,
-                    range: 16.0,
-                    shadows_enabled: false,
-                    ..default()
-                },
-                Transform::from_translation(c + Vec3::Y * 6.4),
-                LevelEntity,
-            ));
-            // Hanging cage / panel fixture.
-            commands
-                .spawn((
-                    Mesh3d(assets.cube.clone()),
-                    MeshMaterial3d(fixture_mat.clone()),
-                    Transform::from_translation(c + Vec3::Y * 6.9)
-                        .with_scale(Vec3::new(0.9, 0.12, 0.9)),
-                    LevelEntity,
-                ))
-                .with_children(|p| {
-                    p.spawn((
-                        Mesh3d(assets.cube.clone()),
-                        MeshMaterial3d(fixture_glow.clone()),
-                        Transform::from_xyz(0.0, -0.7, 0.0).with_scale(Vec3::new(0.7, 0.35, 0.7)),
-                    ));
-                });
-        }
-    }
-    // Wall sconces on long walls for corridor/arena fill.
-    let sconce_body = matte(&mut env.materials, Color::srgb(0.22, 0.2, 0.18));
-    for z in 1..level.h - 1 {
-        for x in 1..level.w - 1 {
-            if level.tile(x, z) == level::Tile::Wall {
-                continue;
-            }
-            if (x + z * 3) % 7 != 0 {
-                continue;
-            }
-            for (dx, dz, nx, nz) in [
-                (-1, 0, 1.0_f32, 0.0),
-                (1, 0, -1.0, 0.0),
-                (0, -1, 0.0, 1.0),
-                (0, 1, 0.0, -1.0),
-            ] {
-                if level.tile(x + dx, z + dz) != level::Tile::Wall {
-                    continue;
-                }
-                let c = cell_center(x, z) + Vec3::new(nx * 1.25, 2.4, nz * 1.25);
-                commands.spawn((
-                    PointLight {
-                        color: lamp_glow,
-                        intensity: 420_000.0,
-                        range: 11.0,
-                        shadows_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_translation(c),
-                    LevelEntity,
-                ));
-                commands
-                    .spawn((
-                        Mesh3d(assets.cube.clone()),
-                        MeshMaterial3d(sconce_body.clone()),
-                        Transform::from_translation(c).with_scale(Vec3::new(0.28, 0.35, 0.18)),
-                        LevelEntity,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Mesh3d(assets.sphere.clone()),
-                            MeshMaterial3d(fixture_glow.clone()),
-                            Transform::from_xyz(0.0, 0.0, 0.35).with_scale(Vec3::splat(0.45)),
-                        ));
-                    });
-                break;
-            }
-        }
-    }
+    lighting::spawn_level_lights(&mut commands, &assets, &mut env.materials, &level, theme);
 
     // Smashable doors (corridor seals + secret entrances).
     let door_mat = matte(&mut env.materials, Color::srgb(0.18, 0.16, 0.14));
@@ -750,7 +417,7 @@ fn generate_floor(
                     base_budget * (0.7 + room.area() as f32 / 120.0)
                 }
             };
-            let squad = compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
+            let squad = encounters::compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
             for (kind, elite) in squad {
                 let margin = if matches!(kind, EnemyKind::Marksman | EnemyKind::Drone) {
                     0
@@ -768,8 +435,8 @@ fn generate_floor(
                     elite,
                     p,
                     i,
-                    hp_scale(diff),
-                    dmg_scale(diff),
+                    encounters::hp_scale(diff),
+                    encounters::dmg_scale(diff),
                     false,
                 );
                 total += 1;
@@ -793,8 +460,8 @@ fn generate_floor(
                     false,
                     p,
                     0,
-                    hp_scale(diff),
-                    dmg_scale(diff),
+                    encounters::hp_scale(diff),
+                    encounters::dmg_scale(diff),
                     true,
                 );
                 total += 1;
@@ -838,8 +505,8 @@ fn generate_floor(
             p.spawn((
                 PointLight {
                     color: portal_col,
-                    intensity: 1_500_000.0,
-                    range: 18.0,
+                    intensity: 400_000.0,
+                    range: 12.0,
                     shadows_enabled: false,
                     ..default()
                 },
@@ -860,67 +527,6 @@ fn generate_floor(
     commands.insert_resource(level);
     if let Some(phase) = phase.as_mut() {
         phase.set(Phase::Playing);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn spawn_arena_wave(
-    commands: &mut Commands,
-    assets: &GameAssets,
-    materials: &mut Assets<StandardMaterial>,
-    level: &Level,
-    room: &level::Room,
-    room_idx: usize,
-    floor: &mut FloorState,
-    rng: &mut impl Rng,
-    diff: f32,
-    budget: f32,
-    player_pos: Vec3,
-    burst_mat: &Handle<StandardMaterial>,
-) {
-    let squad = compose_encounter(rng, diff, budget, RoomKind::Arena);
-    for (kind, elite) in squad {
-        let Some(p) = level.random_floor_in(room, rng, 1) else {
-            continue;
-        };
-        if p.distance(player_pos) < 7.5 {
-            continue;
-        }
-        spawn_enemy(
-            commands,
-            assets,
-            materials,
-            kind,
-            elite,
-            p,
-            room_idx,
-            hp_scale(diff),
-            dmg_scale(diff),
-            true,
-        );
-        floor.total += 1;
-        floor.arena_alive[room_idx] += 1;
-        crate::fx::flash_light(
-            commands,
-            p + Vec3::Y,
-            Color::srgb(0.4, 0.8, 1.0),
-            2_000_000.0,
-            0.5,
-            10.0,
-        );
-        crate::fx::burst(
-            commands,
-            assets,
-            burst_mat,
-            p + Vec3::Y,
-            Vec3::Y,
-            12,
-            6.0,
-            0.15,
-            0.6,
-            3.0,
-            false,
-        );
     }
 }
 
@@ -950,7 +556,7 @@ fn floor_logic(
     };
     let dt = time.delta_secs();
     floor.timer += dt;
-    let diff = difficulty(&stats, &progress);
+    let diff = encounters::difficulty(&stats, &progress);
 
     let alive = enemies.iter().count() as u32;
     let needed = (floor.total as f32 * 0.65).ceil() as u32;
@@ -981,7 +587,7 @@ fn floor_logic(
             if !floor.ambush_done[room_idx] {
                 floor.ambush_done[room_idx] = true;
                 cam_fx.say("AMBUSH!");
-                spawn_arena_wave(
+                encounters::spawn_arena_wave(
                     &mut commands,
                     &assets,
                     &mut materials,
@@ -1000,7 +606,7 @@ fn floor_logic(
                 if living == 0 {
                     floor.wave2_done[room_idx] = true;
                     cam_fx.say("REINFORCEMENTS!");
-                    spawn_arena_wave(
+                    encounters::spawn_arena_wave(
                         &mut commands,
                         &assets,
                         &mut materials,
@@ -1033,31 +639,6 @@ fn floor_logic(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn transition_tick(
-    time: Res<Time>,
-    mut floor: ResMut<FloorState>,
-    mut gen: ResMut<GenRequest>,
-    mut stats: ResMut<RunStats>,
-    mut vitals: ResMut<Vitals>,
-    mut arsenal: ResMut<Arsenal>,
-    mut wallet: ResMut<Wallet>,
-    up: Res<Upgrades>,
-) {
-    let before = floor.transition_t;
-    floor.transition_t += time.delta_secs();
-    if before < 1.6 && floor.transition_t >= 1.6 && !gen.0 {
-        // Clearing a floor rewards a bounty and a partial resupply.
-        stats.score += 500 * stats.floor as u64;
-        let payout = ((25 + stats.floor * 4) as f32 * up.coin_mult).round() as u32;
-        wallet.coins = wallet.coins.saturating_add(payout);
-        vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
-        vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);
-        arsenal.add_ammo_all(0.4, up.ammo);
-        gen.0 = true;
-    }
-}
-
 pub struct DirectorPlugin;
 
 impl Plugin for DirectorPlugin {
@@ -1065,15 +646,18 @@ impl Plugin for DirectorPlugin {
         app.init_resource::<GenRequest>()
             .init_resource::<FloorState>()
             .insert_resource(AmbientLight {
-                color: Color::srgb(0.7, 0.66, 0.6),
-                brightness: 200.0,
+                color: Color::srgb(0.45, 0.42, 0.38),
+                brightness: 90.0,
                 ..default()
             })
-            .add_systems(OnEnter(AppState::Run), reset_run)
-            .add_systems(OnExit(AppState::Run), cleanup_run)
-            .add_systems(OnEnter(AppState::Restart), to_restart)
+            .add_systems(OnEnter(AppState::Run), lifecycle::reset_run)
+            .add_systems(OnExit(AppState::Run), lifecycle::cleanup_run)
+            .add_systems(OnEnter(AppState::Restart), lifecycle::to_restart)
             .add_systems(Update, generate_floor.run_if(in_state(AppState::Run)))
             .add_systems(Update, floor_logic.in_set(Sim::Resolve))
-            .add_systems(Update, transition_tick.run_if(in_state(Phase::Transition)));
+            .add_systems(
+                Update,
+                lifecycle::transition_tick.run_if(in_state(Phase::Transition)),
+            );
     }
 }

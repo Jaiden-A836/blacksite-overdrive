@@ -73,7 +73,7 @@ pub fn setup_assets(
         magenta: glow(&mut materials, Color::srgb(1.0, 0.15, 0.85)),
         gun_dark: matte(&mut materials, Color::srgb(0.12, 0.12, 0.14)),
         gun_mid: matte(&mut materials, Color::srgb(0.32, 0.33, 0.36)),
-        head: matte(&mut materials, Color::srgb(0.38, 0.32, 0.3)),
+        head: matte(&mut materials, Color::srgb(0.22, 0.18, 0.16)),
     };
     commands.insert_resource(assets);
 }
