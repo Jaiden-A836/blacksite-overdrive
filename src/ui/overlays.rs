@@ -1,0 +1,425 @@
+//! Pause, level-up, death, and sector transition overlays.
+
+use bevy::prelude::*;
+
+use crate::audio::Sfx;
+use crate::core::{AppState, BotMode, Phase, PlaySfx, RunStats, Vitals};
+use crate::director::FloorState;
+use crate::level::THEMES;
+use crate::progression::{
+    apply_upgrade, roll_choices, LevelUpChoices, Progress, UpgradeId, Upgrades,
+};
+use crate::weapons::Arsenal;
+
+use super::style::{
+    button_chrome, full_screen, just_clicked, label, panel, BtnTone, AMBER, BUTTON_BG,
+    BUTTON_HOVER, DIM_GREEN, GREEN, MUTED, RED,
+};
+use super::HighScore;
+
+const SCORE_FILE: &str = "highscore.txt";
+
+#[derive(Component)]
+pub struct PauseUi;
+
+#[derive(Component)]
+pub struct LevelUpUi;
+
+#[derive(Component)]
+pub(super) struct UpgradeButton(usize);
+
+#[derive(Component)]
+pub struct DeadUi;
+
+#[derive(Component)]
+pub struct TransitionUi;
+
+#[derive(Component)]
+pub(super) struct TransitionText;
+
+#[derive(Component, Clone, Copy)]
+pub(super) enum PauseAction {
+    Resume,
+    Abort,
+}
+
+#[derive(Component, Clone, Copy)]
+pub(super) enum DeadAction {
+    Restart,
+    Menu,
+}
+
+pub fn spawn_pause(mut commands: Commands) {
+    commands
+        .spawn((full_screen(Color::srgba(0.0, 0.03, 0.0, 0.82)), PauseUi))
+        .with_children(|root| {
+            root.spawn(panel(420.0, 90.0)).with_children(|p| {
+                p.spawn((
+                    label("PAUSED", 42.0, GREEN),
+                    TextLayout::new_with_justify(JustifyText::Center),
+                    Node {
+                        width: Val::Percent(100.0),
+                        justify_content: JustifyContent::Center,
+                        margin: UiRect::bottom(Val::Px(8.0)),
+                        ..default()
+                    },
+                ));
+                overlay_btn(p, PauseAction::Resume, "RESUME", BtnTone::Primary, GREEN);
+                overlay_btn(p, PauseAction::Abort, "ABORT TO MENU", BtnTone::Danger, RED);
+                p.spawn((
+                    label("ESC also resumes", 14.0, MUTED),
+                    TextLayout::new_with_justify(JustifyText::Center),
+                    Node {
+                        width: Val::Percent(100.0),
+                        justify_content: JustifyContent::Center,
+                        margin: UiRect::top(Val::Px(6.0)),
+                        ..default()
+                    },
+                ));
+            });
+        });
+}
+
+fn overlay_btn<A: Component>(
+    parent: &mut ChildSpawnerCommands,
+    action: A,
+    title: &str,
+    tone: BtnTone,
+    color: Color,
+) {
+    parent
+        .spawn((
+            button_chrome(tone),
+            action,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(54.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+        ))
+        .with_children(|b| {
+            b.spawn(label(title, 22.0, color));
+        });
+}
+
+pub fn pause_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut next: ResMut<NextState<Phase>>,
+    mut app: ResMut<NextState<AppState>>,
+    mut sfx: EventWriter<PlaySfx>,
+    actions: Query<(&Interaction, &PauseAction), Changed<Interaction>>,
+) {
+    for (interaction, action) in &actions {
+        if !just_clicked(interaction) {
+            continue;
+        }
+        sfx.write(PlaySfx::ui(Sfx::UiSelect));
+        match *action {
+            PauseAction::Resume => next.set(Phase::Playing),
+            PauseAction::Abort => app.set(AppState::Menu),
+        }
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        next.set(Phase::Playing);
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        app.set(AppState::Menu);
+    }
+}
+
+pub fn pause_toggle(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<Phase>>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        next.set(Phase::Paused);
+    }
+}
+
+fn spawn_levelup_ui(commands: &mut Commands, choices: &[UpgradeId], up: &Upgrades, level: u32) {
+    commands
+        .spawn((full_screen(Color::srgba(0.0, 0.02, 0.0, 0.84)), LevelUpUi))
+        .with_children(|root| {
+            root.spawn((
+                label(format!("LEVEL {level}"), 44.0, AMBER),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+            root.spawn((
+                label("CHOOSE AN UPGRADE", 18.0, DIM_GREEN),
+                TextLayout::new_with_justify(JustifyText::Center),
+                Node {
+                    margin: UiRect::bottom(Val::Px(8.0)),
+                    ..default()
+                },
+            ));
+            root.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(18.0),
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                for (i, id) in choices.iter().enumerate() {
+                    let stacks = up.stacks(*id);
+                    row.spawn((
+                        Button,
+                        Node {
+                            width: Val::Px(280.0),
+                            min_height: Val::Px(180.0),
+                            flex_direction: FlexDirection::Column,
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            padding: UiRect::all(Val::Px(16.0)),
+                            border: UiRect::all(Val::Px(2.0)),
+                            row_gap: Val::Px(10.0),
+                            ..default()
+                        },
+                        BackgroundColor(BUTTON_BG),
+                        BorderColor(GREEN),
+                        UpgradeButton(i),
+                    ))
+                    .with_children(|b| {
+                        b.spawn(label(format!("[{}] {}", i + 1, id.name()), 22.0, AMBER));
+                        b.spawn((
+                            label(id.desc(), 16.0, GREEN),
+                            TextLayout::new_with_justify(JustifyText::Center),
+                        ));
+                        if stacks > 0 {
+                            b.spawn(label(format!("owned x{stacks}"), 14.0, MUTED));
+                        }
+                    });
+                }
+            });
+            root.spawn((
+                label("click a card  ·  or press 1 / 2 / 3", 14.0, MUTED),
+                TextLayout::new_with_justify(JustifyText::Center),
+                Node {
+                    margin: UiRect::top(Val::Px(10.0)),
+                    ..default()
+                },
+            ));
+        });
+}
+
+pub fn enter_levelup(
+    mut commands: Commands,
+    choices: Res<LevelUpChoices>,
+    up: Res<Upgrades>,
+    progress: Res<Progress>,
+) {
+    spawn_levelup_ui(&mut commands, &choices.0, &up, progress.level);
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn levelup_input(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    bot: Option<Res<BotMode>>,
+    mut choices: ResMut<LevelUpChoices>,
+    mut up: ResMut<Upgrades>,
+    mut vitals: ResMut<Vitals>,
+    mut arsenal: ResMut<Arsenal>,
+    mut progress: ResMut<Progress>,
+    mut next: ResMut<NextState<Phase>>,
+    mut sfx: EventWriter<PlaySfx>,
+    ui: Query<Entity, With<LevelUpUi>>,
+    mut buttons: Query<
+        (
+            &Interaction,
+            &UpgradeButton,
+            &mut BackgroundColor,
+            &mut BorderColor,
+        ),
+        Changed<Interaction>,
+    >,
+) {
+    let mut pick = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+        .iter()
+        .position(|k| keys.just_pressed(*k));
+    for (interaction, button, mut bg, mut border) in &mut buttons {
+        match *interaction {
+            Interaction::Pressed => {
+                pick = Some(button.0);
+                bg.0 = BUTTON_HOVER;
+                border.0 = AMBER;
+            }
+            Interaction::Hovered => {
+                bg.0 = BUTTON_HOVER;
+                border.0 = AMBER;
+            }
+            Interaction::None => {
+                bg.0 = BUTTON_BG;
+                border.0 = GREEN;
+            }
+        }
+    }
+    if bot.is_some() {
+        pick = Some(0);
+    }
+    let Some(i) = pick else {
+        return;
+    };
+    let Some(id) = choices.0.get(i).copied() else {
+        return;
+    };
+    apply_upgrade(id, &mut up, &mut vitals, &mut arsenal);
+    sfx.write(PlaySfx::ui(Sfx::UiSelect));
+    progress.pending = progress.pending.saturating_sub(1);
+    if progress.pending > 0 {
+        choices.0 = roll_choices(&up, &arsenal);
+        for e in &ui {
+            commands.entity(e).despawn();
+        }
+        spawn_levelup_ui(
+            &mut commands,
+            &choices.0,
+            &up,
+            progress.level - progress.pending + 1,
+        );
+    } else {
+        next.set(Phase::Playing);
+    }
+}
+
+pub fn enter_dead(
+    mut commands: Commands,
+    stats: Res<RunStats>,
+    progress: Res<Progress>,
+    mut high: ResMut<HighScore>,
+    level: Option<Res<crate::level::Level>>,
+) {
+    let new_best = stats.score > high.0;
+    if new_best {
+        high.0 = stats.score;
+        if let Err(err) = std::fs::write(SCORE_FILE, high.0.to_string()) {
+            warn!("could not save high score: {err}");
+        }
+    }
+    let theme = level.map_or("", |l| THEMES[l.theme].name);
+    let mins = (stats.time / 60.0) as u32;
+    let secs = (stats.time % 60.0) as u32;
+    let accuracy_line = if stats.kills > 0 {
+        format!(
+            "HEADSHOTS         {} ({:.0}%)",
+            stats.headshots,
+            stats.headshots as f32 / stats.kills as f32 * 100.0
+        )
+    } else {
+        "HEADSHOTS         0".to_string()
+    };
+    commands
+        .spawn((full_screen(Color::srgba(0.1, 0.0, 0.0, 0.88)), DeadUi))
+        .with_children(|root| {
+            root.spawn(panel(560.0, 94.0)).with_children(|p| {
+                p.spawn((
+                    label("OPERATIVE DOWN", 40.0, RED),
+                    TextLayout::new_with_justify(JustifyText::Center),
+                    Node {
+                        width: Val::Percent(100.0),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                ));
+                if new_best {
+                    p.spawn((
+                        label("** NEW HIGH SCORE **", 20.0, AMBER),
+                        TextLayout::new_with_justify(JustifyText::Center),
+                        Node {
+                            width: Val::Percent(100.0),
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                    ));
+                }
+                p.spawn((
+                    label(
+                        format!(
+                            "FINAL SCORE       {:08}\nSECTOR REACHED    {:02} ({theme})\nENEMIES ELIMINATED {}\n{accuracy_line}\nEXECUTIONS        {}\nHIGHEST LEVEL     {}\nBEST COMBO        {}\nTIME SURVIVED     {mins:02}:{secs:02}\nDAMAGE TAKEN      {:.0}\nHIGH SCORE        {:08}",
+                            stats.score,
+                            stats.floor,
+                            stats.kills,
+                            stats.executions,
+                            progress.level,
+                            stats.best_combo,
+                            stats.damage_taken,
+                            high.0,
+                        ),
+                        18.0,
+                        GREEN,
+                    ),
+                    Node {
+                        margin: UiRect::vertical(Val::Px(8.0)),
+                        ..default()
+                    },
+                ));
+                overlay_btn(p, DeadAction::Restart, "RESTART RUN", BtnTone::Primary, GREEN);
+                overlay_btn(p, DeadAction::Menu, "MAIN MENU", BtnTone::Danger, RED);
+            });
+        });
+}
+
+pub fn dead_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    bot: Option<Res<BotMode>>,
+    mut next: ResMut<NextState<AppState>>,
+    mut sfx: EventWriter<PlaySfx>,
+    actions: Query<(&Interaction, &DeadAction), Changed<Interaction>>,
+) {
+    for (interaction, action) in &actions {
+        if !just_clicked(interaction) {
+            continue;
+        }
+        sfx.write(PlaySfx::ui(Sfx::UiSelect));
+        match *action {
+            DeadAction::Restart => next.set(AppState::Restart),
+            DeadAction::Menu => next.set(AppState::Menu),
+        }
+    }
+    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::KeyR) || bot.is_some() {
+        next.set(AppState::Restart);
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        next.set(AppState::Menu);
+    }
+}
+
+pub fn spawn_transition(mut commands: Commands) {
+    commands
+        .spawn((full_screen(Color::srgba(0.0, 0.0, 0.0, 0.92)), TransitionUi))
+        .with_children(|p| {
+            p.spawn(panel(520.0, 90.0)).with_children(|box_| {
+                box_.spawn((
+                    label("SECTOR CLEAR", 28.0, AMBER),
+                    TextLayout::new_with_justify(JustifyText::Center),
+                    Node {
+                        width: Val::Percent(100.0),
+                        justify_content: JustifyContent::Center,
+                        margin: UiRect::bottom(Val::Px(10.0)),
+                        ..default()
+                    },
+                ));
+                box_.spawn((label("", 18.0, GREEN), TransitionText));
+            });
+        });
+}
+
+pub fn transition_text(
+    floor: Res<FloorState>,
+    stats: Res<RunStats>,
+    mut q: Query<&mut Text, With<TransitionText>>,
+) {
+    let full = format!(
+        "> SECTOR {:02} NEUTRALIZED\n> BOUNTY AWARDED: +{}\n> UPLOADING COMBAT DATA ........ OK\n> HEALING NANOBOTS ............. OK\n> RESUPPLYING MAGAZINES ........ OK\n> GENERATING NEXT SITE ......... ",
+        stats.floor,
+        500 * stats.floor,
+    );
+    let shown = ((floor.transition_t / 1.3).clamp(0.0, 1.0) * full.len() as f32) as usize;
+    let mut s: String = full.chars().take(shown).collect();
+    if (floor.transition_t * 4.0) as i32 % 2 == 0 {
+        s.push('_');
+    }
+    for mut t in &mut q {
+        t.0 = s.clone();
+    }
+}
