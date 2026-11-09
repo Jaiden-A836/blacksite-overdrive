@@ -445,136 +445,193 @@ fn midi_hz(note: i32) -> f32 {
     440.0 * 2f32.powf((note - 69) as f32 / 12.0)
 }
 
-/// Track 0 = menu ambience; 1+ = distinct combat loops.
+/// Track 0 = menu; 1+ = distinct combat loops with different groove identities.
 fn make_music(variant: usize) -> Vec<f32> {
-    let mut rng = StdRng::seed_from_u64(900 + variant as u64);
-    let (bpm, roots, minor, aggression): (f32, [i32; 4], bool, f32) = match variant {
-        0 => (92.0, [36, 33, 31, 29], true, 0.35), // menu: sparse chill
-        1 => (152.0, [33, 29, 31, 26], true, 1.15), // combat: racing
-        2 => (138.0, [28, 31, 26, 24], true, 1.05), // combat: heavy doom
-        _ => (168.0, [35, 31, 33, 28], true, 1.25), // combat: overdrive
+    let mut rng = StdRng::seed_from_u64(1400 + variant as u64 * 97);
+    // bpm, chord roots, mode (0 minor / 1 dorian color / 2 phrygian), drive, swing
+    let (bpm, roots, mode, drive, swing): (f32, [i32; 4], u8, f32, f32) = match variant {
+        0 => (78.0, [38, 36, 41, 33], 0, 0.28, 0.0), // menu: cold facility hum
+        1 => (148.0, [33, 36, 31, 28], 0, 1.2, 0.08), // combat: chase pulse
+        2 => (126.0, [26, 29, 24, 31], 2, 1.1, 0.12), // combat: industrial doom
+        _ => (164.0, [35, 38, 31, 33], 1, 1.35, 0.05), // combat: overdrive
     };
     let step = 60.0 / bpm / 4.0;
-    let bars = 8;
+    let bars = 10;
     let steps = bars * 16;
     let total = (steps as f32 * step * SR) as usize;
-    let mut mix = vec![0.0f32; total + 8000];
+    let mut mix = vec![0.0f32; total + 12_000];
     let chord = |root: i32| -> [i32; 4] {
-        if minor {
-            [root + 12, root + 15, root + 19, root + 24]
-        } else {
-            [root + 12, root + 16, root + 19, root + 24]
+        match mode {
+            1 => [root + 12, root + 15, root + 19, root + 22], // minor7-ish
+            2 => [root + 12, root + 13, root + 19, root + 24], // phrygian color
+            _ => [root + 12, root + 15, root + 19, root + 24],
         }
     };
     let mut lp = 0.0f32;
+    let mut hp = 0.0f32;
     let menu = variant == 0;
     for s in 0..steps {
         let bar = s / 16;
         let in_bar = s % 16;
         let root = roots[(bar / 2) % 4];
-        let start = (s as f32 * step * SR) as usize;
+        let swing_off = if in_bar % 2 == 1 {
+            (step * swing * SR) as usize
+        } else {
+            0
+        };
+        let start = (s as f32 * step * SR) as usize + swing_off;
         let len = (step * SR) as usize;
 
-        let play_bass = if menu { matches!(in_bar, 0 | 8) } else { true };
+        // Sub / bass bed.
+        let play_bass = if menu {
+            matches!(in_bar, 0 | 8)
+        } else {
+            matches!(in_bar, 0 | 3 | 4 | 7 | 8 | 10 | 12 | 14)
+        };
         if play_bass {
-            let bass_note = if !menu && matches!(in_bar, 3 | 7 | 11 | 14) {
-                root + 12
+            let bass_note = if !menu && matches!(in_bar, 3 | 10 | 14) {
+                root + if mode == 2 { 1 } else { 12 }
             } else {
                 root
             };
             let f = midi_hz(bass_note);
-            let cut = if menu { 0.12 } else { 0.2 };
-            for i in 0..(len * 9 / 10) {
+            let cut = if menu { 0.1 } else { 0.18 + drive * 0.04 };
+            let gain = if menu { 0.34 } else { 0.48 * drive };
+            for i in 0..(len * 9 / 10).min(mix.len().saturating_sub(start)) {
                 let t = i as f32 / SR;
-                let env = (-(i as f32 / len as f32) * if menu { 1.6 } else { 2.8 }).exp();
+                let env = (-(i as f32 / len as f32) * if menu { 1.4 } else { 2.4 }).exp();
                 let saw = ((t * f) % 1.0) * 2.0 - 1.0;
-                lp += cut * (saw - lp);
-                mix[start + i] += lp * env * (0.42 * aggression);
-            }
-        }
-
-        if menu {
-            if in_bar % 8 == 0 {
-                let notes = chord(root);
-                let note = notes[(bar / 2) % 4];
-                let f = midi_hz(note);
-                let plen = (len as f32 * 3.5) as usize;
-                for i in 0..plen.min(mix.len().saturating_sub(start)) {
-                    let k = i as f32 / plen as f32;
-                    let env = (k * std::f32::consts::PI).sin().max(0.0) * (-k * 1.2).exp();
-                    let sine = ((i as f32 / SR) * f * TAU).sin();
-                    mix[start + i] += sine * env * 0.16;
-                }
-            }
-        } else if in_bar % 2 == 0 || bar % 4 == 3 {
-            let notes = chord(root);
-            let note = notes[(in_bar / 2 + bar) % 4];
-            let f = midi_hz(note + if aggression > 1.1 { 12 } else { 0 });
-            for i in 0..len {
-                let t = i as f32 / SR;
-                let env = (-(i as f32 / len as f32) * 3.8).exp();
-                let pulse = if (t * f) % 1.0 < 0.22 { 1.0 } else { -1.0 };
-                mix[start + i] += pulse * env * (0.13 * aggression);
-            }
-        }
-
-        let kick_on = if menu {
-            in_bar == 0 || in_bar == 8
-        } else {
-            in_bar % 4 == 0 || (aggression > 1.1 && in_bar % 8 == 6)
-        };
-        if kick_on {
-            let klen = ((if menu { 0.2 } else { 0.15 }) * SR) as usize;
-            let mut phase = 0.0;
-            for i in 0..klen {
-                let k = i as f32 / klen as f32;
-                phase += (140.0 * (1.0 - k) + 34.0) / SR;
-                mix[start + i] += (phase * TAU).sin() * (-k * 4.2).exp() * (0.75 * aggression);
-            }
-        }
-        if !menu && in_bar % 8 == 4 {
-            let slen = (0.15 * SR) as usize;
-            for i in 0..slen {
-                let k = i as f32 / slen as f32;
-                let n: f32 = rng.gen_range(-1.0..1.0);
-                mix[start + i] +=
-                    (n * 0.7 + (k * 200.0 * TAU).sin() * 0.35) * (-k * 5.0).exp() * 0.65;
-            }
-        }
-        if menu {
-            if in_bar % 4 == 2 {
-                let hlen = (0.03 * SR) as usize;
-                for i in 0..hlen {
-                    let k = i as f32 / hlen as f32;
-                    let n: f32 = rng.gen_range(-1.0..1.0);
-                    mix[start + i] += n * (-k * 7.0).exp() * 0.08;
-                }
-            }
-        } else if in_bar % 2 == 0 {
-            let hlen = (0.04 * SR) as usize;
-            for i in 0..hlen {
-                let k = i as f32 / hlen as f32;
-                let n: f32 = rng.gen_range(-1.0..1.0);
-                mix[start + i] += n * (-k * 6.0).exp() * if in_bar % 4 == 2 { 0.28 } else { 0.16 };
-            }
-        }
-
-        if !menu && matches!(in_bar, 0 | 6 | 10) && bar % 2 == 1 {
-            let f = midi_hz(root + 24);
-            for i in 0..(len / 2) {
-                let k = i as f32 / (len as f32 * 0.5);
-                let sq = if ((i as f32 / SR) * f) % 1.0 < 0.5 {
+                let sq = if (t * f * 0.5) % 1.0 < 0.45 {
                     1.0
                 } else {
                     -1.0
                 };
-                mix[start + i] += sq * (-k * 5.0).exp() * 0.1 * aggression;
+                lp += cut * ((saw * 0.7 + sq * 0.3) - lp);
+                mix[start + i] += lp * env * gain;
+            }
+        }
+
+        // Pads / leads.
+        if menu {
+            if in_bar % 8 == 0 {
+                let notes = chord(root);
+                let note = notes[bar % 4];
+                let f = midi_hz(note);
+                let plen = (len as f32 * 4.2) as usize;
+                for i in 0..plen.min(mix.len().saturating_sub(start)) {
+                    let k = i as f32 / plen as f32;
+                    let env = (k * std::f32::consts::PI).sin().max(0.0) * (-k * 0.9).exp();
+                    let a = ((i as f32 / SR) * f * TAU).sin();
+                    let b = ((i as f32 / SR) * f * 1.01 * TAU).sin() * 0.45;
+                    mix[start + i] += (a + b) * env * 0.18;
+                }
+            }
+            // Soft noise bed.
+            if in_bar == 0 {
+                let nlen = (len * 8).min(mix.len().saturating_sub(start));
+                for i in 0..nlen {
+                    let k = i as f32 / nlen as f32;
+                    let n: f32 = rng.gen_range(-1.0..1.0);
+                    hp += 0.04 * (n - hp);
+                    mix[start + i] += hp * (1.0 - k) * 0.05;
+                }
+            }
+        } else {
+            let stab = match variant {
+                1 => in_bar % 2 == 0 || matches!(in_bar, 5 | 13),
+                2 => matches!(in_bar, 0 | 4 | 8 | 11 | 14),
+                _ => in_bar % 2 == 0 || bar % 2 == 1,
+            };
+            if stab {
+                let notes = chord(root);
+                let note = notes[(in_bar / 2 + bar) % 4] + if drive > 1.2 { 12 } else { 0 };
+                let f = midi_hz(note);
+                let plen = if variant == 2 { len * 2 / 3 } else { len };
+                for i in 0..plen.min(mix.len().saturating_sub(start)) {
+                    let t = i as f32 / SR;
+                    let env = (-(i as f32 / plen as f32) * (3.2 + drive)).exp();
+                    let pulse = if (t * f) % 1.0 < (0.18 + drive * 0.04) {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let saw = ((t * f * 0.5) % 1.0) * 2.0 - 1.0;
+                    mix[start + i] += (pulse * 0.7 + saw * 0.3) * env * (0.12 * drive);
+                }
+            }
+            // Arp glitter on odd bars.
+            if bar % 2 == 1 && matches!(in_bar, 2 | 6 | 10 | 14) {
+                let f = midi_hz(root + 24 + (in_bar as i32 % 3) * 3);
+                for i in 0..(len / 2).min(mix.len().saturating_sub(start)) {
+                    let k = i as f32 / (len as f32 * 0.5);
+                    let wave = ((i as f32 / SR) * f * TAU).sin();
+                    mix[start + i] += wave * (-k * 6.0).exp() * 0.08 * drive;
+                }
+            }
+        }
+
+        // Drums.
+        let kick_on = if menu {
+            in_bar == 0 || in_bar == 8
+        } else {
+            match variant {
+                1 => in_bar % 4 == 0 || in_bar == 6 || in_bar == 14,
+                2 => matches!(in_bar, 0 | 6 | 8 | 11),
+                _ => in_bar % 4 == 0 || in_bar % 8 == 3 || in_bar == 13,
+            }
+        };
+        if kick_on {
+            let klen = ((if menu { 0.22 } else { 0.14 }) * SR) as usize;
+            let mut phase = 0.0;
+            for i in 0..klen.min(mix.len().saturating_sub(start)) {
+                let k = i as f32 / klen as f32;
+                phase += (155.0 * (1.0 - k).powi(2) + 32.0) / SR;
+                mix[start + i] += (phase * TAU).sin()
+                    * (-k * 4.5).exp()
+                    * (if menu { 0.55 } else { 0.82 * drive });
+            }
+        }
+        if !menu && (in_bar == 4 || in_bar == 12 || (variant == 3 && in_bar == 10)) {
+            let slen = (0.13 * SR) as usize;
+            for i in 0..slen.min(mix.len().saturating_sub(start)) {
+                let k = i as f32 / slen as f32;
+                let n: f32 = rng.gen_range(-1.0..1.0);
+                mix[start + i] +=
+                    (n * 0.75 + (k * 220.0 * TAU).sin() * 0.3) * (-k * 5.2).exp() * 0.7;
+            }
+        }
+        let hat = if menu {
+            in_bar % 4 == 2
+        } else {
+            in_bar % 2 == 0 || (variant == 3 && in_bar % 2 == 1)
+        };
+        if hat {
+            let hlen = ((if menu { 0.03 } else { 0.035 }) * SR) as usize;
+            for i in 0..hlen.min(mix.len().saturating_sub(start)) {
+                let k = i as f32 / hlen as f32;
+                let n: f32 = rng.gen_range(-1.0..1.0);
+                let g = if menu {
+                    0.07
+                } else if in_bar % 4 == 2 {
+                    0.3
+                } else {
+                    0.16
+                };
+                mix[start + i] += n * (-k * 7.0).exp() * g;
             }
         }
     }
     mix.truncate(total);
+    // Soft limiter + fade edges for seamless loop.
+    let fade = (SR * 0.02) as usize;
+    for i in 0..fade.min(mix.len()) {
+        let k = i as f32 / fade as f32;
+        mix[i] *= k;
+        let j = mix.len() - 1 - i;
+        mix[j] *= k;
+    }
     let peak = mix.iter().fold(0.001_f32, |m, v| m.max(v.abs()));
-    let target = if menu { 0.72 } else { 0.85 };
+    let target = if menu { 0.7 } else { 0.86 };
     for v in &mut mix {
         *v = (*v / peak * target).clamp(-1.0, 1.0);
     }

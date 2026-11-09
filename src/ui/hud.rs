@@ -8,7 +8,7 @@ use crate::director::FloorState;
 use crate::enemy::{kind_name, Enemy};
 use crate::level::THEMES;
 use crate::progression::{Combo, Progress, Wallet};
-use crate::weapons::{Arsenal, WeaponFamily};
+use crate::weapons::{Arsenal, MeleeLoadout, WeaponFamily};
 
 use super::style::{
     button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
@@ -306,6 +306,7 @@ pub fn hud_update(
     progress: Res<Progress>,
     combo: Res<Combo>,
     arsenal: Res<Arsenal>,
+    melee: Res<MeleeLoadout>,
     wallet: Res<Wallet>,
     cam_fx: Res<CameraFx>,
     floor: Res<FloorState>,
@@ -454,7 +455,12 @@ pub fn hud_update(
             HudText::Level => text.0 = format!("LEVEL   {}", progress.level),
             HudText::Coins => text.0 = format!("COINS   {}", wallet.coins),
             HudText::WeaponName => {
-                text.0 = format!("{}  [{}]", def.name, family.name());
+                text.0 = format!(
+                    "{}  [{}]\nMELEE {}  [G]",
+                    def.name,
+                    family.name(),
+                    melee.current.name()
+                );
             }
             HudText::Ammo => {
                 text.0 = ammo_line.clone();
@@ -472,7 +478,7 @@ pub fn hud_update(
                 text.0 = if floor.is_shop {
                     "SHOP MODE  ·  click catalog to buy".to_string()
                 } else {
-                    "HOLD TAB for mouse weapon select".to_string()
+                    "HOLD TAB mouse select  ·  G cycle melee  ·  F punch".to_string()
                 };
             }
             HudText::Hitmarker => {

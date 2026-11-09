@@ -10,7 +10,7 @@ use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, PlayerInput, Sim, Vita
 use crate::fx;
 use crate::level::{cell_center, Level};
 use crate::progression::{apply_upgrade, roll_choices, UpgradeId, Upgrades, Wallet};
-use crate::weapons::{Arsenal, WeaponKind};
+use crate::weapons::{Arsenal, MeleeKind, MeleeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, Debug)]
 pub enum ShopOffer {
@@ -20,6 +20,7 @@ pub enum ShopOffer {
     DamageBoost,
     SpeedBoost,
     Weapon(WeaponKind),
+    Melee(MeleeKind),
     Upgrade(UpgradeId),
     MaxHp,
 }
@@ -33,6 +34,7 @@ impl ShopOffer {
             Self::DamageBoost => "DAMAGE BOOST".into(),
             Self::SpeedBoost => "SPEED BOOST".into(),
             Self::Weapon(k) => format!("WEAPON: {}", k.def().name),
+            Self::Melee(k) => format!("ARM: {}", k.name()),
             Self::Upgrade(u) => format!("CHIP: {}", u.name()),
             Self::MaxHp => "+25 MAX HP".into(),
         }
@@ -51,6 +53,10 @@ impl ShopOffer {
                 90
             }
             Self::Weapon(_) => 70,
+            Self::Melee(MeleeKind::Knuckles) => 55,
+            Self::Melee(MeleeKind::Knife) => 65,
+            Self::Melee(MeleeKind::Shock) => 85,
+            Self::Melee(_) => 40,
             Self::Upgrade(_) => 95,
             Self::MaxHp => 75,
         }
@@ -72,7 +78,12 @@ pub fn price(offer: ShopOffer, up: &Upgrades) -> u32 {
         .max(1.0) as u32
 }
 
-pub fn roll_stock(arsenal: &Arsenal, up: &Upgrades, rng: &mut impl Rng) -> Vec<(ShopOffer, u32)> {
+pub fn roll_stock(
+    arsenal: &Arsenal,
+    melee: &MeleeLoadout,
+    up: &Upgrades,
+    rng: &mut impl Rng,
+) -> Vec<(ShopOffer, u32)> {
     let mut pool: Vec<ShopOffer> = vec![
         ShopOffer::Heal,
         ShopOffer::Armor,
@@ -84,6 +95,11 @@ pub fn roll_stock(arsenal: &Arsenal, up: &Upgrades, rng: &mut impl Rng) -> Vec<(
     for kind in WeaponKind::ALL {
         if !arsenal.slots[kind.index()].owned || rng.gen_bool(0.35) {
             pool.push(ShopOffer::Weapon(kind));
+        }
+    }
+    for kind in MeleeKind::ALL {
+        if kind != MeleeKind::Fist && (!melee.owned[kind.index()] || rng.gen_bool(0.25)) {
+            pool.push(ShopOffer::Melee(kind));
         }
     }
     for id in roll_choices(up, arsenal) {
@@ -158,6 +174,7 @@ pub fn spawn_shop_good(
         ShopOffer::DamageBoost => assets.red.clone(),
         ShopOffer::SpeedBoost => assets.white.clone(),
         ShopOffer::Weapon(_) => assets.gold.clone(),
+        ShopOffer::Melee(_) => assets.red.clone(),
         ShopOffer::Upgrade(_) => assets.magenta.clone(),
     };
     let base_y = pos.y + 0.9;
@@ -186,6 +203,7 @@ pub fn buy_good(
     wallet: &mut Wallet,
     vitals: &mut Vitals,
     arsenal: &mut Arsenal,
+    melee: &mut MeleeLoadout,
     cam_fx: &mut CameraFx,
     sfx: &mut EventWriter<PlaySfx>,
 ) -> bool {
@@ -214,6 +232,9 @@ pub fn buy_good(
         }
         ShopOffer::Weapon(kind) => {
             arsenal.give(kind, upgrades.ammo);
+        }
+        ShopOffer::Melee(kind) => {
+            melee.give(kind);
         }
         ShopOffer::Upgrade(id) => {
             apply_upgrade(id, upgrades, vitals, arsenal);
@@ -251,6 +272,7 @@ fn shop_purchase(
     mut wallet: ResMut<Wallet>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut melee: ResMut<MeleeLoadout>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     player: Query<&Transform, With<Player>>,
@@ -284,6 +306,7 @@ fn shop_purchase(
         &mut wallet,
         &mut vitals,
         &mut arsenal,
+        &mut melee,
         &mut cam_fx,
         &mut sfx,
     );

@@ -680,6 +680,7 @@ pub(super) fn melee_attack(
     input: Res<PlayerInput>,
     up: Res<Upgrades>,
     vitals: Res<Vitals>,
+    melee: Res<super::melee::MeleeLoadout>,
     mut arsenal: ResMut<Arsenal>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
@@ -696,6 +697,7 @@ pub(super) fn melee_attack(
         return;
     }
 
+    let arm = melee.current;
     let origin = pl.eye_pos(ptf.translation);
     let forward = pl.look_dir();
     let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
@@ -708,7 +710,7 @@ pub(super) fn melee_attack(
         let center = tf.translation + Vec3::Y * en.height * 0.5;
         let to = center - origin;
         let dist = to.length();
-        if dist > 3.8 + en.radius || to.normalize_or_zero().dot(forward) < 0.25 {
+        if dist > arm.range() + 0.4 + en.radius || to.normalize_or_zero().dot(forward) < 0.25 {
             continue;
         }
         let frac = en.hp / en.max_hp;
@@ -721,18 +723,18 @@ pub(super) fn melee_attack(
     }
 
     if let Some((entity, center, _)) = finisher {
-        pl.melee_cd = 0.35;
-        arsenal.melee_t = 0.32;
+        pl.melee_cd = arm.cooldown() * 0.85;
+        arsenal.melee_t = arm.anim_t();
         arsenal.finisher_t = 0.55;
         sfx.write(PlaySfx::loud(Sfx::Melee, 1.2));
         sfx.write(PlaySfx::loud(Sfx::Finisher, 1.3));
         cam_fx.kill_hit(fx::KillFxKind::Finisher);
-        cam_fx.say("FINISH HIM");
+        cam_fx.say(format!("{} FINISHER", arm.name()));
         hits.write(Hit {
             target: entity,
             damage: 9999.0,
             dir: (flat + Vec3::Y * 0.4).normalize_or_zero(),
-            knockback: 28.0,
+            knockback: arm.knockback() + 6.0,
             headshot: true,
             point: center,
             kind: HitKind::Finisher,
@@ -740,10 +742,10 @@ pub(super) fn melee_attack(
         return;
     }
 
-    pl.melee_cd = 0.4;
-    arsenal.melee_t = 0.25;
+    pl.melee_cd = arm.cooldown();
+    arsenal.melee_t = arm.anim_t();
     sfx.write(PlaySfx::ui(Sfx::Melee));
-    let damage = 85.0 * up.melee * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
+    let damage = arm.damage() * up.melee * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
     let mut connected = false;
     let candidates = enemies
         .iter()
@@ -753,7 +755,7 @@ pub(super) fn melee_attack(
     for (entity, center, radius) in candidates {
         let to = center - origin;
         let dist = to.length();
-        if dist > 3.6 + radius || to.normalize_or_zero().dot(forward) < 0.3 {
+        if dist > arm.range() + radius || to.normalize_or_zero().dot(forward) < arm.cone() {
             continue;
         }
         connected = true;
@@ -761,11 +763,14 @@ pub(super) fn melee_attack(
             target: entity,
             damage,
             dir: (flat + Vec3::Y * 0.2).normalize_or_zero(),
-            knockback: 22.0,
+            knockback: arm.knockback(),
             headshot: false,
             point: center,
             kind: HitKind::Melee,
         });
+        if !arm.multi_hit() {
+            break;
+        }
     }
     if connected {
         cam_fx.shake(0.35);

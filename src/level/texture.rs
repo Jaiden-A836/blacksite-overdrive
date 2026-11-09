@@ -1,4 +1,4 @@
-//! Procedural surface textures (retro nearest-neighbor panels).
+//! Procedural surface textures (retro nearest-neighbor panels, high micro-detail).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -6,82 +6,129 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use rand::{rngs::StdRng, Rng};
 
-/// 64x64 pixel-art texture with style-specific weathering.
+/// 128x128 pixel-art texture with dense weathering, seams, and micro-noise.
 pub fn make_texture(base: [u8; 3], style: u8, rng: &mut StdRng) -> Image {
-    const N: usize = 64;
+    const N: usize = 128;
     let mut data = Vec::with_capacity(N * N * 4);
     for y in 0..N {
         for x in 0..N {
-            let mut shade = 1.0 + rng.gen_range(-0.08..0.08);
-            // Sparse dirt speckles on every surface.
-            if rng.gen_bool(0.03) {
-                shade *= rng.gen_range(0.55..0.8);
+            let mut shade = 1.0 + rng.gen_range(-0.06..0.06);
+            // Fine film grain / paint noise.
+            shade *= 1.0 + (((x * 17 + y * 31) % 11) as f32 / 11.0 - 0.5) * 0.04;
+            if rng.gen_bool(0.035) {
+                shade *= rng.gen_range(0.5..0.78);
+            }
+            if rng.gen_bool(0.012) {
+                shade *= rng.gen_range(1.12..1.35);
             }
             match style {
-                // Brick / blockwork with mortar and occasional chips.
+                // Brick / blockwork with mortar, chips, and soot.
                 0 => {
-                    let row = y / 10;
-                    let off = if row % 2 == 0 { 0 } else { 8 };
-                    let bx = (x + off) % 16;
-                    let by = y % 10;
+                    let row = y / 16;
+                    let off = if row % 2 == 0 { 0 } else { 12 };
+                    let bx = (x + off) % 24;
+                    let by = y % 16;
                     if by == 0 || bx == 0 {
-                        shade *= 0.48;
+                        shade *= 0.42;
                     } else if by == 1 || bx == 1 {
-                        shade *= 1.12;
+                        shade *= 1.16;
+                    } else if by == 15 || bx == 23 {
+                        shade *= 0.88;
                     }
-                    if bx == 7 && by == 5 {
-                        shade *= 0.62;
+                    // Edge chips.
+                    if (bx == 2 || bx == 22) && (by == 3 || by == 12) {
+                        shade *= 0.55;
                     }
-                    if (x + y * 3) % 29 == 0 {
-                        shade *= 0.7;
+                    // Bolt / stain speck.
+                    if bx == 11 && by == 8 {
+                        shade *= 0.48;
+                    }
+                    if ((x * 3 + y * 5) % 47) == 0 {
+                        shade *= 0.68;
+                    }
+                    // Vertical soot streak.
+                    if x % 37 == 9 && y > 20 {
+                        shade *= 0.82;
                     }
                 }
-                // Riveted metal panels.
+                // Riveted metal plating with brushed grain.
                 1 => {
-                    let (lx, ly) = (x % 20, y % 20);
+                    let (lx, ly) = (x % 32, y % 32);
                     if lx == 0 || ly == 0 {
-                        shade *= 0.52;
+                        shade *= 0.45;
                     } else if lx == 1 || ly == 1 {
-                        shade *= 1.18;
+                        shade *= 1.22;
                     }
-                    if (lx == 4 || lx == 16) && (ly == 4 || ly == 16) {
-                        shade *= 0.35;
-                    } else if (lx == 5 || lx == 15) && (ly == 5 || ly == 15) {
-                        shade *= 1.25;
+                    // Rivets.
+                    for (rx, ry) in [(5, 5), (5, 26), (26, 5), (26, 26), (16, 16)] {
+                        let dx = lx as i32 - rx;
+                        let dy = ly as i32 - ry;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 <= 2 {
+                            shade *= 0.28;
+                        } else if d2 <= 5 {
+                            shade *= 1.3;
+                        }
                     }
-                    if lx > 2 && ly > 2 && ((lx + ly) % 9 == 0) {
-                        shade *= 0.9;
+                    // Brushed lines.
+                    if y % 3 == 0 {
+                        shade *= 0.94;
+                    }
+                    if lx > 3 && ly > 3 && ((lx + ly) % 11 == 0) {
+                        shade *= 0.86;
+                    }
+                    // Scratches.
+                    if (x + y * 2) % 53 == 0 {
+                        shade *= 1.2;
                     }
                 }
                 // Hazard / grated industrial striping.
                 2 => {
-                    if (x + y) % 12 < 4 {
+                    let band = (x + y) % 18;
+                    if band < 6 {
+                        shade *= 1.18;
+                    } else if band < 9 {
+                        shade *= 0.48;
+                    }
+                    if y % 20 == 0 {
+                        shade *= 0.4;
+                    } else if y % 20 == 1 {
                         shade *= 1.15;
-                    } else if (x + y) % 12 < 6 {
+                    }
+                    // Grate holes.
+                    if x % 10 == 4 && y % 10 == 4 {
+                        shade *= 0.25;
+                    } else if x % 10 == 5 && y % 10 == 5 {
                         shade *= 0.55;
                     }
-                    if y % 14 == 0 {
-                        shade *= 0.45;
+                    if x % 12 == 0 {
+                        shade *= 0.7;
                     }
-                    if x % 8 == 0 {
-                        shade *= 0.72;
-                    }
-                    if (x % 8 == 3 || x % 8 == 5) && y % 2 == 0 {
-                        shade *= 0.8;
+                    if (x % 12 == 3 || x % 12 == 8) && y % 2 == 0 {
+                        shade *= 0.78;
                     }
                 }
-                // Checker tiles with worn grout and stains.
+                // Checker tiles with worn grout, cracks, and stains.
                 _ => {
-                    let check = ((x / 16) + (y / 16)) % 2 == 0;
-                    shade *= if check { 1.1 } else { 0.82 };
-                    if x % 16 == 0 || y % 16 == 0 {
-                        shade *= 0.58;
+                    let check = ((x / 24) + (y / 24)) % 2 == 0;
+                    shade *= if check { 1.12 } else { 0.8 };
+                    if x % 24 == 0 || y % 24 == 0 {
+                        shade *= 0.5;
+                    } else if x % 24 == 1 || y % 24 == 1 {
+                        shade *= 1.1;
                     }
-                    if (x % 16 == 1 || y % 16 == 1) && rng.gen_bool(0.4) {
-                        shade *= 1.08;
+                    // Crack.
+                    if (x as i32 - y as i32).abs() % 41 == 0 {
+                        shade *= 0.62;
                     }
-                    let stain = ((x as i32 - 32).pow(2) + (y as i32 - 20).pow(2)) as f32;
-                    if stain < 90.0 {
+                    let stain = ((x as i32 - 64).pow(2) + (y as i32 - 40).pow(2)) as f32;
+                    if stain < 280.0 {
+                        shade *= 0.72 + stain / 1200.0;
+                    }
+                    // Tile corner wear.
+                    let tx = x % 24;
+                    let ty = y % 24;
+                    if !(2..=21).contains(&tx) && !(2..=21).contains(&ty) {
                         shade *= 0.75;
                     }
                 }

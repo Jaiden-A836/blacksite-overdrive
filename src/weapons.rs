@@ -3,10 +3,12 @@
 mod arsenal;
 mod combat;
 mod defs;
+mod melee;
 mod viewmodel;
 
 pub use arsenal::Arsenal;
 pub use defs::{WeaponFamily, WeaponKind};
+pub use melee::{MeleeKind, MeleeLoadout};
 
 use bevy::prelude::*;
 
@@ -17,10 +19,12 @@ pub struct WeaponPlugin;
 impl Plugin for WeaponPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Arsenal>()
+            .init_resource::<MeleeLoadout>()
             .add_systems(
                 Update,
                 (
                     arsenal::weapon_handling,
+                    melee::melee_cycle,
                     combat::weapon_fire,
                     combat::melee_attack,
                 )

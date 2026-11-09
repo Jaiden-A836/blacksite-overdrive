@@ -24,7 +24,7 @@ use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
 use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shopkeeper};
-use crate::weapons::{Arsenal, WeaponKind};
+use crate::weapons::{Arsenal, MeleeLoadout, WeaponKind};
 
 /// Set to request a fresh floor to be generated next frame.
 #[derive(Resource, Default)]
@@ -62,6 +62,7 @@ struct PortalRing;
 struct GenEnv<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    retro: ResMut<'w, Assets<crate::render::RetroMaterial>>,
     images: ResMut<'w, Assets<Image>>,
     ambient: ResMut<'w, AmbientLight>,
     clear: ResMut<'w, ClearColor>,
@@ -85,6 +86,7 @@ fn generate_floor(
     mut floor_state: ResMut<FloorState>,
     mut gore: ResMut<GoreBudget>,
     mut env: GenEnv,
+    melee: Res<MeleeLoadout>,
     mut camera: Query<&mut DistanceFog, With<GameCamera>>,
     mut player: Query<(&mut Transform, &mut Player)>,
     old: Query<Entity, With<LevelEntity>>,
@@ -130,23 +132,19 @@ fn generate_floor(
         &mut rng,
     ));
     let ceil_tex = env.images.add(level::make_texture(theme.ceil, 1, &mut rng));
-    let textured = |tex: Handle<Image>| StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(tex),
-        perceptual_roughness: 1.0,
-        reflectance: 0.04,
-        ..default()
-    };
+    let wall_mat = crate::render::retro_textured(wall_tex, 0.08, 0.92);
+    let floor_mat = crate::render::retro_textured(floor_tex, 0.04, 0.95);
+    let ceil_mat = crate::render::retro_textured(ceil_tex, 0.35, 0.7);
     let lamp_color = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
     let lamp_mat = glow(&mut env.materials, lamp_color);
     for (mesh, mat) in [
-        (built.walls, textured(wall_tex)),
-        (built.floor, textured(floor_tex)),
-        (built.ceiling, textured(ceil_tex)),
+        (built.walls, wall_mat),
+        (built.floor, floor_mat),
+        (built.ceiling, ceil_mat),
     ] {
         commands.spawn((
             Mesh3d(env.meshes.add(mesh)),
-            MeshMaterial3d(env.materials.add(mat)),
+            MeshMaterial3d(env.retro.add(mat)),
             Transform::default(),
             LevelEntity,
         ));
@@ -393,7 +391,7 @@ fn generate_floor(
     if is_shop {
         let (keeper_pos, pedestals) = shop::shop_counter_cells(&level);
         spawn_shopkeeper(&mut commands, &assets, &mut env.materials, keeper_pos);
-        let stock = roll_stock(&env.arsenal, &env.up, &mut rng);
+        let stock = roll_stock(&env.arsenal, &melee, &env.up, &mut rng);
         for (i, (offer, cost)) in stock.into_iter().enumerate() {
             let pos = pedestals.get(i).copied().unwrap_or(keeper_pos);
             spawn_shop_good(&mut commands, &assets, offer, cost, pos);

@@ -14,6 +14,7 @@ mod player;
 mod progression;
 mod projectile;
 mod props;
+mod render;
 mod shop;
 mod ui;
 mod weapons;
@@ -45,14 +46,14 @@ fn spawn_camera(mut commands: Commands) {
         Msaa::Off,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.1,
+            intensity: 0.12,
             ..Bloom::NATURAL
         },
         DistanceFog {
             color: Color::BLACK,
             falloff: FogFalloff::Linear {
-                start: 10.0,
-                end: 55.0,
+                start: 9.0,
+                end: 52.0,
             },
             ..default()
         },
@@ -100,6 +101,7 @@ fn main() {
     )
     .add_systems(Startup, (assets::setup_assets, spawn_camera))
     .add_plugins((
+        render::RenderPlugin,
         audio::AudioPlugin,
         fx::FxPlugin,
         player::PlayerPlugin,

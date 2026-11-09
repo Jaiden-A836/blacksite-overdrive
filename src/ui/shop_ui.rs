@@ -7,7 +7,7 @@ use crate::core::{CameraFx, PlaySfx, Vitals};
 use crate::director::FloorState;
 use crate::progression::{Upgrades, Wallet};
 use crate::shop::{buy_good, ShopGood};
-use crate::weapons::Arsenal;
+use crate::weapons::{Arsenal, MeleeLoadout};
 
 use super::style::{
     button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, GREEN, MUTED,
@@ -150,6 +150,7 @@ pub fn shop_ui_buy(
     mut wallet: ResMut<Wallet>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut melee: ResMut<MeleeLoadout>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     buttons: Query<(&Interaction, &ShopBuyBtn), Changed<Interaction>>,
@@ -179,6 +180,7 @@ pub fn shop_ui_buy(
             &mut wallet,
             &mut vitals,
             &mut arsenal,
+            &mut melee,
             &mut cam_fx,
             &mut sfx,
         );

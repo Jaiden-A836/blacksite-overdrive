@@ -25,17 +25,17 @@ pub fn spawn_level_lights(
             continue;
         }
         let intensity = if room.area() > 140 {
-            520_000.0
+            620_000.0
         } else if room.area() > 70 {
-            380_000.0
+            450_000.0
         } else {
-            260_000.0
+            320_000.0
         };
         commands.spawn((
             PointLight {
                 color: light_color,
                 intensity,
-                range: 22.0,
+                range: 24.0,
                 shadows_enabled: false,
                 ..default()
             },
@@ -71,8 +71,8 @@ pub fn spawn_level_lights(
                     p.spawn((
                         PointLight {
                             color: lamp_glow,
-                            intensity: 160_000.0,
-                            range: 9.0,
+                            intensity: 220_000.0,
+                            range: 11.0,
                             shadows_enabled: false,
                             ..default()
                         },
