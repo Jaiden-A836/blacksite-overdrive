@@ -84,11 +84,13 @@ pub(super) fn enemy_hits(
             hit.headshot || hit.kind == HitKind::Finisher,
         );
         let gore_n = if hit.kind == HitKind::Finisher {
-            14
+            28
         } else if hit.headshot {
-            9
+            18
+        } else if matches!(hit.kind, HitKind::Explosion | HitKind::Slam) {
+            16
         } else {
-            5
+            10
         };
         fx::gore_burst(
             &mut commands,
@@ -99,6 +101,17 @@ pub(super) fn enemy_hits(
             -hit.dir,
             gore_n,
         );
+        if hit.headshot || hit.kind == HitKind::Finisher {
+            fx::arterial_spray(
+                &mut commands,
+                &assets,
+                &level,
+                &mut gore,
+                hit.point,
+                -hit.dir,
+                if hit.kind == HitKind::Finisher { 12 } else { 8 },
+            );
+        }
         cam_fx.punch(0.06, if hit.headshot { 1.8 } else { 0.7 });
 
         if en.hp > 0.0 {

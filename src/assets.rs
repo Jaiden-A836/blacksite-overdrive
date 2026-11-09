@@ -14,6 +14,16 @@ pub struct GameAssets {
     pub blood: Handle<StandardMaterial>,
     /// Flat matte pools / wall smears (not emissive).
     pub blood_pool: Handle<StandardMaterial>,
+    /// Darker dried-blood smear.
+    pub blood_dark: Handle<StandardMaterial>,
+    /// Bright arterial spray.
+    pub arterial: Handle<StandardMaterial>,
+    /// Soft flesh/gib chunk tone.
+    pub flesh: Handle<StandardMaterial>,
+    /// Wall bullet pockmark.
+    pub bullet_hole: Handle<StandardMaterial>,
+    /// Explosion / rocket scorch.
+    pub scorch: Handle<StandardMaterial>,
     pub smoke: Handle<StandardMaterial>,
     pub white: Handle<StandardMaterial>,
     pub cyan: Handle<StandardMaterial>,
@@ -64,8 +74,13 @@ pub fn setup_assets(
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
         spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
         fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
-        blood: glow(&mut materials, Color::srgb(0.75, 0.04, 0.05)),
-        blood_pool: matte(&mut materials, Color::srgb(0.45, 0.02, 0.03)),
+        blood: glow(&mut materials, Color::srgb(0.85, 0.04, 0.05)),
+        blood_pool: matte(&mut materials, Color::srgb(0.52, 0.02, 0.03)),
+        blood_dark: matte(&mut materials, Color::srgb(0.28, 0.02, 0.03)),
+        arterial: glow(&mut materials, Color::srgb(1.0, 0.08, 0.05)),
+        flesh: matte(&mut materials, Color::srgb(0.62, 0.22, 0.2)),
+        bullet_hole: matte(&mut materials, Color::srgb(0.08, 0.07, 0.07)),
+        scorch: matte(&mut materials, Color::srgb(0.12, 0.09, 0.07)),
         smoke: glow(&mut materials, Color::srgb(0.25, 0.25, 0.27)),
         white: glow(&mut materials, Color::srgb(1.0, 1.0, 1.0)),
         cyan: glow(&mut materials, Color::srgb(0.2, 0.9, 1.0)),

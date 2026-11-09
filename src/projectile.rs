@@ -8,7 +8,7 @@ use crate::core::{
 };
 use crate::doors::Door;
 use crate::enemy::Enemy;
-use crate::fx;
+use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::progression::Upgrades;
 use crate::props::Prop;
@@ -169,6 +169,7 @@ fn projectile_update(
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
+    mut gore: ResMut<GoreBudget>,
     mut explosions: EventWriter<Explode>,
     mut player_hits: EventWriter<PlayerHit>,
     mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
@@ -187,10 +188,12 @@ fn projectile_update(
         let steps = 3;
         let step = proj.vel * dt / steps as f32;
         let mut impact = false;
+        let mut world_hit = false;
         for _ in 0..steps {
             let next = tf.translation + step;
             if level.point_solid(next) {
                 impact = true;
+                world_hit = true;
                 break;
             }
             tf.translation = next;
@@ -251,29 +254,67 @@ fn projectile_update(
             );
         }
         if impact {
+            let impact_dir = proj.vel.normalize_or_zero();
             if proj.rocket {
                 let (radius, force) = if proj.bfg { (11.0, 36.0) } else { (5.8, 24.0) };
+                let hit_pos = tf.translation - impact_dir * 0.2;
                 explosions.write(Explode {
-                    pos: tf.translation - proj.vel.normalize_or_zero() * 0.2,
+                    pos: hit_pos,
                     radius,
                     damage: proj.damage,
                     by_player: true,
                     force,
                 });
+                if world_hit {
+                    fx::spawn_impact_decal(
+                        &mut commands,
+                        &assets,
+                        &level,
+                        &mut gore,
+                        hit_pos,
+                        impact_dir,
+                        true,
+                    );
+                }
             } else {
-                fx::burst(
-                    &mut commands,
-                    &assets,
-                    &assets.red,
-                    tf.translation,
-                    Vec3::Y,
-                    4,
-                    3.0,
-                    0.08,
-                    0.3,
-                    6.0,
-                    false,
-                );
+                if world_hit {
+                    fx::spawn_impact_decal(
+                        &mut commands,
+                        &assets,
+                        &level,
+                        &mut gore,
+                        tf.translation,
+                        impact_dir,
+                        false,
+                    );
+                    fx::burst(
+                        &mut commands,
+                        &assets,
+                        &assets.debris,
+                        tf.translation,
+                        -impact_dir,
+                        5,
+                        4.0,
+                        0.06,
+                        0.28,
+                        8.0,
+                        false,
+                    );
+                } else {
+                    fx::burst(
+                        &mut commands,
+                        &assets,
+                        &assets.red,
+                        tf.translation,
+                        Vec3::Y,
+                        4,
+                        3.0,
+                        0.08,
+                        0.3,
+                        6.0,
+                        false,
+                    );
+                }
             }
             commands.entity(entity).despawn();
         }

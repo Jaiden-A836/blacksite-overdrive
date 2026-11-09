@@ -13,7 +13,7 @@ use crate::core::{
 };
 use crate::doors::Door;
 use crate::enemy::Enemy;
-use crate::fx;
+use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::progression::Upgrades;
 use crate::projectile::{spawn_bfg, spawn_grenade, spawn_micro_rocket, spawn_rocket};
@@ -25,6 +25,7 @@ pub(super) struct FireEvents<'w> {
     hits: EventWriter<'w, Hit>,
     noise: EventWriter<'w, Noise>,
     explosions: EventWriter<'w, Explode>,
+    gore: ResMut<'w, GoreBudget>,
 }
 
 #[derive(SystemParam)]
@@ -161,6 +162,7 @@ fn fire_hitscan(
     vitals: &Vitals,
     hits: &mut EventWriter<Hit>,
     explosions: &mut EventWriter<Explode>,
+    gore: &mut GoreBudget,
     targets: &[Target],
     kind: WeaponKind,
     origin: Vec3,
@@ -243,17 +245,15 @@ fn fire_hitscan(
             fx::spawn_tracer(commands, assets, muzzle, end, width, mat);
         }
         if end_t >= wall_t - 0.01 && wall_t < def.range {
+            let flame = def.mode == FireMode::Flame;
+            fx::spawn_impact_decal(commands, assets, level, gore, end, dir, flame || explosive);
             fx::burst(
                 commands,
                 assets,
-                if def.mode == FireMode::Flame {
-                    &assets.fire
-                } else {
-                    &assets.spark
-                },
+                if flame { &assets.fire } else { &assets.spark },
                 end,
                 -dir,
-                if def.mode == FireMode::Flame { 2 } else { 4 },
+                if flame { 3 } else { 5 },
                 5.5,
                 0.08,
                 0.35,
@@ -406,6 +406,7 @@ pub(super) fn weapon_fire(
                         &vitals,
                         &mut events.hits,
                         &mut events.explosions,
+                        &mut events.gore,
                         &targets,
                         kind,
                         origin,
@@ -432,6 +433,7 @@ pub(super) fn weapon_fire(
                     &vitals,
                     &mut events.hits,
                     &mut events.explosions,
+                    &mut events.gore,
                     &targets,
                     kind,
                     origin,
@@ -455,6 +457,7 @@ pub(super) fn weapon_fire(
                     &vitals,
                     &mut events.hits,
                     &mut events.explosions,
+                    &mut events.gore,
                     &targets,
                     kind,
                     origin,
@@ -660,6 +663,7 @@ pub(super) fn weapon_fire(
         &vitals,
         &mut events.hits,
         &mut events.explosions,
+        &mut events.gore,
         &targets,
         kind,
         origin,

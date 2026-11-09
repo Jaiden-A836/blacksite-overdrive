@@ -12,17 +12,32 @@ use crate::audio::Sfx;
 use crate::core::{horizontal, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
 use crate::level::Level;
 
-const MAX_BLOOD_DECALS: usize = 40;
-const MAX_PARTICLES: usize = 110;
+const MAX_SURFACE_DECALS: usize = 140;
+const MAX_PARTICLES: usize = 240;
 
 #[derive(Resource, Default)]
 pub struct GoreBudget {
     pub decals: VecDeque<Entity>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DecalMark {
+    Blood,
+    Arterial,
+    Scorch,
+    Bullet,
+}
+
 #[derive(Component)]
 pub struct BloodDecal {
     pub life: f32,
+    pub mark: DecalMark,
+}
+
+/// Gib chunk that drips blood while bouncing.
+#[derive(Component)]
+pub struct GibTrail {
+    pub drip_cd: f32,
 }
 
 #[derive(Component)]
@@ -302,10 +317,10 @@ pub fn kill_burst(
     kind: KillFxKind,
 ) {
     let (blood_n, spark_n, radius, light_peak, mat) = match kind {
-        KillFxKind::Normal => (8, 5, 2.2, 700_000.0, &assets.spark),
-        KillFxKind::Headshot => (10, 8, 2.5, 1_000_000.0, &assets.gold),
-        KillFxKind::Explosive => (12, 10, 3.6, 1_400_000.0, &assets.fire),
-        KillFxKind::Finisher => (14, 12, 4.0, 1_800_000.0, &assets.magenta),
+        KillFxKind::Normal => (18, 8, 2.6, 900_000.0, &assets.spark),
+        KillFxKind::Headshot => (26, 12, 3.2, 1_300_000.0, &assets.gold),
+        KillFxKind::Explosive => (30, 16, 4.4, 1_700_000.0, &assets.fire),
+        KillFxKind::Finisher => (36, 18, 5.0, 2_100_000.0, &assets.magenta),
     };
     spawn_shockwave(commands, assets, pos, radius, mat);
     flash_light(
@@ -330,22 +345,35 @@ pub fn kill_burst(
         dir,
         blood_n
             + if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-                4
+                10
             } else {
-                2
+                4
             },
+    );
+    arterial_spray(
+        commands,
+        assets,
+        level,
+        budget,
+        pos + Vec3::Y * 1.1,
+        dir,
+        match kind {
+            KillFxKind::Finisher | KillFxKind::Headshot => 14,
+            KillFxKind::Explosive => 12,
+            KillFxKind::Normal => 8,
+        },
     );
     burst(
         commands,
         assets,
-        &assets.blood,
+        &assets.arterial,
         pos + Vec3::Y * 0.9,
         dir,
         blood_n,
-        9.0,
-        0.16,
-        0.95,
-        16.0,
+        12.0,
+        0.2,
+        1.15,
+        18.0,
         true,
     );
     burst(
@@ -355,9 +383,9 @@ pub fn kill_burst(
         pos + Vec3::Y * 1.0,
         Vec3::Y,
         spark_n,
-        11.0,
-        0.1,
-        0.55,
+        12.0,
+        0.12,
+        0.6,
         8.0,
         false,
     );
@@ -367,28 +395,40 @@ pub fn kill_burst(
         &assets.debris,
         pos,
         if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-            8
+            14
         } else {
-            5
+            8
         },
-        8.0,
-        0.14,
+        10.0,
+        0.16,
     );
-    if matches!(kind, KillFxKind::Finisher) {
+    if matches!(kind, KillFxKind::Explosive | KillFxKind::Finisher) {
+        spawn_surface_decal(
+            commands,
+            assets,
+            level,
+            budget,
+            pos,
+            Vec3::Y,
+            DecalMark::Scorch,
+            radius * 0.55,
+        );
+    }
+    if matches!(kind, KillFxKind::Finisher | KillFxKind::Headshot) {
         burst(
             commands,
             assets,
             &assets.magenta,
             pos + Vec3::Y,
             -dir,
-            6,
-            7.0,
-            0.12,
-            0.55,
+            10,
+            9.0,
+            0.14,
+            0.65,
             6.0,
             false,
         );
-        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.1);
+        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.35);
     }
 }
 
@@ -409,10 +449,10 @@ pub fn impact_sparks(
         },
         pos,
         -dir,
-        if headshot { 8 } else { 4 },
-        if headshot { 7.0 } else { 5.0 },
-        0.07,
-        0.35,
+        if headshot { 12 } else { 6 },
+        if headshot { 8.5 } else { 5.5 },
+        0.08,
+        0.4,
         10.0,
         false,
     );
@@ -421,35 +461,68 @@ pub fn impact_sparks(
             commands,
             pos,
             Color::srgb(1.0, 0.9, 0.4),
-            1_200_000.0,
-            0.08,
-            4.0,
+            1_400_000.0,
+            0.1,
+            4.5,
+        );
+        burst(
+            commands,
+            assets,
+            &assets.arterial,
+            pos,
+            -dir,
+            8,
+            9.0,
+            0.1,
+            0.55,
+            14.0,
+            true,
         );
     }
 }
 
-/// Project a blood smear onto nearby floor / wall geometry.
-pub fn spawn_blood_decal(
+fn decal_material(assets: &GameAssets, mark: DecalMark) -> Handle<StandardMaterial> {
+    match mark {
+        DecalMark::Blood => assets.blood_pool.clone(),
+        DecalMark::Arterial => assets.arterial.clone(),
+        DecalMark::Scorch => assets.scorch.clone(),
+        DecalMark::Bullet => assets.bullet_hole.clone(),
+    }
+}
+
+fn push_decal(budget: &mut GoreBudget, commands: &mut Commands, entity: Entity) {
+    budget.decals.push_back(entity);
+    while budget.decals.len() > MAX_SURFACE_DECALS {
+        if let Some(old) = budget.decals.pop_front() {
+            commands.entity(old).despawn();
+        }
+    }
+}
+
+/// Project a smear/mark onto nearby floor or wall geometry.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_surface_decal(
     commands: &mut Commands,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
     pos: Vec3,
     dir: Vec3,
+    mark: DecalMark,
     size: f32,
 ) {
     let mut rng = rand::thread_rng();
     let mut hit = pos;
     let normal;
-    let down = level.ray(pos + Vec3::Y * 0.2, Vec3::NEG_Y, 3.5);
-    if down < 3.4 {
-        hit = pos + Vec3::Y * 0.2 + Vec3::NEG_Y * down;
+    let down = level.ray(pos + Vec3::Y * 0.25, Vec3::NEG_Y, 4.0);
+    if down < 3.9 {
+        hit = pos + Vec3::Y * 0.25 + Vec3::NEG_Y * down;
         normal = Vec3::Y;
     } else {
         let along = horizontal(dir).normalize_or_zero();
         let along = if along == Vec3::ZERO { Vec3::X } else { along };
-        let wall = level.ray(pos, along, 2.5);
-        if wall < 2.4 {
+        let wall = level.ray(pos, along, 3.0);
+        if wall < 2.9 {
             hit = pos + along * wall;
             normal = -along;
         } else {
@@ -457,26 +530,111 @@ pub fn spawn_blood_decal(
             normal = Vec3::Y;
         }
     }
-    hit += normal * 0.03;
-    let s = size * rng.gen_range(0.7..1.35);
+    hit += normal * 0.035;
+    let s = size * rng.gen_range(0.75..1.55);
+    let thick = match mark {
+        DecalMark::Bullet => 0.02,
+        DecalMark::Scorch => 0.025,
+        _ => 0.035,
+    };
+    let life = match mark {
+        DecalMark::Bullet | DecalMark::Scorch => 90.0,
+        DecalMark::Arterial => 48.0,
+        DecalMark::Blood => 70.0,
+    };
     let rot = Quat::from_rotation_arc(Vec3::Y, normal)
         * Quat::from_rotation_y(rng.gen_range(0.0..std::f32::consts::TAU));
+    let stretch = match mark {
+        DecalMark::Arterial => rng.gen_range(1.2..2.4),
+        DecalMark::Scorch => rng.gen_range(0.9..1.3),
+        DecalMark::Bullet => rng.gen_range(0.85..1.15),
+        DecalMark::Blood => rng.gen_range(0.55..1.35),
+    };
     let entity = commands
         .spawn((
             Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(assets.blood_pool.clone()),
+            MeshMaterial3d(decal_material(assets, mark)),
             Transform::from_translation(hit)
                 .with_rotation(rot)
-                .with_scale(Vec3::new(s, 0.03, s * rng.gen_range(0.55..1.1))),
-            BloodDecal { life: 55.0 },
+                .with_scale(Vec3::new(s, thick, s * stretch)),
+            BloodDecal { life, mark },
             LevelEntity,
         ))
         .id();
-    budget.decals.push_back(entity);
-    while budget.decals.len() > MAX_BLOOD_DECALS {
-        if let Some(old) = budget.decals.pop_front() {
-            commands.entity(old).despawn();
-        }
+    push_decal(budget, commands, entity);
+}
+
+/// Bullet / rocket mark left on world geometry.
+pub fn spawn_impact_decal(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    level: &Level,
+    budget: &mut GoreBudget,
+    pos: Vec3,
+    dir: Vec3,
+    rocket: bool,
+) {
+    spawn_surface_decal(
+        commands,
+        assets,
+        level,
+        budget,
+        pos,
+        dir,
+        if rocket {
+            DecalMark::Scorch
+        } else {
+            DecalMark::Bullet
+        },
+        if rocket { 1.35 } else { 0.22 },
+    );
+}
+
+/// Fan of arterial jets that paint long floor/wall streaks.
+pub fn arterial_spray(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    level: &Level,
+    budget: &mut GoreBudget,
+    pos: Vec3,
+    dir: Vec3,
+    jets: usize,
+) {
+    let mut rng = rand::thread_rng();
+    let base = horizontal(dir).normalize_or_zero();
+    let base = if base == Vec3::ZERO { Vec3::X } else { base };
+    for i in 0..jets {
+        let yaw = (i as f32 - jets as f32 * 0.5) * 0.18 + rng.gen_range(-0.08..0.08);
+        let spray = (Quat::from_rotation_y(yaw) * (base + Vec3::Y * rng.gen_range(0.15..0.55)))
+            .normalize_or_zero();
+        let speed = rng.gen_range(9.0..16.0);
+        let s = rng.gen_range(0.08..0.18);
+        let l = rng.gen_range(0.7..1.3);
+        commands.spawn((
+            Mesh3d(assets.sphere.clone()),
+            MeshMaterial3d(assets.arterial.clone()),
+            Transform::from_translation(pos).with_scale(Vec3::splat(s)),
+            Particle {
+                vel: spray * speed,
+                life: l,
+                max: l,
+                gravity: 14.0,
+                size: s,
+                bounce: true,
+            },
+            GibTrail { drip_cd: 0.0 },
+            LevelEntity,
+        ));
+        spawn_surface_decal(
+            commands,
+            assets,
+            level,
+            budget,
+            pos + spray * rng.gen_range(0.6..2.2),
+            spray,
+            DecalMark::Arterial,
+            rng.gen_range(0.45..1.1),
+        );
     }
 }
 
@@ -498,43 +656,92 @@ pub fn gore_burst(
         pos + Vec3::Y * 0.6,
         dir,
         amount,
-        7.5,
-        0.14,
-        1.1,
-        16.0,
+        10.0,
+        0.18,
+        1.25,
+        17.0,
         true,
     );
-    for _ in 0..(amount / 3).max(2) {
-        let v = (dir * 0.4 + random_dir(&mut rng) + Vec3::Y * 0.5).normalize_or_zero()
-            * rng.gen_range(4.0..11.0);
-        let s = rng.gen_range(0.12..0.28);
-        let l = rng.gen_range(0.7..1.4);
+    burst(
+        commands,
+        assets,
+        &assets.arterial,
+        pos + Vec3::Y * 0.8,
+        dir + Vec3::Y * 0.35,
+        (amount / 2).max(4),
+        13.0,
+        0.1,
+        0.9,
+        12.0,
+        true,
+    );
+    let chunks = (amount / 2).max(4);
+    for _ in 0..chunks {
+        let v = (dir * 0.45 + random_dir(&mut rng) + Vec3::Y * 0.65).normalize_or_zero()
+            * rng.gen_range(5.0..14.0);
+        let s = rng.gen_range(0.16..0.42);
+        let l = rng.gen_range(1.0..2.0);
+        let mat = if rng.gen_bool(0.55) {
+            assets.flesh.clone()
+        } else {
+            assets.blood_dark.clone()
+        };
         commands.spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(assets.blood_pool.clone()),
-            Transform::from_translation(pos + Vec3::Y * 0.9).with_scale(Vec3::splat(s)),
+            Mesh3d(if rng.gen_bool(0.4) {
+                assets.sphere.clone()
+            } else {
+                assets.cube.clone()
+            }),
+            MeshMaterial3d(mat),
+            Transform::from_translation(pos + Vec3::Y * 0.95).with_scale(Vec3::new(
+                s,
+                s * rng.gen_range(0.6..1.4),
+                s * rng.gen_range(0.7..1.3),
+            )),
             Particle {
                 vel: v,
                 life: l,
                 max: l,
-                gravity: 18.0,
+                gravity: 20.0,
                 size: s,
                 bounce: true,
+            },
+            GibTrail {
+                drip_cd: rng.gen_range(0.0..0.08),
             },
             LevelEntity,
         ));
     }
-    let pools = (amount / 5).clamp(1, 3);
-    for _ in 0..pools {
-        let offset = random_dir(&mut rng) * rng.gen_range(0.2..1.4);
-        spawn_blood_decal(
+    let pools = (amount / 3).clamp(3, 10);
+    for i in 0..pools {
+        let offset = random_dir(&mut rng) * rng.gen_range(0.25..2.4);
+        let mark = if i % 3 == 0 {
+            DecalMark::Arterial
+        } else {
+            DecalMark::Blood
+        };
+        spawn_surface_decal(
             commands,
             assets,
             level,
             budget,
             pos + offset,
             dir,
-            rng.gen_range(0.35..0.9),
+            mark,
+            rng.gen_range(0.45..1.35),
+        );
+    }
+    // Extra wall paint in the shot direction.
+    for _ in 0..(amount / 6).max(2) {
+        spawn_surface_decal(
+            commands,
+            assets,
+            level,
+            budget,
+            pos + Vec3::Y * rng.gen_range(0.4..1.6),
+            dir,
+            DecalMark::Arterial,
+            rng.gen_range(0.35..0.95),
         );
     }
 }
@@ -553,9 +760,14 @@ fn update_blood_decals(
             budget.decals.retain(|&x| x != e);
             continue;
         }
-        if d.life < 4.0 {
-            let k = (d.life / 4.0).clamp(0.15, 1.0);
-            tf.scale.y = 0.03 * k;
+        if d.life < 5.0 {
+            let k = (d.life / 5.0).clamp(0.12, 1.0);
+            let base = match d.mark {
+                DecalMark::Bullet => 0.02,
+                DecalMark::Scorch => 0.025,
+                _ => 0.035,
+            };
+            tf.scale.y = base * k;
         }
     }
 }
@@ -575,10 +787,12 @@ fn update_particles(
     mut commands: Commands,
     time: Res<Time>,
     level: Option<Res<Level>>,
-    mut q: Query<(Entity, &mut Transform, &mut Particle)>,
+    assets: Res<GameAssets>,
+    mut budget: ResMut<GoreBudget>,
+    mut q: Query<(Entity, &mut Transform, &mut Particle, Option<&mut GibTrail>)>,
 ) {
     let dt = time.delta_secs();
-    for (e, mut tf, mut p) in &mut q {
+    for (e, mut tf, mut p, trail) in &mut q {
         p.life -= dt;
         if p.life <= 0.0 {
             commands.entity(e).despawn();
@@ -593,6 +807,21 @@ fn update_particles(
                     p.vel.y = p.vel.y.abs() * 0.35;
                     p.vel.x *= 0.7;
                     p.vel.z *= 0.7;
+                    if let Some(mut trail) = trail {
+                        if trail.drip_cd <= 0.0 {
+                            trail.drip_cd = 0.12;
+                            spawn_surface_decal(
+                                &mut commands,
+                                &assets,
+                                level,
+                                &mut budget,
+                                tf.translation,
+                                p.vel,
+                                DecalMark::Blood,
+                                (p.size * 2.2).clamp(0.18, 0.7),
+                            );
+                        }
+                    }
                 } else {
                     p.life = 0.0;
                 }
@@ -602,12 +831,45 @@ fn update_particles(
                 p.vel.x *= -0.3;
                 p.vel.z *= -0.3;
                 p.vel.y *= 0.5;
+                if let Some(mut trail) = trail {
+                    if trail.drip_cd <= 0.0 {
+                        trail.drip_cd = 0.1;
+                        spawn_surface_decal(
+                            &mut commands,
+                            &assets,
+                            level,
+                            &mut budget,
+                            tf.translation,
+                            p.vel,
+                            DecalMark::Arterial,
+                            (p.size * 1.8).clamp(0.15, 0.55),
+                        );
+                    }
+                }
                 continue;
+            }
+        }
+        if let Some(mut trail) = trail {
+            trail.drip_cd = (trail.drip_cd - dt).max(0.0);
+            if trail.drip_cd <= 0.0 && tf.translation.y < 1.2 && p.vel.length() > 2.0 {
+                if let Some(level) = level.as_deref() {
+                    trail.drip_cd = 0.08;
+                    spawn_surface_decal(
+                        &mut commands,
+                        &assets,
+                        level,
+                        &mut budget,
+                        tf.translation,
+                        p.vel,
+                        DecalMark::Blood,
+                        (p.size * 1.4).clamp(0.12, 0.4),
+                    );
+                }
             }
         }
         tf.translation = next;
         tf.scale = Vec3::splat(p.size * (p.life / p.max).clamp(0.0, 1.0).sqrt());
-        tf.rotate(Quat::from_rotation_y(dt * 6.0));
+        tf.rotate(Quat::from_rotation_y(dt * 8.0) * Quat::from_rotation_x(dt * 5.0));
     }
 }
 
@@ -680,9 +942,12 @@ fn update_shockwaves(
 }
 
 /// Visuals, sound and screen shake for every explosion. Damage is applied in `projectile::resolve_explosions`.
+#[allow(clippy::too_many_arguments)]
 fn explosion_visuals(
     mut commands: Commands,
     assets: Res<GameAssets>,
+    level: Option<Res<Level>>,
+    mut gore: ResMut<GoreBudget>,
     mut events: EventReader<Explode>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
@@ -690,6 +955,32 @@ fn explosion_visuals(
 ) {
     let eye = player.single().map(|t| t.translation).unwrap_or(Vec3::ZERO);
     for ev in events.read() {
+        if let Some(level) = level.as_deref() {
+            spawn_surface_decal(
+                &mut commands,
+                &assets,
+                level,
+                &mut gore,
+                ev.pos,
+                Vec3::Y,
+                DecalMark::Scorch,
+                (ev.radius * 0.7).clamp(0.8, 3.5),
+            );
+            for _ in 0..3 {
+                let mut rng = rand::thread_rng();
+                let offset = random_dir(&mut rng) * rng.gen_range(0.4..ev.radius.max(1.0));
+                spawn_surface_decal(
+                    &mut commands,
+                    &assets,
+                    level,
+                    &mut gore,
+                    ev.pos + offset,
+                    offset,
+                    DecalMark::Scorch,
+                    rng.gen_range(0.45..1.2),
+                );
+            }
+        }
         spawn_fireball(&mut commands, &assets, ev.pos, ev.radius * 0.85);
         spawn_shockwave(
             &mut commands,
