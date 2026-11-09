@@ -1,10 +1,14 @@
-//! Retro surface shading via Bevy ExtendedMaterial (quantize + dither).
-//! WGSL: `src/render/retro_surface.wgsl` (loaded as an internal asset).
+//! Retro surface shading + fullscreen PS2 post stack.
+//! WGSL: `retro_surface.wgsl`, `ps2_post.wgsl` (internal assets).
+
+mod post;
 
 use bevy::asset::{load_internal_asset, weak_handle};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, OpaqueRendererMethod};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderRef};
+
+pub use post::{Ps2PostPlugin, Ps2PostSettings};
 
 const RETRO_SHADER_HANDLE: Handle<Shader> = weak_handle!("1347c9b7-c46a-48e7-b7b8-023a354b7cac");
 
@@ -51,6 +55,6 @@ impl Plugin for RenderPlugin {
             "render/retro_surface.wgsl",
             Shader::from_wgsl
         );
-        app.add_plugins(MaterialPlugin::<RetroMaterial>::default());
+        app.add_plugins((MaterialPlugin::<RetroMaterial>::default(), Ps2PostPlugin));
     }
 }

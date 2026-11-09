@@ -29,6 +29,7 @@ use crate::core::{
     playing, AppState, BotMode, CameraFx, Explode, GameCamera, Hit, Kill, Noise, Phase, PlaySfx,
     PlayerHit, RunStats, Settings, Sim, Vitals,
 };
+use crate::render::Ps2PostSettings;
 
 fn spawn_camera(mut commands: Commands) {
     commands.spawn((
@@ -46,7 +47,7 @@ fn spawn_camera(mut commands: Commands) {
         Msaa::Off,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.08,
+            intensity: 0.1,
             ..Bloom::NATURAL
         },
         DistanceFog {
@@ -57,6 +58,7 @@ fn spawn_camera(mut commands: Commands) {
             },
             ..default()
         },
+        Ps2PostSettings::default(),
         Transform::from_xyz(0.0, 1.65, 0.0),
         GameCamera,
     ));

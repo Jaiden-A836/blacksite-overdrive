@@ -37,13 +37,13 @@ fn ordered_dither(pos: vec2<f32>) -> f32 {
 fn adjust_color(color: vec3<f32>, frag_pos: vec2<f32>) -> vec3<f32> {
     let luma = dot(color, vec3<f32>(0.299, 0.587, 0.114));
     var c = mix(vec3<f32>(luma), color, 1.01);
-    // Soft contrast + pedestal so arenas stay Ultrakill-readable (never pitch black).
-    c = (c - 0.5) * 0.92 + 0.62;
-    c = max(c, vec3<f32>(0.16));
+    // Soft contrast + pedestal; screen post adds the heavy PS2 dither pass.
+    c = (c - 0.5) * 0.94 + 0.6;
+    c = max(c, vec3<f32>(0.14));
     let steps = max(f32(retro.quantize_steps), 2.0);
-    let dither = ordered_dither(frag_pos) * 0.14;
+    let dither = ordered_dither(frag_pos) * 0.2;
     c = floor(c * steps + dither + 0.5) / steps;
-    return clamp(c, vec3<f32>(0.14), vec3<f32>(1.0));
+    return clamp(c, vec3<f32>(0.12), vec3<f32>(1.0));
 }
 
 @fragment
