@@ -11,6 +11,8 @@ pub const MUTED: Color = Color::srgb(0.45, 0.55, 0.48);
 
 pub const SCREEN_BG: Color = Color::srgb(0.02, 0.035, 0.03);
 pub const PANEL_BG: Color = Color::srgba(0.04, 0.08, 0.06, 0.94);
+pub const HUD_PANEL: Color = Color::srgba(0.02, 0.06, 0.04, 0.78);
+pub const METER_TRACK: Color = Color::srgb(0.04, 0.09, 0.06);
 pub const BUTTON_BG: Color = Color::srgb(0.05, 0.12, 0.08);
 pub const BUTTON_HOVER: Color = Color::srgb(0.09, 0.24, 0.14);
 pub const BUTTON_PRESS: Color = Color::srgb(0.14, 0.34, 0.18);
@@ -58,23 +60,6 @@ pub fn full_screen(bg: Color) -> impl Bundle {
     )
 }
 
-pub fn corner(
-    left: Option<f32>,
-    right: Option<f32>,
-    top: Option<f32>,
-    bottom: Option<f32>,
-) -> Node {
-    let px = |v: Option<f32>| v.map_or(Val::Auto, Val::Px);
-    Node {
-        position_type: PositionType::Absolute,
-        left: px(left),
-        right: px(right),
-        top: px(top),
-        bottom: px(bottom),
-        ..default()
-    }
-}
-
 pub fn panel(width: f32, max_width_pct: f32) -> impl Bundle {
     (
         Node {
@@ -90,6 +75,11 @@ pub fn panel(width: f32, max_width_pct: f32) -> impl Bundle {
         BackgroundColor(PANEL_BG),
         BorderColor(DIM_GREEN),
     )
+}
+
+/// Compact framed HUD block used by the in-run chrome.
+pub fn hud_panel(node: Node) -> impl Bundle {
+    (node, BackgroundColor(HUD_PANEL), BorderColor(DIM_GREEN))
 }
 
 pub fn btn_colors(tone: BtnTone) -> (Color, Color) {

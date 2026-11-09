@@ -174,6 +174,74 @@ pub fn spawn_shop_good(
     ));
 }
 
+/// Apply a shop purchase for `entity`. Returns false if the buy failed.
+#[allow(clippy::too_many_arguments)]
+pub fn buy_good(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    entity: Entity,
+    good: &ShopGood,
+    pos: Vec3,
+    upgrades: &mut Upgrades,
+    wallet: &mut Wallet,
+    vitals: &mut Vitals,
+    arsenal: &mut Arsenal,
+    cam_fx: &mut CameraFx,
+    sfx: &mut EventWriter<PlaySfx>,
+) -> bool {
+    if wallet.coins < good.cost {
+        cam_fx.say(format!("NEED {} COINS", good.cost));
+        sfx.write(PlaySfx::ui(Sfx::Empty));
+        return false;
+    }
+    wallet.coins -= good.cost;
+    match good.offer {
+        ShopOffer::Heal => {
+            vitals.hp = vitals.max_hp;
+            cam_fx.heal = 0.7;
+        }
+        ShopOffer::Armor => {
+            vitals.armor = vitals.max_armor;
+        }
+        ShopOffer::Ammo => {
+            arsenal.add_ammo_all(1.0, upgrades.ammo);
+        }
+        ShopOffer::DamageBoost => {
+            vitals.dmg_boost = 16.0;
+        }
+        ShopOffer::SpeedBoost => {
+            vitals.speed_boost = 14.0;
+        }
+        ShopOffer::Weapon(kind) => {
+            arsenal.give(kind, upgrades.ammo);
+        }
+        ShopOffer::Upgrade(id) => {
+            apply_upgrade(id, upgrades, vitals, arsenal);
+        }
+        ShopOffer::MaxHp => {
+            vitals.max_hp += 25.0;
+            vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
+        }
+    }
+    cam_fx.say(format!("BOUGHT: {}", good.offer.label()));
+    sfx.write(PlaySfx::ui(Sfx::Pickup));
+    fx::burst(
+        commands,
+        assets,
+        &assets.gold,
+        pos,
+        Vec3::Y,
+        10,
+        5.0,
+        0.12,
+        0.5,
+        5.0,
+        false,
+    );
+    commands.entity(entity).despawn();
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shop_purchase(
     mut commands: Commands,
@@ -206,58 +274,19 @@ fn shop_purchase(
     else {
         return;
     };
-    {
-        if wallet.coins < good.cost {
-            cam_fx.say(format!("NEED {} COINS", good.cost));
-            sfx.write(PlaySfx::ui(Sfx::Empty));
-            return;
-        }
-        wallet.coins -= good.cost;
-        match good.offer {
-            ShopOffer::Heal => {
-                vitals.hp = vitals.max_hp;
-                cam_fx.heal = 0.7;
-            }
-            ShopOffer::Armor => {
-                vitals.armor = vitals.max_armor;
-            }
-            ShopOffer::Ammo => {
-                arsenal.add_ammo_all(1.0, upgrades.ammo);
-            }
-            ShopOffer::DamageBoost => {
-                vitals.dmg_boost = 16.0;
-            }
-            ShopOffer::SpeedBoost => {
-                vitals.speed_boost = 14.0;
-            }
-            ShopOffer::Weapon(kind) => {
-                arsenal.give(kind, upgrades.ammo);
-            }
-            ShopOffer::Upgrade(id) => {
-                apply_upgrade(id, &mut upgrades, &mut vitals, &mut arsenal);
-            }
-            ShopOffer::MaxHp => {
-                vitals.max_hp += 25.0;
-                vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
-            }
-        }
-        cam_fx.say(format!("BOUGHT: {}", good.offer.label()));
-        sfx.write(PlaySfx::ui(Sfx::Pickup));
-        fx::burst(
-            &mut commands,
-            &assets,
-            &assets.gold,
-            tf.translation,
-            Vec3::Y,
-            10,
-            5.0,
-            0.12,
-            0.5,
-            5.0,
-            false,
-        );
-        commands.entity(e).despawn();
-    }
+    buy_good(
+        &mut commands,
+        &assets,
+        e,
+        good,
+        tf.translation,
+        &mut upgrades,
+        &mut wallet,
+        &mut vitals,
+        &mut arsenal,
+        &mut cam_fx,
+        &mut sfx,
+    );
 }
 
 #[derive(Component)]

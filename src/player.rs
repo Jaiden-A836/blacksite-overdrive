@@ -22,6 +22,8 @@ fn gather_input(
     scroll: Res<AccumulatedMouseScroll>,
     settings: Res<Settings>,
     cam_fx: Res<CameraFx>,
+    floor: Option<Res<crate::director::FloorState>>,
+    phase: Option<Res<State<Phase>>>,
     bot: Option<Res<BotMode>>,
     mut input: ResMut<PlayerInput>,
 ) {
@@ -51,23 +53,35 @@ fn gather_input(
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));
+    let pointer = crate::ui::pointer_ui_active(&keys, floor.as_deref(), phase.as_deref());
+    let look = if pointer {
+        Vec2::ZERO
+    } else {
+        motion.delta * 0.0022 * settings.sensitivity * zoom
+    };
+    let fire_ok = !pointer;
     *input = PlayerInput {
         axis,
-        look: motion.delta * 0.0022 * settings.sensitivity * zoom,
+        look,
         jump_pressed: keys.just_pressed(KeyCode::Space),
         jump_held: keys.pressed(KeyCode::Space),
         sprint: keys.pressed(KeyCode::ShiftLeft),
         slide_pressed: keys.just_pressed(KeyCode::ControlLeft) || keys.just_pressed(KeyCode::KeyC),
         slide_held: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::KeyC),
         dash: keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE),
-        fire_pressed: mouse.just_pressed(MouseButton::Left),
-        fire_held: mouse.pressed(MouseButton::Left),
-        secondary_pressed: mouse.just_pressed(MouseButton::Right),
-        secondary_held: mouse.pressed(MouseButton::Right),
+        fire_pressed: fire_ok && mouse.just_pressed(MouseButton::Left),
+        fire_held: fire_ok && mouse.pressed(MouseButton::Left),
+        secondary_pressed: fire_ok && mouse.just_pressed(MouseButton::Right),
+        secondary_held: fire_ok && mouse.pressed(MouseButton::Right),
         reload: keys.just_pressed(KeyCode::KeyR),
-        melee: keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::KeyV),
+        // Keep F for nearby world buys even in shop pointer mode.
+        melee: keys.just_pressed(KeyCode::KeyF) || (!pointer && keys.just_pressed(KeyCode::KeyV)),
         select,
-        scroll: -(scroll.delta.y.signum() as i32) * (scroll.delta.y != 0.0) as i32,
+        scroll: if pointer {
+            0
+        } else {
+            -(scroll.delta.y.signum() as i32) * (scroll.delta.y != 0.0) as i32
+        },
     };
 }
 

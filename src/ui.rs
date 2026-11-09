@@ -3,17 +3,19 @@
 mod hud;
 mod menu;
 mod overlays;
+mod shop_ui;
 mod style;
 
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, PrimaryWindow};
 
 use crate::core::{AppState, BotMode, Phase};
-use crate::director::GenRequest;
+use crate::director::{FloorState, GenRequest};
 
 use hud::{spawn_hud, HudRoot};
 use menu::{menu_actions, spawn_menu, MenuUi};
 use overlays::{DeadUi, LevelUpUi, PauseUi, TransitionUi};
+use shop_ui::ShopUiRoot;
 use style::button_visuals;
 
 #[derive(Resource, Default)]
@@ -35,19 +37,38 @@ pub(crate) fn despawn_all<T: Component>(mut commands: Commands, q: Query<Entity,
     }
 }
 
+/// True when the player should use a free mouse cursor over UI.
+pub fn pointer_ui_active(
+    keys: &ButtonInput<KeyCode>,
+    floor: Option<&FloorState>,
+    phase: Option<&State<Phase>>,
+) -> bool {
+    let overlay = phase.is_some_and(|p| {
+        matches!(
+            *p.get(),
+            Phase::Paused | Phase::LevelUp | Phase::Dead | Phase::Transition
+        )
+    });
+    overlay || floor.is_some_and(|f| f.is_shop) || keys.pressed(KeyCode::Tab)
+}
+
 fn cursor_control(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     state: Res<State<AppState>>,
     phase: Option<Res<State<Phase>>>,
+    floor: Option<Res<FloorState>>,
+    keys: Res<ButtonInput<KeyCode>>,
     bot: Option<Res<BotMode>>,
     mut last: Local<Option<bool>>,
 ) {
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
+    let pointer = pointer_ui_active(&keys, floor.as_deref(), phase.as_deref());
     let want_lock = bot.is_none()
         && *state.get() == AppState::Run
-        && phase.is_some_and(|p| *p.get() == Phase::Playing);
+        && phase.is_some_and(|p| *p.get() == Phase::Playing)
+        && !pointer;
     if *last == Some(want_lock) {
         return;
     }
@@ -79,12 +100,21 @@ impl Plugin for UiPlugin {
                     despawn_all::<LevelUpUi>,
                     despawn_all::<DeadUi>,
                     despawn_all::<TransitionUi>,
+                    despawn_all::<ShopUiRoot>,
                 ),
             )
             .add_systems(
                 Update,
-                hud::hud_update
-                    .run_if(in_state(AppState::Run).and(resource_exists::<crate::level::Level>)),
+                (
+                    hud::hud_update.run_if(
+                        in_state(AppState::Run).and(resource_exists::<crate::level::Level>),
+                    ),
+                    hud::hud_family_clicks.run_if(in_state(AppState::Run)),
+                    shop_ui::shop_ui_sync
+                        .run_if(in_state(AppState::Run).and(resource_exists::<FloorState>)),
+                    shop_ui::shop_wallet_text.run_if(in_state(AppState::Run)),
+                    shop_ui::shop_ui_buy.run_if(in_state(AppState::Run)),
+                ),
             )
             .add_systems(OnEnter(Phase::Paused), overlays::spawn_pause)
             .add_systems(OnExit(Phase::Paused), despawn_all::<PauseUi>)
