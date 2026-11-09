@@ -1,21 +1,38 @@
-//! Hitscan / projectile firing, melee, and glory-kill finishers.
+//! Hitscan / projectile firing, secondary fires, melee, and glory-kill finishers.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rand::Rng;
 
 use super::arsenal::Arsenal;
-use super::defs::{FireMode, WeaponKind};
+use super::defs::{FireMode, SecondaryKind, WeaponKind};
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{
-    horizontal, CameraFx, Hit, HitKind, Noise, PlaySfx, Player, PlayerInput, Vitals,
+    horizontal, CameraFx, Explode, Hit, HitKind, Noise, PlaySfx, Player, PlayerInput, Vitals,
 };
+use crate::doors::Door;
 use crate::enemy::Enemy;
 use crate::fx;
 use crate::level::Level;
 use crate::progression::Upgrades;
-use crate::projectile::{spawn_bfg, spawn_rocket};
+use crate::projectile::{spawn_bfg, spawn_grenade, spawn_micro_rocket, spawn_rocket};
 use crate::props::Prop;
+
+#[derive(SystemParam)]
+pub(super) struct FireEvents<'w> {
+    sfx: EventWriter<'w, PlaySfx>,
+    hits: EventWriter<'w, Hit>,
+    noise: EventWriter<'w, Noise>,
+    explosions: EventWriter<'w, Explode>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct FireWorld<'w, 's> {
+    enemies: Query<'w, 's, (Entity, &'static Transform, &'static Enemy)>,
+    props: Query<'w, 's, (Entity, &'static Transform, &'static Prop), Without<Enemy>>,
+    doors: Query<'w, 's, (Entity, &'static Transform, &'static Door)>,
+}
 
 struct Target {
     entity: Entity,
@@ -78,7 +95,7 @@ fn aim_ray(origin: Vec3, dir: Vec3, targets: &[Target], wall_t: f32) -> Vec<(f32
             (None, Some(b)) => (b, false),
             (None, None) => continue,
         };
-        if dist < wall_t {
+        if dist <= wall_t + 0.4 {
             out.push((dist, t.entity, is_head));
         }
     }
@@ -89,6 +106,7 @@ fn aim_ray(origin: Vec3, dir: Vec3, targets: &[Target], wall_t: f32) -> Vec<(f32
 fn collect_targets(
     enemies: &Query<(Entity, &Transform, &Enemy)>,
     props: &Query<(Entity, &Transform, &Prop), Without<Enemy>>,
+    doors: &Query<(Entity, &Transform, &Door)>,
 ) -> Vec<Target> {
     let mut targets: Vec<Target> = enemies
         .iter()
@@ -110,140 +128,55 @@ fn collect_targets(
         height: p.height,
         head: None,
     }));
+    targets.extend(doors.iter().map(|(entity, tf, d)| Target {
+        entity,
+        base: tf.translation - Vec3::Y * d.height * 0.5,
+        radius: d.radius,
+        height: d.height,
+        head: None,
+    }));
     targets
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn weapon_fire(
-    mut commands: Commands,
-    input: Res<PlayerInput>,
-    mut arsenal: ResMut<Arsenal>,
-    up: Res<Upgrades>,
-    vitals: Res<Vitals>,
-    level: Res<Level>,
-    assets: Res<GameAssets>,
-    mut cam_fx: ResMut<CameraFx>,
-    mut sfx: EventWriter<PlaySfx>,
-    mut hits: EventWriter<Hit>,
-    mut noise: EventWriter<Noise>,
-    mut player: Query<(&Transform, &mut Player)>,
-    enemies: Query<(Entity, &Transform, &Enemy)>,
-    props: Query<(Entity, &Transform, &Prop), Without<Enemy>>,
-) {
-    let Ok((ptf, mut pl)) = player.single_mut() else {
-        return;
-    };
-    let kind = arsenal.kind();
-    let def = kind.def();
-    let wants = if def.auto {
-        input.fire_held
-    } else {
-        input.fire_pressed
-    };
-    cam_fx.zoom = kind == WeaponKind::Sniper && input.aim_held;
-    if !wants || arsenal.cooldown > 0.0 || arsenal.swap_t > 0.0 || arsenal.reload_left > 0.0 {
-        return;
-    }
-    if (kind == WeaponKind::Minigun || kind == WeaponKind::Flamethrower) && arsenal.spin < 0.45 {
-        return;
-    }
-    let slot = &mut arsenal.slots[kind.index()];
-    if slot.mag == 0 {
-        if input.fire_pressed {
-            sfx.write(PlaySfx::ui(Sfx::Empty));
-        }
-        return;
-    }
-    slot.mag -= 1;
-    arsenal.cooldown = def.interval / up.fire_rate;
-    arsenal.kick = (arsenal.kick + 0.6 + def.recoil * 0.08).min(1.8);
-
-    let mut rng = rand::thread_rng();
-    let origin = pl.eye_pos(ptf.translation);
-    let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
-    let forward = rot * Vec3::NEG_Z;
-    let muzzle = origin + rot * Vec3::new(0.22, -0.18, -0.9);
-
-    let aiming = cam_fx.zoom;
-    cam_fx.recoil += def.recoil * if aiming { 0.5 } else { 1.0 };
-    pl.pitch = (pl.pitch + def.recoil.to_radians() * 0.22).min(1.5);
-    cam_fx.shake(def.shake * 1.15);
-    cam_fx.muzzle = 1.0;
-    cam_fx.bloom_boost = cam_fx.bloom_boost.max(0.15 + def.shake * 0.35);
-    sfx.write(PlaySfx::loud(def.sfx, 1.15));
-    noise.write(Noise {
-        pos: ptf.translation,
-        radius: match def.mode {
-            FireMode::Flame => 18.0,
-            FireMode::Bfg => 55.0,
-            _ => 36.0,
-        },
-    });
-
-    // Point-blank blast propulsion (Ultrakill-style shotgun surfing).
-    let blast = match kind {
-        WeaponKind::Shotgun => 7.5,
-        WeaponKind::SuperShotgun => 12.0,
-        WeaponKind::HandCannon => 4.5,
-        WeaponKind::Launcher | WeaponKind::Bfg => 3.0,
-        _ => 0.0,
-    };
-    if blast > 0.0 {
-        let push = horizontal(-forward) * blast + Vec3::Y * (blast * 0.15);
-        pl.vel += push;
-        if !pl.grounded {
-            pl.vel.y += blast * 0.08;
-        }
-    }
-
-    let mut damage_mult = up.damage * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
+fn damage_mult(kind: WeaponKind, up: &Upgrades, vitals: &Vitals) -> f32 {
+    let mut m = up.damage * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
     match kind {
-        WeaponKind::Shotgun | WeaponKind::SuperShotgun => damage_mult *= up.shotgun,
+        WeaponKind::Shotgun | WeaponKind::SuperShotgun => m *= up.shotgun,
         WeaponKind::Smg | WeaponKind::Rifle | WeaponKind::Minigun | WeaponKind::Plasma => {
-            damage_mult *= up.suppressor
+            m *= up.suppressor
         }
-        WeaponKind::Flamethrower => damage_mult *= 1.15 * up.suppressor,
+        WeaponKind::Flamethrower => m *= 1.15 * up.suppressor,
+        WeaponKind::Revolver | WeaponKind::HandCannon | WeaponKind::Pistol => m *= up.sidearm,
         _ => {}
     }
+    m
+}
 
-    match def.mode {
-        FireMode::Rocket => {
-            spawn_rocket(
-                &mut commands,
-                &assets,
-                muzzle,
-                forward,
-                def.damage * damage_mult,
-            );
-            return;
-        }
-        FireMode::Bfg => {
-            spawn_bfg(
-                &mut commands,
-                &assets,
-                muzzle,
-                forward,
-                def.damage * damage_mult * up.explosive,
-            );
-            return;
-        }
-        _ => {}
-    }
-
-    let targets = collect_targets(&enemies, &props);
-    let pellets = def.pellets
-        + if matches!(kind, WeaponKind::Shotgun | WeaponKind::SuperShotgun) {
-            up.shotgun_pellets
-        } else {
-            0
-        };
-    let spread = if aiming {
-        def.spread * 0.3
-    } else if def.mode == FireMode::Flame {
-        def.spread * (0.7 + arsenal.spin * 0.4)
-    } else {
-        def.spread
-    };
+#[allow(clippy::too_many_arguments)]
+fn fire_hitscan(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    level: &Level,
+    up: &Upgrades,
+    vitals: &Vitals,
+    hits: &mut EventWriter<Hit>,
+    explosions: &mut EventWriter<Explode>,
+    targets: &[Target],
+    kind: WeaponKind,
+    origin: Vec3,
+    forward: Vec3,
+    rot: Quat,
+    muzzle: Vec3,
+    pellets: u32,
+    spread: f32,
+    dmg_scale: f32,
+    pierce: u32,
+    explosive: bool,
+    blast_radius: f32,
+) {
+    let def = kind.def();
+    let mult = damage_mult(kind, up, vitals) * dmg_scale;
+    let mut rng = rand::thread_rng();
     for n in 0..pellets {
         let dir = if spread > 0.0 {
             let angle = rng.gen_range(0.0..std::f32::consts::TAU);
@@ -255,10 +188,10 @@ pub(super) fn weapon_fire(
             forward
         };
         let wall_t = level.ray(origin, dir, def.range);
-        let found = aim_ray(origin, dir, &targets, wall_t);
+        let found = aim_ray(origin, dir, targets, wall_t);
         let mut end_t = wall_t;
         for (pierced, (t, entity, head)) in found.into_iter().enumerate() {
-            let mut dmg = def.damage * damage_mult;
+            let mut dmg = def.damage * mult;
             if matches!(
                 kind,
                 WeaponKind::Shotgun
@@ -274,16 +207,26 @@ pub(super) fn weapon_fire(
             if rng.gen::<f32>() < up.crit {
                 dmg *= 2.0;
             }
+            let point = origin + dir * t;
             hits.write(Hit {
                 target: entity,
                 damage: dmg,
                 dir,
                 knockback: def.knock,
                 headshot: head,
-                point: origin + dir * t,
+                point,
                 kind: HitKind::Bullet,
             });
-            if pierced >= def.pierce as usize {
+            if explosive {
+                explosions.write(Explode {
+                    pos: point,
+                    radius: blast_radius * up.explosive,
+                    damage: dmg * 0.55 * up.explosive,
+                    by_player: true,
+                    force: 10.0,
+                });
+            }
+            if pierced >= pierce as usize {
                 end_t = t;
                 break;
             }
@@ -291,35 +234,445 @@ pub(super) fn weapon_fire(
         let end = origin + dir * end_t;
         if n < 5 || pellets == 1 {
             let (width, mat) = match kind {
-                WeaponKind::Sniper => (0.07, &assets.cyan),
-                WeaponKind::Plasma => (0.05, &assets.cyan),
-                WeaponKind::Flamethrower => (0.08, &assets.fire),
-                WeaponKind::HandCannon => (0.04, &assets.gold),
-                _ => (0.028, &assets.spark),
+                WeaponKind::Sniper => (0.08, &assets.cyan),
+                WeaponKind::Plasma => (0.06, &assets.cyan),
+                WeaponKind::Flamethrower => (0.09, &assets.fire),
+                WeaponKind::HandCannon | WeaponKind::Revolver => (0.045, &assets.gold),
+                _ => (0.032, &assets.spark),
             };
-            fx::spawn_tracer(&mut commands, &assets, muzzle, end, width, mat);
+            fx::spawn_tracer(commands, assets, muzzle, end, width, mat);
         }
         if end_t >= wall_t - 0.01 && wall_t < def.range {
-            let normal = -dir;
             fx::burst(
-                &mut commands,
-                &assets,
+                commands,
+                assets,
                 if def.mode == FireMode::Flame {
                     &assets.fire
                 } else {
                     &assets.spark
                 },
                 end,
-                normal,
-                if def.mode == FireMode::Flame { 2 } else { 3 },
-                5.0,
-                0.07,
-                0.3,
-                14.0,
+                -dir,
+                if def.mode == FireMode::Flame { 2 } else { 4 },
+                5.5,
+                0.08,
+                0.35,
+                16.0,
                 false,
             );
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn punch_feedback(
+    pl: &mut Player,
+    arsenal: &mut Arsenal,
+    cam_fx: &mut CameraFx,
+    sfx: &mut EventWriter<PlaySfx>,
+    noise: &mut EventWriter<Noise>,
+    kind: WeaponKind,
+    forward: Vec3,
+    pos: Vec3,
+    juice: f32,
+) {
+    let def = kind.def();
+    arsenal.kick = (arsenal.kick + 0.65 + def.recoil * 0.09 * juice).min(2.0);
+    cam_fx.recoil += def.recoil * juice;
+    pl.pitch = (pl.pitch + def.recoil.to_radians() * 0.24 * juice).min(1.5);
+    cam_fx.shake(def.shake * 1.25 * juice);
+    cam_fx.muzzle = 1.0;
+    cam_fx.bloom_boost = cam_fx.bloom_boost.max(0.2 + def.shake * 0.4 * juice);
+    sfx.write(PlaySfx::loud(def.sfx, 1.2 * juice.min(1.35)));
+    noise.write(Noise {
+        pos,
+        radius: match def.mode {
+            FireMode::Flame => 18.0,
+            FireMode::Bfg => 55.0,
+            _ => 38.0,
+        },
+    });
+
+    let blast = match kind {
+        WeaponKind::Shotgun => 7.5,
+        WeaponKind::SuperShotgun => 12.0,
+        WeaponKind::HandCannon | WeaponKind::Revolver => 4.5,
+        WeaponKind::Launcher | WeaponKind::Bfg => 3.0,
+        _ => 0.0,
+    } * juice;
+    if blast > 0.0 {
+        let push = horizontal(-forward) * blast + Vec3::Y * (blast * 0.15);
+        pl.vel += push;
+        if !pl.grounded {
+            pl.vel.y += blast * 0.08;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn weapon_fire(
+    mut commands: Commands,
+    time: Res<Time>,
+    input: Res<PlayerInput>,
+    mut arsenal: ResMut<Arsenal>,
+    up: Res<Upgrades>,
+    vitals: Res<Vitals>,
+    level: Res<Level>,
+    assets: Res<GameAssets>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut events: FireEvents,
+    mut player: Query<(&Transform, &mut Player)>,
+    world: FireWorld,
+) {
+    let Ok((ptf, mut pl)) = player.single_mut() else {
+        return;
+    };
+    let kind = arsenal.kind();
+    let def = kind.def();
+    let sec = &def.secondary;
+    let dt = time.delta_secs();
+
+    // Sniper zoom stays on RMB; other secondaries own RMB.
+    cam_fx.zoom = sec.kind == SecondaryKind::Aim && input.secondary_held;
+
+    let origin = pl.eye_pos(ptf.translation);
+    let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
+    let forward = rot * Vec3::NEG_Z;
+    let muzzle = origin + rot * Vec3::new(0.22, -0.18, -0.9);
+    let targets = collect_targets(&world.enemies, &world.props, &world.doors);
+
+    // Charge management for piercer / plasma ball.
+    let charging = matches!(sec.kind, SecondaryKind::ChargePierce)
+        && input.secondary_held
+        && arsenal.alt_cd <= 0.0
+        && arsenal.swap_t <= 0.0
+        && arsenal.reload_left <= 0.0;
+    if charging {
+        arsenal.charge = (arsenal.charge + dt / 0.55).min(1.0);
+        cam_fx.bloom_boost = cam_fx.bloom_boost.max(arsenal.charge * 0.55);
+        cam_fx.muzzle = cam_fx.muzzle.max(arsenal.charge * 0.35);
+    }
+    let release_charge = matches!(sec.kind, SecondaryKind::ChargePierce)
+        && !input.secondary_held
+        && arsenal.charge >= 0.35;
+
+    // ---- Secondary fire ----
+    let want_alt = match sec.kind {
+        SecondaryKind::Aim => false,
+        SecondaryKind::ChargePierce => release_charge,
+        SecondaryKind::Burst
+        | SecondaryKind::ExplosiveShot
+        | SecondaryKind::CoreEject
+        | SecondaryKind::Overdrive
+        | SecondaryKind::HeatBlast
+        | SecondaryKind::Cluster => input.secondary_pressed,
+    };
+
+    if want_alt
+        && arsenal.alt_cd <= 0.0
+        && arsenal.swap_t <= 0.0
+        && arsenal.reload_left <= 0.0
+        && arsenal.slots[kind.index()].mag >= sec.ammo
+    {
+        let slot = &mut arsenal.slots[kind.index()];
+        slot.mag -= sec.ammo;
+        arsenal.alt_cd = sec.cooldown * up.secondary_cd;
+        let charge = arsenal.charge;
+        arsenal.charge = 0.0;
+
+        punch_feedback(
+            &mut pl,
+            &mut arsenal,
+            &mut cam_fx,
+            &mut events.sfx,
+            &mut events.noise,
+            kind,
+            forward,
+            ptf.translation,
+            1.15 + charge * 0.4,
+        );
+        cam_fx.say(sec.label);
+
+        match sec.kind {
+            SecondaryKind::Burst => {
+                for i in 0..3u32 {
+                    let yaw_j = (i as f32 - 1.0) * 0.012;
+                    let dir = (Quat::from_rotation_y(yaw_j) * forward).normalize();
+                    fire_hitscan(
+                        &mut commands,
+                        &assets,
+                        &level,
+                        &up,
+                        &vitals,
+                        &mut events.hits,
+                        &mut events.explosions,
+                        &targets,
+                        kind,
+                        origin,
+                        dir,
+                        rot,
+                        muzzle,
+                        1,
+                        def.spread * 0.4,
+                        sec.power,
+                        def.pierce,
+                        false,
+                        0.0,
+                    );
+                }
+            }
+            SecondaryKind::ChargePierce => {
+                let power = sec.power * (0.55 + charge * 0.7);
+                let pierce = def.pierce + 2 + (charge * 3.0) as u32;
+                fire_hitscan(
+                    &mut commands,
+                    &assets,
+                    &level,
+                    &up,
+                    &vitals,
+                    &mut events.hits,
+                    &mut events.explosions,
+                    &targets,
+                    kind,
+                    origin,
+                    forward,
+                    rot,
+                    muzzle,
+                    1,
+                    0.0,
+                    power,
+                    pierce,
+                    kind == WeaponKind::Plasma,
+                    2.2,
+                );
+            }
+            SecondaryKind::ExplosiveShot => {
+                fire_hitscan(
+                    &mut commands,
+                    &assets,
+                    &level,
+                    &up,
+                    &vitals,
+                    &mut events.hits,
+                    &mut events.explosions,
+                    &targets,
+                    kind,
+                    origin,
+                    forward,
+                    rot,
+                    muzzle,
+                    1,
+                    def.spread * 0.2,
+                    sec.power,
+                    def.pierce.max(1),
+                    true,
+                    if kind == WeaponKind::Bfg { 5.5 } else { 3.2 },
+                );
+            }
+            SecondaryKind::CoreEject => {
+                let dmg = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
+                spawn_grenade(&mut commands, &assets, muzzle, forward, dmg);
+            }
+            SecondaryKind::Cluster => {
+                let base = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
+                for i in 0..5 {
+                    let a = (i as f32 / 5.0) * std::f32::consts::TAU;
+                    let offset = rot * Vec3::new(a.cos() * 0.12, a.sin() * 0.08, 0.0);
+                    let dir = (forward + offset).normalize();
+                    spawn_micro_rocket(&mut commands, &assets, muzzle, dir, base);
+                }
+            }
+            SecondaryKind::Overdrive => {
+                arsenal.overdrive_t = 1.6;
+                arsenal.spin = 1.0;
+                arsenal.cooldown = 0.0;
+            }
+            SecondaryKind::HeatBlast => {
+                let range = if kind == WeaponKind::SuperShotgun {
+                    4.2
+                } else {
+                    7.5
+                };
+                let dmg = def.damage
+                    * damage_mult(kind, &up, &vitals)
+                    * sec.power
+                    * def.pellets as f32
+                    * 0.35;
+                for (entity, tf, en) in &world.enemies {
+                    let center = tf.translation + Vec3::Y * en.height * 0.5;
+                    let to = center - origin;
+                    let dist = to.length();
+                    if dist > range + en.radius || to.normalize_or_zero().dot(forward) < 0.35 {
+                        continue;
+                    }
+                    events.hits.write(Hit {
+                        target: entity,
+                        damage: dmg * (1.0 - dist / (range + 1.0)).max(0.35),
+                        dir: to.normalize_or_zero(),
+                        knockback: 18.0,
+                        headshot: false,
+                        point: center,
+                        kind: HitKind::Explosion,
+                    });
+                }
+                for (entity, tf, p) in &world.props {
+                    let to = tf.translation - origin;
+                    if to.length() > range + p.radius || to.normalize_or_zero().dot(forward) < 0.3 {
+                        continue;
+                    }
+                    events.hits.write(Hit {
+                        target: entity,
+                        damage: dmg * 0.7,
+                        dir: to.normalize_or_zero(),
+                        knockback: 14.0,
+                        headshot: false,
+                        point: tf.translation,
+                        kind: HitKind::Explosion,
+                    });
+                }
+                for (entity, tf, d) in &world.doors {
+                    let to = tf.translation - origin;
+                    if to.length() > range + d.radius || to.normalize_or_zero().dot(forward) < 0.25
+                    {
+                        continue;
+                    }
+                    events.hits.write(Hit {
+                        target: entity,
+                        damage: dmg,
+                        dir: to.normalize_or_zero(),
+                        knockback: 10.0,
+                        headshot: false,
+                        point: tf.translation,
+                        kind: HitKind::Explosion,
+                    });
+                }
+                fx::burst(
+                    &mut commands,
+                    &assets,
+                    &assets.fire,
+                    muzzle + forward * 1.2,
+                    forward,
+                    14,
+                    9.0,
+                    0.14,
+                    0.45,
+                    8.0,
+                    false,
+                );
+                if kind == WeaponKind::SuperShotgun {
+                    pl.vel += forward * 10.0 + Vec3::Y * 2.0;
+                }
+            }
+            SecondaryKind::Aim => {}
+        }
+        return;
+    }
+
+    if !charging && arsenal.charge > 0.0 && !input.secondary_held {
+        arsenal.charge = (arsenal.charge - dt * 1.5).max(0.0);
+    }
+
+    // ---- Primary fire ----
+    let interval = if arsenal.overdrive_t > 0.0 {
+        def.interval * 0.55
+    } else {
+        def.interval
+    };
+    let wants = if def.auto || arsenal.overdrive_t > 0.0 {
+        input.fire_held || arsenal.overdrive_t > 0.0
+    } else {
+        input.fire_pressed
+    };
+    if !wants || arsenal.cooldown > 0.0 || arsenal.swap_t > 0.0 || arsenal.reload_left > 0.0 {
+        return;
+    }
+    if (kind == WeaponKind::Minigun || kind == WeaponKind::Flamethrower) && arsenal.spin < 0.45 {
+        return;
+    }
+    let slot = &mut arsenal.slots[kind.index()];
+    if slot.mag == 0 {
+        if input.fire_pressed {
+            events.sfx.write(PlaySfx::ui(Sfx::Empty));
+        }
+        return;
+    }
+    slot.mag -= 1;
+    arsenal.cooldown = interval / up.fire_rate;
+    let juice = if arsenal.overdrive_t > 0.0 { 1.1 } else { 1.0 };
+
+    punch_feedback(
+        &mut pl,
+        &mut arsenal,
+        &mut cam_fx,
+        &mut events.sfx,
+        &mut events.noise,
+        kind,
+        forward,
+        ptf.translation,
+        juice,
+    );
+
+    match def.mode {
+        FireMode::Rocket => {
+            spawn_rocket(
+                &mut commands,
+                &assets,
+                muzzle,
+                forward,
+                def.damage * damage_mult(kind, &up, &vitals),
+            );
+            return;
+        }
+        FireMode::Bfg => {
+            spawn_bfg(
+                &mut commands,
+                &assets,
+                muzzle,
+                forward,
+                def.damage * damage_mult(kind, &up, &vitals) * up.explosive,
+            );
+            return;
+        }
+        _ => {}
+    }
+
+    let aiming = cam_fx.zoom;
+    let pellets = def.pellets
+        + if matches!(kind, WeaponKind::Shotgun | WeaponKind::SuperShotgun) {
+            up.shotgun_pellets
+        } else {
+            0
+        };
+    let spread = if aiming {
+        def.spread * 0.25
+    } else if def.mode == FireMode::Flame {
+        def.spread * (0.7 + arsenal.spin * 0.4)
+    } else if arsenal.overdrive_t > 0.0 {
+        def.spread * 1.35
+    } else {
+        def.spread
+    };
+    fire_hitscan(
+        &mut commands,
+        &assets,
+        &level,
+        &up,
+        &vitals,
+        &mut events.hits,
+        &mut events.explosions,
+        &targets,
+        kind,
+        origin,
+        forward,
+        rot,
+        muzzle,
+        pellets,
+        spread,
+        1.0,
+        def.pierce,
+        false,
+        0.0,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -334,6 +687,7 @@ pub(super) fn melee_attack(
     mut player: Query<(&Transform, &mut Player)>,
     enemies: Query<(Entity, &Transform, &Enemy)>,
     props: Query<(Entity, &Transform, &Prop), Without<Enemy>>,
+    doors: Query<(Entity, &Transform, &Door)>,
 ) {
     let Ok((ptf, mut pl)) = player.single_mut() else {
         return;
@@ -394,7 +748,8 @@ pub(super) fn melee_attack(
     let candidates = enemies
         .iter()
         .map(|(e, tf, en)| (e, tf.translation + Vec3::Y * en.height * 0.5, en.radius))
-        .chain(props.iter().map(|(e, tf, p)| (e, tf.translation, p.radius)));
+        .chain(props.iter().map(|(e, tf, p)| (e, tf.translation, p.radius)))
+        .chain(doors.iter().map(|(e, tf, d)| (e, tf.translation, d.radius)));
     for (entity, center, radius) in candidates {
         let to = center - origin;
         let dist = to.length();

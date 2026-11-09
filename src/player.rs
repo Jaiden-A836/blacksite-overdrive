@@ -42,19 +42,12 @@ fn gather_input(
         axis.x -= 1.0;
     }
     let zoom = if cam_fx.zoom { 0.4 } else { 1.0 };
+    // Ultrakill-style: only 1-4 select weapon families (variants cycle on repeat / scroll).
     let select = [
         KeyCode::Digit1,
         KeyCode::Digit2,
         KeyCode::Digit3,
         KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-        KeyCode::Digit0,
-        KeyCode::Minus,
-        KeyCode::Equal,
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));
@@ -69,7 +62,8 @@ fn gather_input(
         dash: keys.just_pressed(KeyCode::KeyQ) || keys.just_pressed(KeyCode::KeyE),
         fire_pressed: mouse.just_pressed(MouseButton::Left),
         fire_held: mouse.pressed(MouseButton::Left),
-        aim_held: mouse.pressed(MouseButton::Right),
+        secondary_pressed: mouse.just_pressed(MouseButton::Right),
+        secondary_held: mouse.pressed(MouseButton::Right),
         reload: keys.just_pressed(KeyCode::KeyR),
         melee: keys.just_pressed(KeyCode::KeyF) || keys.just_pressed(KeyCode::KeyV),
         select,

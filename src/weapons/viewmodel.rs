@@ -30,6 +30,19 @@ fn viewmodel_parts(kind: WeaponKind) -> (Vec<(Vec3, Vec3, u8)>, f32) {
             ],
             -0.17,
         ),
+        WeaponKind::Revolver => (
+            vec![
+                (Vec3::new(0.0, 0.02, -0.02), Vec3::new(0.07, 0.08, 0.34), 0),
+                (Vec3::new(0.0, 0.06, 0.02), Vec3::new(0.1, 0.1, 0.12), 2),
+                (Vec3::new(0.0, -0.1, 0.1), Vec3::new(0.05, 0.14, 0.08), 1),
+                (
+                    Vec3::new(0.0, 0.04, -0.22),
+                    Vec3::new(0.035, 0.035, 0.22),
+                    1,
+                ),
+            ],
+            -0.3,
+        ),
         WeaponKind::HandCannon => (
             vec![
                 (Vec3::new(0.0, 0.02, -0.05), Vec3::new(0.09, 0.1, 0.38), 0),

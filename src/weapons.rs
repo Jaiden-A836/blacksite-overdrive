@@ -6,7 +6,7 @@ mod defs;
 mod viewmodel;
 
 pub use arsenal::Arsenal;
-pub use defs::WeaponKind;
+pub use defs::{WeaponFamily, WeaponKind};
 
 use bevy::prelude::*;
 

@@ -133,9 +133,12 @@ pub struct PlayerInput {
     pub dash: bool,
     pub fire_pressed: bool,
     pub fire_held: bool,
-    pub aim_held: bool,
+    /// Right mouse — secondary / alt-fire (sniper scope when that weapon's alt is Aim).
+    pub secondary_pressed: bool,
+    pub secondary_held: bool,
     pub reload: bool,
     pub melee: bool,
+    /// Digit 1-4 → weapon family (Ultrakill-style).
     pub select: Option<usize>,
     pub scroll: i32,
 }

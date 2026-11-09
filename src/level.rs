@@ -21,6 +21,8 @@ pub enum Tile {
     Cover,
     /// Raised parkour ledge the player can stand on / wall-run past.
     Platform,
+    /// Breakable door — walkable for path graphs, solid until smashed.
+    Door,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +34,10 @@ pub enum RoomKind {
     Cache,
     Elite,
     Exit,
+    /// Optional hidden alcove sealed by a door; rewards only.
+    Secret,
+    /// Safe trading floor — no combat encounters.
+    Shop,
 }
 
 #[derive(Clone, Debug)]
@@ -89,93 +95,93 @@ pub struct Theme {
 pub const THEMES: [Theme; 6] = [
     Theme {
         name: "ABANDONED MILITARY BASE",
-        wall: [112, 118, 84],
-        floor: [86, 82, 66],
-        ceil: [60, 62, 54],
-        fog: [0.05, 0.07, 0.05],
-        ambient: [0.55, 0.6, 0.5],
-        light: [1.0, 0.92, 0.7],
-        lamp: [1.0, 0.95, 0.7],
-        cover: [0.36, 0.42, 0.24],
-        trim: [0.9, 0.7, 0.2],
+        wall: [72, 76, 52],
+        floor: [48, 46, 36],
+        ceil: [28, 30, 24],
+        fog: [0.02, 0.03, 0.02],
+        ambient: [0.28, 0.32, 0.24],
+        light: [0.75, 0.68, 0.45],
+        lamp: [0.85, 0.72, 0.4],
+        cover: [0.22, 0.26, 0.14],
+        trim: [0.7, 0.45, 0.1],
         wall_style: 0,
         floor_style: 3,
-        fog_end: 70.0,
+        fog_end: 48.0,
     },
     Theme {
         name: "UNDERGROUND RESEARCH FACILITY",
-        wall: [150, 170, 178],
-        floor: [110, 124, 130],
-        ceil: [90, 100, 108],
-        fog: [0.03, 0.07, 0.09],
-        ambient: [0.6, 0.8, 0.9],
-        light: [0.7, 0.95, 1.0],
-        lamp: [0.8, 1.0, 1.0],
-        cover: [0.75, 0.8, 0.85],
-        trim: [0.1, 0.8, 0.9],
+        wall: [78, 92, 98],
+        floor: [52, 60, 66],
+        ceil: [36, 42, 48],
+        fog: [0.01, 0.03, 0.04],
+        ambient: [0.28, 0.38, 0.45],
+        light: [0.45, 0.7, 0.8],
+        lamp: [0.5, 0.85, 0.9],
+        cover: [0.4, 0.45, 0.5],
+        trim: [0.05, 0.55, 0.65],
         wall_style: 1,
         floor_style: 3,
-        fog_end: 80.0,
+        fog_end: 52.0,
     },
     Theme {
         name: "INDUSTRIAL PROCESSING PLANT",
-        wall: [140, 92, 60],
-        floor: [78, 70, 66],
-        ceil: [50, 44, 40],
-        fog: [0.09, 0.05, 0.03],
-        ambient: [0.9, 0.65, 0.45],
-        light: [1.0, 0.65, 0.3],
-        lamp: [1.0, 0.7, 0.3],
-        cover: [0.55, 0.3, 0.14],
-        trim: [1.0, 0.8, 0.1],
+        wall: [88, 52, 32],
+        floor: [42, 36, 32],
+        ceil: [24, 20, 18],
+        fog: [0.05, 0.02, 0.01],
+        ambient: [0.42, 0.28, 0.18],
+        light: [0.85, 0.45, 0.18],
+        lamp: [0.9, 0.5, 0.18],
+        cover: [0.35, 0.16, 0.08],
+        trim: [0.85, 0.5, 0.05],
         wall_style: 2,
         floor_style: 2,
-        fog_end: 60.0,
+        fog_end: 42.0,
     },
     Theme {
         name: "SECRET GOVERNMENT BUNKER",
-        wall: [120, 120, 124],
-        floor: [70, 70, 74],
-        ceil: [48, 48, 52],
-        fog: [0.07, 0.02, 0.02],
-        ambient: [0.75, 0.5, 0.5],
-        light: [1.0, 0.35, 0.3],
-        lamp: [1.0, 0.4, 0.3],
-        cover: [0.3, 0.3, 0.33],
-        trim: [0.9, 0.15, 0.15],
+        wall: [64, 64, 68],
+        floor: [36, 36, 40],
+        ceil: [22, 22, 26],
+        fog: [0.04, 0.01, 0.01],
+        ambient: [0.38, 0.22, 0.22],
+        light: [0.85, 0.22, 0.18],
+        lamp: [0.9, 0.25, 0.18],
+        cover: [0.16, 0.16, 0.18],
+        trim: [0.75, 0.08, 0.08],
         wall_style: 2,
+        floor_style: 3,
+        fog_end: 40.0,
+    },
+    Theme {
+        name: "MILITARY TRAINING COMPLEX",
+        wall: [48, 58, 82],
+        floor: [42, 46, 56],
+        ceil: [28, 32, 44],
+        fog: [0.01, 0.02, 0.05],
+        ambient: [0.25, 0.32, 0.5],
+        light: [0.55, 0.62, 0.85],
+        lamp: [0.6, 0.7, 0.9],
+        cover: [0.1, 0.18, 0.4],
+        trim: [0.85, 0.65, 0.05],
+        wall_style: 1,
         floor_style: 3,
         fog_end: 55.0,
     },
     Theme {
-        name: "MILITARY TRAINING COMPLEX",
-        wall: [90, 110, 150],
-        floor: [96, 100, 112],
-        ceil: [64, 70, 90],
-        fog: [0.03, 0.04, 0.09],
-        ambient: [0.55, 0.65, 0.95],
-        light: [0.85, 0.9, 1.0],
-        lamp: [0.9, 0.95, 1.0],
-        cover: [0.2, 0.35, 0.7],
-        trim: [1.0, 0.85, 0.1],
-        wall_style: 1,
-        floor_style: 3,
-        fog_end: 85.0,
-    },
-    Theme {
         name: "UNDERGROUND WEAPONS FACILITY",
-        wall: [96, 70, 120],
-        floor: [60, 52, 72],
-        ceil: [38, 30, 52],
-        fog: [0.06, 0.02, 0.08],
-        ambient: [0.75, 0.5, 0.95],
-        light: [0.9, 0.4, 1.0],
-        lamp: [1.0, 0.45, 0.95],
-        cover: [0.4, 0.2, 0.5],
-        trim: [0.2, 1.0, 0.6],
+        wall: [52, 34, 68],
+        floor: [30, 24, 38],
+        ceil: [18, 12, 26],
+        fog: [0.04, 0.01, 0.05],
+        ambient: [0.35, 0.2, 0.48],
+        light: [0.65, 0.25, 0.75],
+        lamp: [0.75, 0.28, 0.7],
+        cover: [0.22, 0.1, 0.3],
+        trim: [0.1, 0.7, 0.4],
         wall_style: 0,
         floor_style: 2,
-        fog_end: 65.0,
+        fog_end: 44.0,
     },
 ];
 
@@ -189,6 +195,8 @@ pub struct Level {
     pub floor_idx: u32,
     pub start_room: usize,
     pub exit_room: usize,
+    /// Door cells that seal secret alcoves.
+    pub secret_doors: Vec<(i32, i32)>,
 }
 
 impl bevy::prelude::Resource for Level {}
@@ -213,7 +221,13 @@ impl Level {
     }
 
     pub fn walkable(&self, x: i32, z: i32) -> bool {
-        self.tile(x, z) == Tile::Floor
+        matches!(self.tile(x, z), Tile::Floor | Tile::Door)
+    }
+
+    pub fn set_tile(&mut self, x: i32, z: i32, tile: Tile) {
+        if let Some(i) = self.idx(x, z) {
+            self.tiles[i] = tile;
+        }
     }
 
     fn obstacle_inset(tile: Tile) -> Option<(f32, f32)> {
@@ -231,7 +245,7 @@ impl Level {
         for cz in cz0..=cz1 {
             for cx in cx0..=cx1 {
                 match self.tile(cx, cz) {
-                    Tile::Wall => return true,
+                    Tile::Wall | Tile::Door => return true,
                     t @ (Tile::Cover | Tile::Platform) => {
                         let Some((top, inset)) = Self::obstacle_inset(t) else {
                             continue;
@@ -286,7 +300,7 @@ impl Level {
         }
         let (cx, cz) = cell_of(p);
         match self.tile(cx, cz) {
-            Tile::Wall => true,
+            Tile::Wall | Tile::Door => true,
             t @ (Tile::Cover | Tile::Platform) => {
                 let Some((top, inset)) = Self::obstacle_inset(t) else {
                     return false;
@@ -479,13 +493,17 @@ fn reachable(tiles: &[Tile], start: (i32, i32)) -> usize {
                 continue;
             }
             let i = idx(nx, nz);
-            if !seen[i] && tiles[i] == Tile::Floor {
+            if !seen[i] && matches!(tiles[i], Tile::Floor | Tile::Door) {
                 seen[i] = true;
                 queue.push_back((nx, nz));
             }
         }
     }
     count
+}
+
+fn is_open(tile: Tile) -> bool {
+    matches!(tile, Tile::Floor | Tile::Door)
 }
 
 fn carve_corridor(
@@ -520,6 +538,54 @@ fn carve_corridor(
             x += (to.0 - x).signum();
             z += (to.1 - z).signum();
         }
+    }
+}
+
+/// Compact safe trading floor: one hall with a counter and an exit alcove.
+pub fn generate_shop(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
+    let (w, h) = (GRID_W, GRID_H);
+    let mut tiles = vec![Tile::Wall; (w * h) as usize];
+    let rw = 18;
+    let rh = 12;
+    let x0 = w / 2 - rw / 2;
+    let z0 = h / 2 - rh / 2;
+    let hall = Room {
+        x0,
+        z0,
+        x1: x0 + rw,
+        z1: z0 + rh,
+        kind: RoomKind::Shop,
+    };
+    for z in hall.z0..hall.z1 {
+        for x in hall.x0..hall.x1 {
+            tiles[(z * w + x) as usize] = Tile::Floor;
+        }
+    }
+    let exit = Room {
+        x0: x0 + rw / 2 - 2,
+        z0: z0 + rh + 1,
+        x1: x0 + rw / 2 + 2,
+        z1: z0 + rh + 5,
+        kind: RoomKind::Exit,
+    };
+    for z in exit.z0..exit.z1 {
+        for x in exit.x0..exit.x1 {
+            tiles[(z * w + x) as usize] = Tile::Floor;
+        }
+    }
+    // Short corridor between hall and exit.
+    carve_corridor(&mut tiles, hall.center_cell(), exit.center_cell(), 3, true);
+    let _ = rng; // keep signature consistent / future props
+    Level {
+        w,
+        h,
+        tiles,
+        rooms: vec![hall, exit],
+        theme,
+        floor_idx,
+        start_room: 0,
+        exit_room: 1,
+        secret_doors: Vec::new(),
     }
 }
 
@@ -624,6 +690,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         floor_idx,
         start_room: 0,
         exit_room: 0,
+        secret_doors: Vec::new(),
     };
     let field = level.flow_field(start_center);
     let mut exit_room = 1.min(level.rooms.len() - 1);
@@ -673,6 +740,8 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     }
 
     decorate(&mut level, rng);
+    place_doors(&mut level, rng);
+    place_secrets(&mut level, rng);
     level
 }
 
@@ -721,7 +790,7 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
         let room = level.rooms[room_idx].clone();
         if matches!(
             room.kind,
-            RoomKind::Start | RoomKind::Cache | RoomKind::Exit
+            RoomKind::Start | RoomKind::Cache | RoomKind::Exit | RoomKind::Shop | RoomKind::Secret
         ) {
             continue;
         }
@@ -827,6 +896,199 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
             let kind = if pillar { Tile::Wall } else { Tile::Cover };
             try_place(level, start, &cells, kind);
         }
+    }
+}
+
+/// Seal Storage / Elite / Cache rooms with a smashable door at one entrance.
+fn place_doors(level: &mut Level, rng: &mut StdRng) {
+    let start = level.rooms[level.start_room].center_cell();
+    let sealed: Vec<usize> = level
+        .rooms
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            matches!(
+                r.kind,
+                RoomKind::Storage | RoomKind::Elite | RoomKind::Cache
+            )
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for room_idx in sealed {
+        let room = level.rooms[room_idx].clone();
+        let mut candidates = Vec::new();
+        for z in room.z0..room.z1 {
+            for x in room.x0..room.x1 {
+                if level.tile(x, z) != Tile::Floor {
+                    continue;
+                }
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, nz) = (x + dx, z + dz);
+                    if room.contains(cell_center(nx, nz)) {
+                        continue;
+                    }
+                    if level.tile(nx, nz) == Tile::Floor {
+                        // Prefer the corridor cell just outside the room.
+                        candidates.push((nx, nz));
+                    }
+                }
+            }
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let pick = candidates[rng.gen_range(0..candidates.len())];
+        // Don't door-block the start pad or trap the exit path if no alternate route.
+        if (pick.0 - start.0).abs() < 2 && (pick.1 - start.1).abs() < 2 {
+            continue;
+        }
+        let i = (pick.1 * GRID_W + pick.0) as usize;
+        level.tiles[i] = Tile::Door;
+        let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+        if reachable(&level.tiles, start) != open_count {
+            level.tiles[i] = Tile::Floor;
+        }
+    }
+}
+
+/// Carve optional hidden alcoves into solid walls, sealed by a door.
+fn place_secrets(level: &mut Level, rng: &mut StdRng) {
+    let start = level.rooms[level.start_room].center_cell();
+    let secret_count = 1 + rng.gen_range(0..2);
+    let mut placed = 0;
+    for _ in 0..40 {
+        if placed >= secret_count {
+            break;
+        }
+        let hosts: Vec<usize> = level
+            .rooms
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                matches!(
+                    r.kind,
+                    RoomKind::Combat | RoomKind::Arena | RoomKind::Storage | RoomKind::Elite
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if hosts.is_empty() {
+            break;
+        }
+        let host = &level.rooms[hosts[rng.gen_range(0..hosts.len())]];
+        if host.x1 - host.x0 < 4 || host.z1 - host.z0 < 4 {
+            continue;
+        }
+        let along_x = rng.gen_bool(0.5);
+        let (door_x, door_z, inward_x, inward_z) = if along_x {
+            let lo = host.x0 + 1;
+            let hi = host.x1 - 1;
+            if lo >= hi {
+                continue;
+            }
+            let x = rng.gen_range(lo..hi);
+            let outward = if rng.gen_bool(0.5) { -1 } else { 1 };
+            let z = if outward < 0 { host.z0 } else { host.z1 - 1 };
+            if level.tile(x, z) != Tile::Floor {
+                continue;
+            }
+            (x, z + outward, 0, outward)
+        } else {
+            let lo = host.z0 + 1;
+            let hi = host.z1 - 1;
+            if lo >= hi {
+                continue;
+            }
+            let z = rng.gen_range(lo..hi);
+            let outward = if rng.gen_bool(0.5) { -1 } else { 1 };
+            let x = if outward < 0 { host.x0 } else { host.x1 - 1 };
+            if level.tile(x, z) != Tile::Floor {
+                continue;
+            }
+            (x + outward, z, outward, 0)
+        };
+        // Door sits in the wall ring; alcove digs further out.
+        if door_x <= 1 || door_z <= 1 || door_x >= GRID_W - 2 || door_z >= GRID_H - 2 {
+            continue;
+        }
+        if level.tile(door_x, door_z) != Tile::Wall {
+            continue;
+        }
+        let depth = rng.gen_range(3..=4);
+        let width = rng.gen_range(2..=3);
+        let mut cells = Vec::new();
+        let mut ok = true;
+        for d in 1..=depth {
+            for w in 0..width {
+                let (cx, cz) = if inward_x != 0 {
+                    (door_x + inward_x * d, door_z - (width / 2) + w)
+                } else {
+                    (door_x - (width / 2) + w, door_z + inward_z * d)
+                };
+                if cx <= 1 || cz <= 1 || cx >= GRID_W - 2 || cz >= GRID_H - 2 {
+                    ok = false;
+                    break;
+                }
+                if level.tile(cx, cz) != Tile::Wall {
+                    ok = false;
+                    break;
+                }
+                // Keep a wall buffer from existing open space (except the door face).
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, nz) = (cx + dx, cz + dz);
+                    if (nx, nz) == (door_x, door_z) {
+                        continue;
+                    }
+                    if is_open(level.tile(nx, nz)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    break;
+                }
+                cells.push((cx, cz));
+            }
+            if !ok {
+                break;
+            }
+        }
+        if !ok || cells.len() < 4 {
+            continue;
+        }
+        let previous: Vec<_> = cells
+            .iter()
+            .map(|&(cx, cz)| level.tiles[(cz * GRID_W + cx) as usize])
+            .collect();
+        let door_prev = level.tiles[(door_z * GRID_W + door_x) as usize];
+        for &(cx, cz) in &cells {
+            level.tiles[(cz * GRID_W + cx) as usize] = Tile::Floor;
+        }
+        level.tiles[(door_z * GRID_W + door_x) as usize] = Tile::Door;
+        let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+        if reachable(&level.tiles, start) != open_count {
+            for (&(cx, cz), &t) in cells.iter().zip(&previous) {
+                level.tiles[(cz * GRID_W + cx) as usize] = t;
+            }
+            level.tiles[(door_z * GRID_W + door_x) as usize] = door_prev;
+            continue;
+        }
+        let (mut x0, mut z0, mut x1, mut z1) = (cells[0].0, cells[0].1, cells[0].0, cells[0].1);
+        for &(cx, cz) in &cells {
+            x0 = x0.min(cx);
+            z0 = z0.min(cz);
+            x1 = x1.max(cx + 1);
+            z1 = z1.max(cz + 1);
+        }
+        level.rooms.push(Room {
+            x0,
+            z0,
+            x1,
+            z1,
+            kind: RoomKind::Secret,
+        });
+        level.secret_doors.push((door_x, door_z));
+        placed += 1;
     }
 }
 
@@ -1061,8 +1323,8 @@ mod tests {
                 let mut rng = StdRng::seed_from_u64(seed * 31 + floor as u64);
                 let level = generate(floor, (seed % 6) as usize, &mut rng);
                 let start = level.rooms[level.start_room].center_cell();
-                let floor_count = level.tiles.iter().filter(|&&t| t == Tile::Floor).count();
-                assert_eq!(reachable(&level.tiles, start), floor_count);
+                let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+                assert_eq!(reachable(&level.tiles, start), open_count);
                 let field = level.flow_field(start);
                 let (ex, ez) = level.rooms[level.exit_room].center_cell();
                 assert_ne!(level.field_at(&field, cell_center(ex, ez)), u16::MAX);

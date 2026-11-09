@@ -5,6 +5,7 @@ mod audio;
 mod bot;
 mod core;
 mod director;
+mod doors;
 mod enemy;
 mod fx;
 mod level;
@@ -13,6 +14,7 @@ mod player;
 mod progression;
 mod projectile;
 mod props;
+mod shop;
 mod ui;
 mod weapons;
 
@@ -105,7 +107,9 @@ fn main() {
         enemy::EnemyPlugin,
         projectile::ProjectilePlugin,
         props::PropPlugin,
+        doors::DoorPlugin,
         pickups::PickupPlugin,
+        shop::ShopPlugin,
         progression::ProgressionPlugin,
         director::DirectorPlugin,
         ui::UiPlugin,

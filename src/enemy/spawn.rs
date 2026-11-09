@@ -34,7 +34,7 @@ pub fn spawn_enemy(
     let mat = matte(materials, color);
     let eye = glow(materials, s.eye);
     let hp = s.hp * hp_scale * variant.hp * if elite { 2.4 } else { 1.0 };
-    let dark = matte(materials, Color::srgb(0.1, 0.1, 0.12));
+    let dark = matte(materials, Color::srgb(0.04, 0.04, 0.05));
     let accent = match kind {
         EnemyKind::Shield => glow(materials, Color::srgb(0.3, 0.7, 1.0)),
         EnemyKind::Spitter => glow(materials, Color::srgb(0.4, 1.0, 0.2)),

@@ -12,12 +12,14 @@ use crate::core::{
     AppState, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunEntity,
     RunStats, Settings, Sim, Vitals, CELL,
 };
+use crate::doors::spawn_door;
 use crate::enemy::{spawn_enemy, Enemy, PlayerField};
 use crate::fx::GoreBudget;
 use crate::level::{self, cell_center, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
-use crate::progression::{Combo, Progress, Upgrades};
+use crate::progression::{Combo, Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
+use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shopkeeper};
 use crate::weapons::{Arsenal, WeaponKind};
 
 /// Set to request a fresh floor to be generated next frame.
@@ -39,6 +41,9 @@ pub struct FloorState {
     pub arena_alive: Vec<u32>,
     pub timer: f32,
     pub transition_t: f32,
+    pub is_shop: bool,
+    /// Next floor index that becomes a shop (re-rolled after each visit).
+    pub next_shop_floor: u32,
 }
 
 #[derive(Component)]
@@ -56,6 +61,7 @@ fn reset_run(
     mut upgrades: ResMut<Upgrades>,
     mut arsenal: ResMut<Arsenal>,
     mut combo: ResMut<Combo>,
+    mut wallet: ResMut<Wallet>,
     mut cam_fx: ResMut<CameraFx>,
     mut gen: ResMut<GenRequest>,
     mut floor: ResMut<FloorState>,
@@ -66,9 +72,13 @@ fn reset_run(
     *upgrades = Upgrades::default();
     *arsenal = Arsenal::default();
     *combo = Combo::default();
+    *wallet = Wallet { coins: 15 };
     *cam_fx = CameraFx::default();
-    *floor = FloorState::default();
     let mut rng = rand::thread_rng();
+    *floor = FloorState {
+        next_shop_floor: rng.gen_range(3..=4),
+        ..default()
+    };
     commands.insert_resource(RunSeed {
         seed: rng.gen(),
         theme_offset: rng.gen_range(0..THEMES.len()),
@@ -244,6 +254,9 @@ struct GenEnv<'w> {
     cam_fx: ResMut<'w, CameraFx>,
     settings: Res<'w, Settings>,
     sfx: EventWriter<'w, PlaySfx>,
+    arsenal: Res<'w, Arsenal>,
+    up: Res<'w, Upgrades>,
+    wallet: ResMut<'w, Wallet>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -280,7 +293,16 @@ fn generate_floor(
         StdRng::seed_from_u64(seed.seed ^ (floor as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let theme_idx = (seed.theme_offset + floor as usize - 1) % THEMES.len();
     let theme = &THEMES[theme_idx];
-    let level = level::generate(floor, theme_idx, &mut rng);
+    let is_shop = floor_state.next_shop_floor > 0 && floor == floor_state.next_shop_floor;
+    floor_state.is_shop = is_shop;
+    let level = if is_shop {
+        // Schedule the next shop 3–5 floors out with a little jitter.
+        floor_state.next_shop_floor = floor + rng.gen_range(3..=5);
+        env.wallet.coins = env.wallet.coins.saturating_add(20 + floor * 3);
+        level::generate_shop(floor, theme_idx, &mut rng)
+    } else {
+        level::generate(floor, theme_idx, &mut rng)
+    };
 
     // Environment meshes.
     let built = level::build_meshes(&level);
@@ -324,11 +346,11 @@ fn generate_floor(
     let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
     env.clear.0 = fog;
     env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    env.ambient.brightness = 220.0;
+    env.ambient.brightness = 95.0;
     if let Ok(mut f) = camera.single_mut() {
         f.color = fog;
         f.falloff = FogFalloff::Linear {
-            start: 8.0,
+            start: 4.0,
             end: theme.fog_end,
         };
     }
@@ -397,10 +419,13 @@ fn generate_floor(
         }
     }
 
-    // Lighting: a handful of shadowless point lights spread over rooms.
+    // Lighting: sparse, dim pools so corridors stay oppressive.
     let light_color = Color::srgb(theme.light[0], theme.light[1], theme.light[2]);
     for room in &level.rooms {
-        let spots = if room.area() > 100 { 3 } else { 1 };
+        if room.kind == RoomKind::Secret {
+            continue;
+        }
+        let spots = if room.area() > 100 { 2 } else { 1 };
         for i in 0..spots {
             let offset = if spots == 1 {
                 Vec3::ZERO
@@ -410,14 +435,42 @@ fn generate_floor(
             commands.spawn((
                 PointLight {
                     color: light_color,
-                    intensity: 900_000.0,
-                    range: 30.0,
+                    intensity: 520_000.0,
+                    range: 22.0,
                     shadows_enabled: false,
                     ..default()
                 },
                 Transform::from_translation(room.center() + offset + Vec3::Y * 3.4),
                 LevelEntity,
             ));
+        }
+    }
+
+    // Smashable doors (corridor seals + secret entrances).
+    let door_mat = matte(&mut env.materials, Color::srgb(0.18, 0.16, 0.14));
+    let door_trim = glow(
+        &mut env.materials,
+        Color::srgb(
+            theme.trim[0] * 0.7,
+            theme.trim[1] * 0.7,
+            theme.trim[2] * 0.7,
+        ),
+    );
+    for z in 0..level.h {
+        for x in 0..level.w {
+            if level.tile(x, z) != level::Tile::Door {
+                continue;
+            }
+            let secret = level.secret_doors.contains(&(x, z));
+            spawn_door(
+                &mut commands,
+                &assets,
+                door_mat.clone(),
+                door_trim.clone(),
+                (x, z),
+                secret,
+                &level,
+            );
         }
     }
 
@@ -431,6 +484,7 @@ fn generate_floor(
         let (crates, barrels) = match room.kind {
             RoomKind::Storage => (rng.gen_range(6..10), rng.gen_range(1..4)),
             RoomKind::Arena => (rng.gen_range(2..5), rng.gen_range(2..5)),
+            RoomKind::Secret | RoomKind::Start | RoomKind::Cache | RoomKind::Shop => continue,
             _ => (rng.gen_range(0..4), rng.gen_range(0..3)),
         };
         for _ in 0..crates {
@@ -460,117 +514,167 @@ fn generate_floor(
         pl.pitch = 0.0;
     }
 
-    // Weapon caches only — never on the player start (that stuck green health cubes to feet).
-    let mut cache_spots = Vec::new();
-    for room in &level.rooms {
-        if room.kind == RoomKind::Cache {
-            cache_spots.push(room.center());
+    // Weapon caches / secrets — combat floors only.
+    if !is_shop {
+        let mut cache_spots = Vec::new();
+        for room in &level.rooms {
+            if room.kind == RoomKind::Cache {
+                cache_spots.push(room.center());
+            }
+        }
+        // Floor 1: place a single starter SMG pickup well clear of the spawn pad.
+        if floor == 1 {
+            let start_room = &level.rooms[level.start_room];
+            let offset = Vec3::new(0.0, 0.0, CELL * 2.5);
+            cache_spots.insert(0, start_room.center() + offset);
+        }
+        let order = [
+            WeaponKind::Smg,
+            WeaponKind::Shotgun,
+            WeaponKind::Revolver,
+            WeaponKind::Rifle,
+            WeaponKind::HandCannon,
+            WeaponKind::Plasma,
+            WeaponKind::SuperShotgun,
+            WeaponKind::Flamethrower,
+            WeaponKind::Launcher,
+            WeaponKind::Sniper,
+            WeaponKind::Minigun,
+            WeaponKind::Bfg,
+        ];
+        let mut weapon_iter = order
+            .iter()
+            .cycle()
+            .skip((floor as usize - 1) % order.len());
+        for spot in &cache_spots {
+            let kind = *weapon_iter.next().unwrap_or(&WeaponKind::Shotgun);
+            let at = if spot.distance(start) < 3.0 {
+                *spot + Vec3::new(CELL * 2.0, 0.0, 0.0)
+            } else {
+                *spot
+            };
+            spawn_pickup(&mut commands, &assets, PickupKind::Weapon(kind), at);
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Ammo,
+                at + Vec3::new(1.5, 0.0, 0.0),
+            );
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Health,
+                at + Vec3::new(-1.5, 0.0, 0.0),
+            );
+        }
+
+        for room in &level.rooms {
+            if room.kind != RoomKind::Secret {
+                continue;
+            }
+            let Some(at) = level.random_floor_in(room, &mut rng, 0) else {
+                continue;
+            };
+            spawn_pickup(&mut commands, &assets, PickupKind::Armor, at);
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Ammo,
+                at + Vec3::new(1.2, 0.0, 0.0),
+            );
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Health,
+                at + Vec3::new(-1.2, 0.0, 0.0),
+            );
+            let bonus = match rng.gen_range(0..5) {
+                0 => PickupKind::DamageBoost,
+                1 => PickupKind::SpeedBoost,
+                2 => PickupKind::Weapon(WeaponKind::SuperShotgun),
+                3 => PickupKind::Weapon(WeaponKind::Revolver),
+                _ => PickupKind::Weapon(WeaponKind::Plasma),
+            };
+            spawn_pickup(&mut commands, &assets, bonus, at + Vec3::new(0.0, 0.0, 1.3));
         }
     }
-    // Floor 1: place a single starter SMG pickup well clear of the spawn pad.
-    if floor == 1 {
-        let start_room = &level.rooms[level.start_room];
-        let offset = Vec3::new(0.0, 0.0, CELL * 2.5);
-        cache_spots.insert(0, start_room.center() + offset);
-    }
-    let order = [
-        WeaponKind::Smg,
-        WeaponKind::Shotgun,
-        WeaponKind::Rifle,
-        WeaponKind::HandCannon,
-        WeaponKind::Plasma,
-        WeaponKind::SuperShotgun,
-        WeaponKind::Flamethrower,
-        WeaponKind::Launcher,
-        WeaponKind::Sniper,
-        WeaponKind::Minigun,
-        WeaponKind::Bfg,
-    ];
-    let mut weapon_iter = order
-        .iter()
-        .cycle()
-        .skip((floor as usize - 1) % order.len());
-    for spot in &cache_spots {
-        let kind = *weapon_iter.next().unwrap_or(&WeaponKind::Shotgun);
-        // Keep pickups off the exact spawn point so magnets can't glue them to the player.
-        let at = if spot.distance(start) < 3.0 {
-            *spot + Vec3::new(CELL * 2.0, 0.0, 0.0)
-        } else {
-            *spot
-        };
-        spawn_pickup(&mut commands, &assets, PickupKind::Weapon(kind), at);
-        spawn_pickup(
-            &mut commands,
-            &assets,
-            PickupKind::Ammo,
-            at + Vec3::new(1.5, 0.0, 0.0),
-        );
-        spawn_pickup(
-            &mut commands,
-            &assets,
-            PickupKind::Health,
-            at + Vec3::new(-1.5, 0.0, 0.0),
-        );
+
+    // Shop stock / shopkeeper (safe floor).
+    if is_shop {
+        let (keeper_pos, pedestals) = shop::shop_counter_cells(&level);
+        spawn_shopkeeper(&mut commands, &assets, &mut env.materials, keeper_pos);
+        let stock = roll_stock(&env.arsenal, &env.up, &mut rng);
+        for (i, (offer, cost)) in stock.into_iter().enumerate() {
+            let pos = pedestals.get(i).copied().unwrap_or(keeper_pos);
+            spawn_shop_good(&mut commands, &assets, offer, cost, pos);
+        }
     }
 
-    // Encounters.
+    // Encounters (skipped on shop floors).
     let mut total = 0;
     let base_budget = 3.2 + diff * 1.15;
     floor_state.ambush_done = vec![false; level.rooms.len()];
     floor_state.arena_alive = vec![0; level.rooms.len()];
-    for (i, room) in level.rooms.iter().enumerate() {
-        let budget = match room.kind {
-            RoomKind::Start | RoomKind::Cache => continue,
-            RoomKind::Arena => base_budget * 1.2,
-            RoomKind::Exit => base_budget * 0.9,
-            RoomKind::Storage => base_budget * 0.6,
-            RoomKind::Elite | RoomKind::Combat => base_budget * (0.7 + room.area() as f32 / 120.0),
-        };
-        let squad = compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
-        for (kind, elite) in squad {
-            let margin = if matches!(kind, EnemyKind::Marksman | EnemyKind::Drone) {
-                0
-            } else {
-                1
+    if !is_shop {
+        for (i, room) in level.rooms.iter().enumerate() {
+            let budget = match room.kind {
+                RoomKind::Start | RoomKind::Cache | RoomKind::Secret | RoomKind::Shop => continue,
+                RoomKind::Arena => base_budget * 1.2,
+                RoomKind::Exit => base_budget * 0.9,
+                RoomKind::Storage => base_budget * 0.6,
+                RoomKind::Elite | RoomKind::Combat => {
+                    base_budget * (0.7 + room.area() as f32 / 120.0)
+                }
             };
-            let Some(p) = level.random_floor_in(room, &mut rng, margin) else {
-                continue;
-            };
-            spawn_enemy(
-                &mut commands,
-                &assets,
-                &mut env.materials,
-                kind,
-                elite,
-                p,
-                i,
-                hp_scale(diff),
-                dmg_scale(diff),
-                false,
-            );
-            total += 1;
-            if room.kind == RoomKind::Arena {
-                floor_state.arena_alive[i] += 1;
+            let squad = compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
+            for (kind, elite) in squad {
+                let margin = if matches!(kind, EnemyKind::Marksman | EnemyKind::Drone) {
+                    0
+                } else {
+                    1
+                };
+                let Some(p) = level.random_floor_in(room, &mut rng, margin) else {
+                    continue;
+                };
+                spawn_enemy(
+                    &mut commands,
+                    &assets,
+                    &mut env.materials,
+                    kind,
+                    elite,
+                    p,
+                    i,
+                    hp_scale(diff),
+                    dmg_scale(diff),
+                    false,
+                );
+                total += 1;
+                if room.kind == RoomKind::Arena {
+                    floor_state.arena_alive[i] += 1;
+                }
             }
         }
-    }
-    // A few wanderers already awake in the corridors keep the pace up on later floors.
-    for _ in 0..(floor.min(6)) {
-        let room = &level.rooms[rng.gen_range(1..level.rooms.len())];
-        if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
-            spawn_enemy(
-                &mut commands,
-                &assets,
-                &mut env.materials,
-                EnemyKind::Rusher,
-                false,
-                p,
-                0,
-                hp_scale(diff),
-                dmg_scale(diff),
-                true,
-            );
-            total += 1;
+        // A few wanderers already awake in the corridors keep the pace up on later floors.
+        for _ in 0..(floor.min(6)) {
+            let room = &level.rooms[rng.gen_range(1..level.rooms.len())];
+            if matches!(room.kind, RoomKind::Secret | RoomKind::Shop) {
+                continue;
+            }
+            if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
+                spawn_enemy(
+                    &mut commands,
+                    &assets,
+                    &mut env.materials,
+                    EnemyKind::Rusher,
+                    false,
+                    p,
+                    0,
+                    hp_scale(diff),
+                    dmg_scale(diff),
+                    true,
+                );
+                total += 1;
+            }
         }
     }
     floor_state.total = total;
@@ -579,9 +683,14 @@ fn generate_floor(
     // Exit portal.
     let exit = level.rooms[level.exit_room].center();
     floor_state.exit_pos = exit;
-    floor_state.exit_open = false;
+    floor_state.exit_open = is_shop;
     floor_state.timer = 0.0;
-    let portal_mat = glow(&mut env.materials, Color::srgb(1.0, 0.15, 0.1));
+    let portal_col = if is_shop {
+        Color::srgb(0.2, 1.0, 0.4)
+    } else {
+        Color::srgb(1.0, 0.15, 0.1)
+    };
+    let portal_mat = glow(&mut env.materials, portal_col);
     commands
         .spawn((
             Transform::from_translation(exit),
@@ -604,7 +713,7 @@ fn generate_floor(
             }
             p.spawn((
                 PointLight {
-                    color: Color::srgb(1.0, 0.2, 0.15),
+                    color: portal_col,
                     intensity: 1_500_000.0,
                     range: 18.0,
                     shadows_enabled: false,
@@ -615,8 +724,11 @@ fn generate_floor(
         });
 
     env.field.data.clear();
-    env.cam_fx
-        .say(format!("SECTOR {floor:02} // {}", theme.name));
+    env.cam_fx.say(if is_shop {
+        format!("SECTOR {floor:02} // BLACK MARKET")
+    } else {
+        format!("SECTOR {floor:02} // {}", theme.name)
+    });
     if let Some(bank) = bank {
         audio::switch_track(&mut commands, &bank, &env.settings, &music, floor);
     }
@@ -658,6 +770,9 @@ fn floor_logic(
     let alive = enemies.iter().count() as u32;
     let needed = (floor.total as f32 * 0.65).ceil() as u32;
     let dead = floor.total.saturating_sub(alive);
+    if floor.is_shop && !floor.exit_open {
+        floor.exit_open = true;
+    }
     if !floor.exit_open && dead >= needed {
         floor.exit_open = true;
         cam_fx.say("EXIT UNLOCKED");
@@ -740,6 +855,7 @@ fn floor_logic(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transition_tick(
     time: Res<Time>,
     mut floor: ResMut<FloorState>,
@@ -747,6 +863,7 @@ fn transition_tick(
     mut stats: ResMut<RunStats>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut wallet: ResMut<Wallet>,
     up: Res<Upgrades>,
 ) {
     let before = floor.transition_t;
@@ -754,6 +871,8 @@ fn transition_tick(
     if before < 1.6 && floor.transition_t >= 1.6 && !gen.0 {
         // Clearing a floor rewards a bounty and a partial resupply.
         stats.score += 500 * stats.floor as u64;
+        let payout = ((25 + stats.floor * 4) as f32 * up.coin_mult).round() as u32;
+        wallet.coins = wallet.coins.saturating_add(payout);
         vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
         vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);
         arsenal.add_ammo_all(0.4, up.ammo);
@@ -768,8 +887,8 @@ impl Plugin for DirectorPlugin {
         app.init_resource::<GenRequest>()
             .init_resource::<FloorState>()
             .insert_resource(AmbientLight {
-                color: Color::WHITE,
-                brightness: 200.0,
+                color: Color::srgb(0.55, 0.5, 0.48),
+                brightness: 90.0,
                 ..default()
             })
             .add_systems(OnEnter(AppState::Run), reset_run)

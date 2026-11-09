@@ -12,9 +12,9 @@ use crate::director::{FloorState, GenRequest};
 use crate::enemy::{kind_name, Enemy};
 use crate::level::THEMES;
 use crate::progression::{
-    apply_upgrade, roll_choices, Combo, LevelUpChoices, Progress, UpgradeId, Upgrades,
+    apply_upgrade, roll_choices, Combo, LevelUpChoices, Progress, UpgradeId, Upgrades, Wallet,
 };
-use crate::weapons::{Arsenal, WeaponKind};
+use crate::weapons::{Arsenal, WeaponFamily};
 
 const GREEN: Color = Color::srgb(0.35, 1.0, 0.45);
 const DIM_GREEN: Color = Color::srgb(0.15, 0.55, 0.25);
@@ -147,7 +147,7 @@ fn spawn_menu(mut commands: Commands, mut menu: ResMut<MenuState>, high: Res<Hig
                 Node { margin: UiRect::top(Val::Px(24.0)), ..default() },
             ));
             p.spawn(label(
-                "W/S + ENTER: select   A/D: adjust   |   WASD move  SPACE jump  SHIFT sprint  CTRL slide  Q dash\nLMB fire  RMB aim  R reload  F melee  1-7/WHEEL weapons  ESC pause",
+                "W/S + ENTER: select   A/D: adjust   |   WASD move  SPACE jump  SHIFT sprint  CTRL slide  Q/E dash\nLMB fire  RMB alt-fire  R reload  F melee  1-4 weapon families  WHEEL variants  ESC pause",
                 14.0,
                 DIM_GREEN,
             ));
@@ -395,12 +395,14 @@ fn hud_update(
     progress: Res<Progress>,
     combo: Res<Combo>,
     arsenal: Res<Arsenal>,
+    wallet: Res<Wallet>,
     cam_fx: Res<CameraFx>,
     floor: Res<FloorState>,
     level: Option<Res<crate::level::Level>>,
     time: Res<Time>,
     player: Query<(&Transform, &Player)>,
     enemies: Query<(&Transform, &Enemy)>,
+    goods: Query<(&Transform, &crate::shop::ShopGood)>,
     mut texts: Query<(&Hud, &mut Text, &mut TextColor)>,
     mut hurt: Query<&mut BackgroundColor, With<HurtOverlay>>,
 ) {
@@ -419,7 +421,22 @@ fn hud_update(
         .iter()
         .map(|(t, e)| (horizontal(t.translation - ptf.translation), e.kind))
         .min_by(|a, b| a.0.length().total_cmp(&b.0.length()));
-    let (target, label_text) = if floor.exit_open {
+    let near_good = goods
+        .iter()
+        .find(|(tf, _)| horizontal(tf.translation - ptf.translation).length() < 3.5);
+    let (target, label_text) = if floor.is_shop {
+        if let Some((tf, g)) = near_good {
+            (
+                Some(horizontal(tf.translation - ptf.translation)),
+                format!("{}  {}c  [F/LMB BUY]", g.offer.label(), g.cost),
+            )
+        } else {
+            (
+                Some(horizontal(floor.exit_pos - ptf.translation)),
+                "SHOP - BUY GOODS / EXIT OPEN".to_string(),
+            )
+        }
+    } else if floor.exit_open {
         (
             Some(horizontal(floor.exit_pos - ptf.translation)),
             "EXIT".to_string(),
@@ -459,19 +476,33 @@ fn hud_update(
         s
     };
 
-    let weapons = WeaponKind::ALL
+    let family = kind.family();
+    let weapons = WeaponFamily::ALL
         .iter()
-        .map(|k| {
-            let s = arsenal.slots[k.index()];
-            if !s.owned {
+        .map(|f| {
+            let owned = f.variants().iter().any(|k| arsenal.slots[k.index()].owned);
+            if !owned {
                 " . ".to_string()
-            } else if *k == kind {
-                format!("[{}]", k.index() + 1)
+            } else if *f == family {
+                format!("[{}]", f.key() + 1)
             } else {
-                format!(" {} ", k.index() + 1)
+                format!(" {} ", f.key() + 1)
             }
         })
         .collect::<String>();
+    let variant_line = family
+        .variants()
+        .iter()
+        .filter(|k| arsenal.slots[k.index()].owned)
+        .map(|k| {
+            if *k == kind {
+                format!("[{}]", k.def().name)
+            } else {
+                k.def().name.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" / ");
     let ammo_line = if arsenal.reload_left > 0.0 {
         format!(
             "RELOADING {}",
@@ -481,6 +512,17 @@ fn hud_update(
         "NO AMMO".to_string()
     } else {
         format!("{:>3} / {:<3}", slot.mag, slot.reserve)
+    };
+    let alt_line = if arsenal.charge > 0.05 {
+        format!(
+            "ALT {} {}",
+            def.secondary.label,
+            bar(arsenal.charge, 1.0, 8)
+        )
+    } else if arsenal.alt_cd > 0.0 {
+        format!("ALT CD {:.1}s", arsenal.alt_cd)
+    } else {
+        format!("ALT: {}", def.secondary.label)
     };
     let dash = if pl.dash_cd <= 0.0 {
         "DASH READY".to_string()
@@ -495,7 +537,13 @@ fn hud_update(
         match hud {
             Hud::Sector => text.0 = format!("SECTOR {:02} // {theme}", stats.floor),
             Hud::Objective => {
-                if floor.exit_open {
+                if floor.is_shop {
+                    text.0 = format!(
+                        "BLACK MARKET  COINS {}  - walk up + F/LMB to buy",
+                        wallet.coins
+                    );
+                    color.0 = AMBER;
+                } else if floor.exit_open {
                     text.0 = format!("EXIT OPEN - HOSTILES LEFT: {alive}");
                     color.0 = GREEN;
                 } else {
@@ -518,8 +566,8 @@ fn hud_update(
             }
             Hud::Stats => {
                 text.0 = format!(
-                    "KILLS {}\nTIME {mins:02}:{secs:02}\nLVL {}",
-                    stats.kills, progress.level
+                    "KILLS {}\nTIME {mins:02}:{secs:02}\nLVL {}\nCOINS {}",
+                    stats.kills, progress.level, wallet.coins
                 )
             }
             Hud::Vitals => {
@@ -539,7 +587,14 @@ fn hud_update(
                     GREEN
                 };
             }
-            Hud::Weapon => text.0 = format!("{}\n{ammo_line}\n{weapons}\n{dash}", def.name),
+            Hud::Weapon => {
+                text.0 = format!(
+                    "{}\n{ammo_line}\n{alt_line}\n{} {}\n{variant_line}\n{dash}",
+                    def.name,
+                    family.name(),
+                    weapons
+                )
+            }
             Hud::Banner => {
                 text.0 = cam_fx.banner.clone();
                 color.0 = AMBER.with_alpha((cam_fx.banner_t * 2.0).clamp(0.0, 1.0));

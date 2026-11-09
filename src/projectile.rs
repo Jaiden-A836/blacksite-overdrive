@@ -6,6 +6,7 @@ use crate::assets::GameAssets;
 use crate::core::{
     Explode, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim, PLAYER_RADIUS,
 };
+use crate::doors::Door;
 use crate::enemy::Enemy;
 use crate::fx;
 use crate::level::Level;
@@ -56,21 +57,71 @@ pub fn spawn_rocket(
     dir: Vec3,
     damage: f32,
 ) {
+    spawn_player_rocket(commands, assets, pos, dir, damage, 42.0, 0.25, false);
+}
+
+/// Lobbed core / UGL grenade — slower, arcing slightly via reduced speed.
+pub fn spawn_grenade(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    damage: f32,
+) {
+    let mut d = dir.normalize_or_zero();
+    d.y = (d.y + 0.22).clamp(-0.4, 0.65);
+    d = d.normalize_or_zero();
+    spawn_player_rocket(commands, assets, pos, d, damage, 22.0, 0.2, false);
+}
+
+pub fn spawn_micro_rocket(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    damage: f32,
+) {
+    spawn_player_rocket(commands, assets, pos, dir, damage, 36.0, 0.14, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_player_rocket(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    dir: Vec3,
+    damage: f32,
+    speed: f32,
+    size: f32,
+    bfg: bool,
+) {
     let transform = Transform::from_translation(pos)
         .looking_to(dir, Vec3::Y)
-        .with_scale(Vec3::new(0.16, 0.16, 0.55));
+        .with_scale(if bfg {
+            Vec3::splat(size * 2.0)
+        } else {
+            Vec3::new(size * 0.7, size * 0.7, size * 2.2)
+        });
     commands.spawn((
-        Mesh3d(assets.cube.clone()),
-        MeshMaterial3d(assets.gold.clone()),
+        Mesh3d(if bfg {
+            assets.sphere.clone()
+        } else {
+            assets.cube.clone()
+        }),
+        MeshMaterial3d(if bfg {
+            assets.green.clone()
+        } else {
+            assets.gold.clone()
+        }),
         transform,
         Projectile {
-            vel: dir * 42.0,
+            vel: dir * speed,
             damage,
             from_player: true,
             life: 4.0,
             rocket: true,
-            bfg: false,
-            size: 0.25,
+            bfg,
+            size,
         },
         LevelEntity,
     ));
@@ -239,6 +290,7 @@ fn resolve_explosions(
     mut noise: EventWriter<Noise>,
     enemies: Query<(Entity, &Transform, &Enemy)>,
     props: Query<(Entity, &Transform, &Prop)>,
+    doors: Query<(Entity, &Transform, &Door)>,
     mut player: Query<(&Transform, &mut Player), (Without<Enemy>, Without<Prop>)>,
 ) {
     for ev in events.read() {
@@ -291,6 +343,23 @@ fn resolve_explosions(
                 damage: damage * falloff,
                 dir: (offset + Vec3::Y).normalize_or_zero(),
                 knockback: ev.force * falloff * 1.5,
+                headshot: false,
+                point: tf.translation,
+                kind: HitKind::Explosion,
+            });
+        }
+        for (entity, tf, door) in &doors {
+            let offset = tf.translation - ev.pos;
+            let d = offset.length();
+            if d > radius + door.radius {
+                continue;
+            }
+            let falloff = (1.0 - d / (radius + door.radius)).max(0.25);
+            hits.write(Hit {
+                target: entity,
+                damage: damage * falloff * 1.15,
+                dir: (offset + Vec3::Y).normalize_or_zero(),
+                knockback: 0.0,
                 headshot: false,
                 point: tf.translation,
                 kind: HitKind::Explosion,

@@ -7,6 +7,30 @@ use crate::audio::Sfx;
 use crate::core::{CameraFx, EnemyKind, HitKind, Kill, Phase, PlaySfx, RunStats, Sim, Vitals};
 use crate::weapons::{Arsenal, WeaponKind};
 
+#[derive(Resource, Default)]
+pub struct Wallet {
+    pub coins: u32,
+}
+
+pub fn coin_value(kind: EnemyKind, elite: bool) -> u32 {
+    let base = match kind {
+        EnemyKind::Swarm => 3,
+        EnemyKind::Grunt | EnemyKind::Rusher | EnemyKind::Leaper => 6,
+        EnemyKind::Stalker | EnemyKind::Phantom | EnemyKind::Bomber => 9,
+        EnemyKind::Spitter | EnemyKind::Drone => 10,
+        EnemyKind::Marksman | EnemyKind::Berserker => 14,
+        EnemyKind::Shield | EnemyKind::Cannon => 18,
+        EnemyKind::Bruiser => 22,
+        EnemyKind::Heavy => 28,
+        EnemyKind::Warden => 36,
+    };
+    if elite {
+        base * 3
+    } else {
+        base
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UpgradeId {
     Damage,
@@ -26,9 +50,12 @@ pub enum UpgradeId {
     Slide,
     Armor,
     Suppressor,
+    Secondary,
+    Greed,
+    Revolver,
 }
 
-pub const ALL_UPGRADES: [UpgradeId; 17] = [
+pub const ALL_UPGRADES: [UpgradeId; 20] = [
     UpgradeId::Damage,
     UpgradeId::Speed,
     UpgradeId::Reload,
@@ -46,6 +73,9 @@ pub const ALL_UPGRADES: [UpgradeId; 17] = [
     UpgradeId::Slide,
     UpgradeId::Armor,
     UpgradeId::Suppressor,
+    UpgradeId::Secondary,
+    UpgradeId::Greed,
+    UpgradeId::Revolver,
 ];
 
 impl UpgradeId {
@@ -68,6 +98,9 @@ impl UpgradeId {
             Self::Slide => "SLIDE SHRED",
             Self::Armor => "NANO PLATING",
             Self::Suppressor => "SUPPRESSOR",
+            Self::Secondary => "ALT-FIRE CORE",
+            Self::Greed => "GOLD FEVER",
+            Self::Revolver => "CYLINDER WORKS",
         }
     }
 
@@ -90,6 +123,9 @@ impl UpgradeId {
             Self::Slide => "Slides deal +80% damage and last longer",
             Self::Armor => "+30 max armor and refill it",
             Self::Suppressor => "SMG/Rifle/Plasma/Minigun/Flame +20% damage",
+            Self::Secondary => "-25% secondary fire cooldown",
+            Self::Greed => "+35% coins from kills, shop discount 10%",
+            Self::Revolver => "Revolver / Hand Cannon +20% damage",
         }
     }
 }
@@ -112,6 +148,10 @@ pub struct Upgrades {
     pub shotgun_pellets: u32,
     pub slide: f32,
     pub suppressor: f32,
+    pub secondary_cd: f32,
+    pub coin_mult: f32,
+    pub shop_discount: f32,
+    pub sidearm: f32,
     pub taken: Vec<(UpgradeId, u32)>,
 }
 
@@ -134,6 +174,10 @@ impl Default for Upgrades {
             shotgun_pellets: 0,
             slide: 1.0,
             suppressor: 1.0,
+            secondary_cd: 1.0,
+            coin_mult: 1.0,
+            shop_discount: 1.0,
+            sidearm: 1.0,
             taken: Vec::new(),
         }
     }
@@ -179,6 +223,12 @@ pub fn apply_upgrade(id: UpgradeId, up: &mut Upgrades, vitals: &mut Vitals, arse
             vitals.armor = vitals.max_armor;
         }
         UpgradeId::Suppressor => up.suppressor += 0.2,
+        UpgradeId::Secondary => up.secondary_cd *= 0.75,
+        UpgradeId::Greed => {
+            up.coin_mult += 0.35;
+            up.shop_discount *= 0.9;
+        }
+        UpgradeId::Revolver => up.sidearm += 0.2,
     }
     match up.taken.iter_mut().find(|(i, _)| *i == id) {
         Some((_, n)) => *n += 1,
@@ -234,9 +284,15 @@ pub fn roll_choices(up: &Upgrades, arsenal: &Arsenal) -> Vec<UpgradeId> {
                 arsenal.slots[WeaponKind::Shotgun.index()].owned
                     || arsenal.slots[WeaponKind::SuperShotgun.index()].owned
             }
+            UpgradeId::Revolver => {
+                arsenal.slots[WeaponKind::Revolver.index()].owned
+                    || arsenal.slots[WeaponKind::HandCannon.index()].owned
+            }
             UpgradeId::Vampire => up.stacks(*id) < 5,
             UpgradeId::Crit => up.crit < 0.6,
             UpgradeId::DashCd => up.stacks(*id) < 4,
+            UpgradeId::Secondary => up.stacks(*id) < 4,
+            UpgradeId::Greed => up.stacks(*id) < 4,
             _ => true,
         })
         .collect();
@@ -270,6 +326,7 @@ fn process_kills(
     mut progress: ResMut<Progress>,
     mut combo: ResMut<Combo>,
     mut vitals: ResMut<Vitals>,
+    mut wallet: ResMut<Wallet>,
     mut cam_fx: ResMut<CameraFx>,
     mut arsenal: ResMut<Arsenal>,
     up: Res<Upgrades>,
@@ -280,6 +337,8 @@ fn process_kills(
     let mut choices = choices;
     for kill in kills.read() {
         let (base_score, base_xp) = kill_value(kill.kind);
+        let coins = (coin_value(kill.kind, kill.elite) as f32 * up.coin_mult).round() as u32;
+        wallet.coins = wallet.coins.saturating_add(coins.max(1));
         let elite_mult = if kill.elite { 3 } else { 1 };
         combo.count = if combo.timer > 0.0 {
             combo.count + 1
@@ -390,6 +449,7 @@ impl Plugin for ProgressionPlugin {
             .init_resource::<Progress>()
             .init_resource::<Combo>()
             .init_resource::<LevelUpChoices>()
+            .init_resource::<Wallet>()
             .add_systems(
                 Update,
                 (tick_timers, process_kills).chain().in_set(Sim::Resolve),

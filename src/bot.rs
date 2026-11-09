@@ -13,7 +13,7 @@ use crate::director::FloorState;
 use crate::enemy::Enemy;
 use crate::level::{cell_center, cell_of, Level};
 use crate::progression::Progress;
-use crate::weapons::Arsenal;
+use crate::weapons::{Arsenal, WeaponKind};
 
 #[derive(Default)]
 struct BotState {
@@ -178,13 +178,17 @@ fn bot_input(
 
     if st.swap_t <= 0.0 {
         st.swap_t = rng.gen_range(6.0..12.0);
-        let owned: Vec<usize> = (0..7)
-            .filter(|&i| {
-                arsenal.slots[i].owned && arsenal.slots[i].mag + arsenal.slots[i].reserve > 0
+        let owned_families: Vec<usize> = (0..4)
+            .filter(|&fam| {
+                WeaponKind::ALL.iter().any(|k| {
+                    k.family().key() == fam
+                        && arsenal.slots[k.index()].owned
+                        && arsenal.slots[k.index()].mag + arsenal.slots[k.index()].reserve > 0
+                })
             })
             .collect();
-        if !owned.is_empty() {
-            input.select = Some(owned[rng.gen_range(0..owned.len())]);
+        if !owned_families.is_empty() {
+            input.select = Some(owned_families[rng.gen_range(0..owned_families.len())]);
         }
     }
     let slot = arsenal.slots[arsenal.current];
