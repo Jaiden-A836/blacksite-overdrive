@@ -40,7 +40,7 @@ pub(super) fn enemy_hits(
         if en.hp <= 0.0 {
             continue;
         }
-        let execution = matches!(hit.kind, HitKind::Melee | HitKind::Finisher)
+        let execution = matches!(hit.kind, HitKind::Melee | HitKind::Finisher | HitKind::Slam)
             && (en.hp <= en.max_hp * 0.4 || hit.kind == HitKind::Finisher);
         let damage = if execution || hit.kind == HitKind::Finisher {
             en.hp + 1.0

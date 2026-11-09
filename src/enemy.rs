@@ -30,7 +30,6 @@ pub struct Enemy {
     pub stagger: f32,
     pub flash: f32,
     pub slide_cd: f32,
-    #[allow(dead_code)]
     pub room: usize,
     pub model: Entity,
     pub mat: Handle<StandardMaterial>,

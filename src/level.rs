@@ -95,93 +95,93 @@ pub struct Theme {
 pub const THEMES: [Theme; 6] = [
     Theme {
         name: "ABANDONED MILITARY BASE",
-        wall: [72, 76, 52],
-        floor: [48, 46, 36],
-        ceil: [28, 30, 24],
-        fog: [0.02, 0.03, 0.02],
-        ambient: [0.28, 0.32, 0.24],
-        light: [0.75, 0.68, 0.45],
-        lamp: [0.85, 0.72, 0.4],
-        cover: [0.22, 0.26, 0.14],
-        trim: [0.7, 0.45, 0.1],
+        wall: [86, 90, 68],
+        floor: [58, 56, 46],
+        ceil: [38, 40, 34],
+        fog: [0.06, 0.07, 0.05],
+        ambient: [0.55, 0.58, 0.48],
+        light: [1.0, 0.92, 0.7],
+        lamp: [1.0, 0.88, 0.55],
+        cover: [0.28, 0.32, 0.18],
+        trim: [0.85, 0.55, 0.15],
         wall_style: 0,
         floor_style: 3,
-        fog_end: 48.0,
+        fog_end: 72.0,
     },
     Theme {
         name: "UNDERGROUND RESEARCH FACILITY",
-        wall: [78, 92, 98],
-        floor: [52, 60, 66],
-        ceil: [36, 42, 48],
-        fog: [0.01, 0.03, 0.04],
-        ambient: [0.28, 0.38, 0.45],
-        light: [0.45, 0.7, 0.8],
-        lamp: [0.5, 0.85, 0.9],
-        cover: [0.4, 0.45, 0.5],
-        trim: [0.05, 0.55, 0.65],
+        wall: [92, 104, 110],
+        floor: [62, 70, 76],
+        ceil: [46, 52, 58],
+        fog: [0.05, 0.07, 0.09],
+        ambient: [0.48, 0.58, 0.65],
+        light: [0.65, 0.9, 1.0],
+        lamp: [0.7, 0.95, 1.0],
+        cover: [0.45, 0.5, 0.55],
+        trim: [0.1, 0.7, 0.8],
         wall_style: 1,
         floor_style: 3,
-        fog_end: 52.0,
+        fog_end: 78.0,
     },
     Theme {
         name: "INDUSTRIAL PROCESSING PLANT",
-        wall: [88, 52, 32],
-        floor: [42, 36, 32],
-        ceil: [24, 20, 18],
-        fog: [0.05, 0.02, 0.01],
-        ambient: [0.42, 0.28, 0.18],
-        light: [0.85, 0.45, 0.18],
-        lamp: [0.9, 0.5, 0.18],
-        cover: [0.35, 0.16, 0.08],
-        trim: [0.85, 0.5, 0.05],
+        wall: [102, 68, 48],
+        floor: [54, 46, 40],
+        ceil: [36, 30, 26],
+        fog: [0.1, 0.05, 0.03],
+        ambient: [0.62, 0.42, 0.3],
+        light: [1.0, 0.62, 0.32],
+        lamp: [1.0, 0.65, 0.28],
+        cover: [0.4, 0.2, 0.1],
+        trim: [0.95, 0.6, 0.1],
         wall_style: 2,
         floor_style: 2,
-        fog_end: 42.0,
+        fog_end: 68.0,
     },
     Theme {
         name: "SECRET GOVERNMENT BUNKER",
-        wall: [64, 64, 68],
-        floor: [36, 36, 40],
-        ceil: [22, 22, 26],
-        fog: [0.04, 0.01, 0.01],
-        ambient: [0.38, 0.22, 0.22],
-        light: [0.85, 0.22, 0.18],
-        lamp: [0.9, 0.25, 0.18],
-        cover: [0.16, 0.16, 0.18],
-        trim: [0.75, 0.08, 0.08],
+        wall: [78, 78, 82],
+        floor: [48, 48, 52],
+        ceil: [34, 34, 38],
+        fog: [0.08, 0.04, 0.04],
+        ambient: [0.55, 0.4, 0.4],
+        light: [1.0, 0.42, 0.35],
+        lamp: [1.0, 0.4, 0.3],
+        cover: [0.22, 0.22, 0.24],
+        trim: [0.9, 0.15, 0.12],
         wall_style: 2,
         floor_style: 3,
-        fog_end: 40.0,
+        fog_end: 66.0,
     },
     Theme {
         name: "MILITARY TRAINING COMPLEX",
-        wall: [48, 58, 82],
-        floor: [42, 46, 56],
-        ceil: [28, 32, 44],
-        fog: [0.01, 0.02, 0.05],
-        ambient: [0.25, 0.32, 0.5],
-        light: [0.55, 0.62, 0.85],
-        lamp: [0.6, 0.7, 0.9],
-        cover: [0.1, 0.18, 0.4],
-        trim: [0.85, 0.65, 0.05],
+        wall: [62, 72, 96],
+        floor: [52, 56, 68],
+        ceil: [38, 42, 54],
+        fog: [0.04, 0.05, 0.1],
+        ambient: [0.45, 0.52, 0.7],
+        light: [0.72, 0.8, 1.0],
+        lamp: [0.75, 0.85, 1.0],
+        cover: [0.14, 0.22, 0.45],
+        trim: [0.95, 0.75, 0.1],
         wall_style: 1,
         floor_style: 3,
-        fog_end: 55.0,
+        fog_end: 80.0,
     },
     Theme {
         name: "UNDERGROUND WEAPONS FACILITY",
-        wall: [52, 34, 68],
-        floor: [30, 24, 38],
-        ceil: [18, 12, 26],
-        fog: [0.04, 0.01, 0.05],
-        ambient: [0.35, 0.2, 0.48],
-        light: [0.65, 0.25, 0.75],
-        lamp: [0.75, 0.28, 0.7],
-        cover: [0.22, 0.1, 0.3],
-        trim: [0.1, 0.7, 0.4],
+        wall: [68, 48, 84],
+        floor: [42, 36, 50],
+        ceil: [30, 24, 38],
+        fog: [0.08, 0.04, 0.1],
+        ambient: [0.52, 0.36, 0.62],
+        light: [0.85, 0.45, 0.95],
+        lamp: [0.9, 0.42, 0.85],
+        cover: [0.28, 0.14, 0.36],
+        trim: [0.15, 0.85, 0.5],
         wall_style: 0,
         floor_style: 2,
-        fog_end: 44.0,
+        fog_end: 70.0,
     },
 ];
 
@@ -589,38 +589,65 @@ pub fn generate_shop(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     }
 }
 
-/// Generate a new facility floor.
+/// Generate a new facility floor — Ultrakill-style hubs, arenas, and short connectors.
 pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     let (w, h) = (GRID_W, GRID_H);
     let mut tiles = vec![Tile::Wall; (w * h) as usize];
     let mut rooms: Vec<Room> = Vec::new();
-    let target = 8 + floor_idx.min(6) as usize;
+    // Fewer rooms, bigger volumes — less hallway sprawl.
+    let target = 5 + floor_idx.min(4) as usize;
 
-    for attempt in 0..900 {
+    for attempt in 0..1100 {
         if rooms.len() >= target {
             break;
         }
         let first = rooms.is_empty();
         let roll = rng.gen::<f32>();
         let (rw, rh) = if first {
-            (9, 9)
-        } else if roll < 0.28 {
-            // Open combat arenas for vertical movement.
-            (rng.gen_range(14..=20), rng.gen_range(12..=18))
-        } else if roll < 0.55 {
-            (rng.gen_range(10..=14), rng.gen_range(9..=13))
-        } else if roll < 0.75 {
-            // Long galleries good for wall-runs.
-            if rng.gen_bool(0.5) {
-                (rng.gen_range(14..=18), rng.gen_range(5..=7))
-            } else {
-                (rng.gen_range(5..=7), rng.gen_range(14..=18))
-            }
+            (11, 11)
+        } else if roll < 0.38 {
+            // Big open arenas.
+            (rng.gen_range(16..=22), rng.gen_range(14..=20))
+        } else if roll < 0.62 {
+            // Mid combat chambers.
+            (rng.gen_range(11..=15), rng.gen_range(10..=14))
+        } else if roll < 0.78 {
+            // Compact vertical pits for parkour fights.
+            (rng.gen_range(8..=11), rng.gen_range(8..=11))
+        } else if rng.gen_bool(0.5) {
+            // Wide bridge galleries (still walkable chambers, not tunnels).
+            (rng.gen_range(16..=22), rng.gen_range(6..=8))
         } else {
-            (rng.gen_range(6..=10), rng.gen_range(6..=10))
+            (rng.gen_range(6..=8), rng.gen_range(16..=22))
         };
-        let x0 = rng.gen_range(2..w - rw - 2);
-        let z0 = rng.gen_range(2..h - rh - 2);
+
+        // Prefer packing near an existing room so connectors stay short.
+        let (x0, z0) = if first {
+            (w / 2 - rw / 2, h / 2 - rh / 2)
+        } else {
+            let anchor = &rooms[rng.gen_range(0..rooms.len())];
+            let side = rng.gen_range(0..4);
+            let gap = rng.gen_range(2..=5);
+            let (ax, az) = match side {
+                0 => (
+                    anchor.x0 - rw - gap + rng.gen_range(0..3),
+                    anchor.z0 + rng.gen_range(-2..3),
+                ),
+                1 => (
+                    anchor.x1 + gap - rng.gen_range(0..3),
+                    anchor.z0 + rng.gen_range(-2..3),
+                ),
+                2 => (
+                    anchor.x0 + rng.gen_range(-2..3),
+                    anchor.z0 - rh - gap + rng.gen_range(0..3),
+                ),
+                _ => (
+                    anchor.x0 + rng.gen_range(-2..3),
+                    anchor.z1 + gap - rng.gen_range(0..3),
+                ),
+            };
+            (ax.clamp(2, w - rw - 2), az.clamp(2, h - rh - 2))
+        };
         let room = Room {
             x0,
             z0,
@@ -628,7 +655,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             z1: z0 + rh,
             kind: RoomKind::Combat,
         };
-        let margin = if attempt > 500 { 1 } else { 2 };
+        let margin = if attempt > 600 { 0 } else { 1 };
         if rooms.iter().any(|r| r.overlaps(&room, margin)) {
             continue;
         }
@@ -649,23 +676,40 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         let j = (0..i)
             .min_by_key(|&j| center_dist(&rooms[i], &rooms[j]))
             .unwrap_or(0);
-        // Prefer wide routes so hallways feel like chambers, not tunnels.
-        let width = if rng.gen_bool(0.55) {
-            3
-        } else if rng.gen_bool(0.7) {
-            2
+        let dist = center_dist(&rooms[i], &rooms[j]);
+        // Wide short connectors; insert a mid chamber on long spans.
+        let width = if dist <= 10 {
+            rng.gen_range(4..=5)
+        } else if dist <= 18 {
+            4
         } else {
-            1
+            3
         };
-        carve_corridor(
-            &mut tiles,
-            rooms[i].center_cell(),
-            rooms[j].center_cell(),
-            width,
-            rng.gen_bool(0.5),
-        );
+        let a = rooms[i].center_cell();
+        let b = rooms[j].center_cell();
+        if dist > 16 {
+            let mid = ((a.0 + b.0) / 2, (a.1 + b.1) / 2);
+            let jw = rng.gen_range(5..=7);
+            let jh = rng.gen_range(5..=7);
+            let jx0 = (mid.0 - jw / 2).clamp(2, w - jw - 2);
+            let jz0 = (mid.1 - jh / 2).clamp(2, h - jh - 2);
+            for z in jz0..jz0 + jh {
+                for x in jx0..jx0 + jw {
+                    tiles[(z * w + x) as usize] = Tile::Floor;
+                }
+            }
+            let junction = (jx0 + jw / 2, jz0 + jh / 2);
+            carve_corridor(&mut tiles, a, junction, width, rng.gen_bool(0.5));
+            carve_corridor(&mut tiles, junction, b, width, rng.gen_bool(0.5));
+        } else {
+            carve_corridor(&mut tiles, a, b, width, rng.gen_bool(0.5));
+        }
     }
-    for _ in 0..5 {
+    // A couple of extra loops so arenas interconnect like Ultrakill hubs.
+    for _ in 0..3 {
+        if rooms.len() < 2 {
+            break;
+        }
         let a = rng.gen_range(0..rooms.len());
         let b = rng.gen_range(0..rooms.len());
         if a != b {
@@ -673,7 +717,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
                 &mut tiles,
                 rooms[a].center_cell(),
                 rooms[b].center_cell(),
-                if rng.gen_bool(0.65) { 3 } else { 2 },
+                rng.gen_range(3..=5),
                 rng.gen_bool(0.5),
             );
         }
@@ -713,20 +757,20 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             level.rooms[i].x1 - level.rooms[i].x0,
             level.rooms[i].z1 - level.rooms[i].z0,
         );
-        let gallery = rw.max(rh) >= 14 && rw.min(rh) <= 7;
+        let gallery = rw.max(rh) >= 14 && rw.min(rh) <= 8;
         let kind = if i == 0 {
             RoomKind::Start
         } else if i == exit_room {
             RoomKind::Exit
-        } else if area >= 120 || gallery {
+        } else if area >= 140 || gallery || (area >= 100 && rng.gen_bool(0.55)) {
             RoomKind::Arena
-        } else if !cache_done && area <= 64 {
+        } else if !cache_done && area <= 80 {
             cache_done = true;
             RoomKind::Cache
-        } else if !elite_done && area <= 90 && rng.gen_bool(0.55) {
+        } else if !elite_done && area <= 110 && rng.gen_bool(0.6) {
             elite_done = true;
             RoomKind::Elite
-        } else if rng.gen_bool(0.22) {
+        } else if rng.gen_bool(0.18) {
             RoomKind::Storage
         } else {
             RoomKind::Combat
@@ -799,17 +843,17 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
             continue;
         }
 
-        // Perimeter platforms / ledges for wall-run and air routes.
+        // Perimeter catwalks / ledges for wall-run and air routes.
         if matches!(
             room.kind,
             RoomKind::Arena | RoomKind::Combat | RoomKind::Elite
         ) && rw >= 8
             && rh >= 8
         {
-            let ledge_runs = if room.kind == RoomKind::Arena { 5 } else { 2 };
+            let ledge_runs = if room.kind == RoomKind::Arena { 7 } else { 3 };
             for _ in 0..ledge_runs {
                 let along_x = rng.gen_bool(0.5);
-                let len = rng.gen_range(2..=4);
+                let len = rng.gen_range(3..=6);
                 let mut cells = Vec::new();
                 if along_x {
                     let z = if rng.gen_bool(0.5) {
@@ -854,18 +898,54 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
             }
         }
 
-        // Mid-room stepping platforms / islands in big arenas.
-        if room.kind == RoomKind::Arena && rw >= 10 && rh >= 10 {
-            for _ in 0..rng.gen_range(2..=4) {
+        // Stepping stones / islands — denser in arenas for Ultrakill parkour.
+        if matches!(
+            room.kind,
+            RoomKind::Arena | RoomKind::Combat | RoomKind::Elite
+        ) && rw >= 9
+            && rh >= 9
+        {
+            let islands = if room.kind == RoomKind::Arena {
+                rng.gen_range(4..=7)
+            } else {
+                rng.gen_range(2..=4)
+            };
+            for _ in 0..islands {
                 let x = rng.gen_range(room.x0 + 3..room.x1 - 3);
                 let z = rng.gen_range(room.z0 + 3..room.z1 - 3);
-                let cells = [(x, z), (x + 1, z)];
+                let cells = if rng.gen_bool(0.55) {
+                    vec![(x, z), (x + 1, z)]
+                } else {
+                    vec![(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
+                };
                 try_place(level, start, &cells, Tile::Platform);
+            }
+            // Stair-step runs into the room for vertical approach routes.
+            if room.kind == RoomKind::Arena {
+                for _ in 0..2 {
+                    let along_x = rng.gen_bool(0.5);
+                    let steps = rng.gen_range(3..=5);
+                    let mut cells = Vec::new();
+                    if along_x {
+                        let z = rng.gen_range(room.z0 + 3..room.z1 - 3);
+                        let x = room.x0 + 2;
+                        for k in 0..steps {
+                            cells.push((x + k, z));
+                        }
+                    } else {
+                        let x = rng.gen_range(room.x0 + 3..room.x1 - 3);
+                        let z = room.z0 + 2;
+                        for k in 0..steps {
+                            cells.push((x, z + k));
+                        }
+                    }
+                    try_place(level, start, &cells, Tile::Platform);
+                }
             }
         }
 
         let clusters = match room.kind {
-            RoomKind::Arena => 6,
+            RoomKind::Arena => 5,
             RoomKind::Storage => 7,
             _ => 2 + rng.gen_range(0..3),
         };
@@ -882,7 +962,7 @@ fn decorate(level: &mut Level, rng: &mut StdRng) {
             }
             let x = rng.gen_range(x_lo..x_hi);
             let z = rng.gen_range(z_lo..z_hi);
-            let pillar = room.kind == RoomKind::Arena && rng.gen_bool(0.35);
+            let pillar = room.kind == RoomKind::Arena && rng.gen_bool(0.4);
             let horizontal = rng.gen_bool(0.5);
             let len = if pillar { 1 } else { rng.gen_range(1..=3) };
             let mut cells = Vec::new();
@@ -1214,9 +1294,10 @@ pub fn build_meshes(level: &Level) -> LevelMeshes {
                     [[u1, 0.0], [u0, 0.0], [u0, vt], [u1, vt]],
                 );
             }
-            if (x * 7 + z * 13) % 5 == 0 {
+            // Dense ceiling panels so rooms read clearly without pure darkness.
+            if (x * 7 + z * 13) % 3 == 0 {
                 let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
-                let (s, y) = (0.7, hh - 0.04);
+                let (s, y) = (0.85, hh - 0.04);
                 lamps.quad(
                     [
                         Vec3::new(cx - s, y, cz - s),

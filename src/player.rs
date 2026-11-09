@@ -141,6 +141,7 @@ fn player_move(
         && pl.grounded
         && pl.slide_t <= 0.0
         && pl.dash_t <= 0.0
+        && pl.slam_t <= 0.0
         && vel_h.length() > 4.5
     {
         pl.slide_t = 0.9 + 0.25 * (up.slide - 1.0);
@@ -149,12 +150,37 @@ fn player_move(
         sfx.write(PlaySfx::ui(Sfx::Slide));
     }
 
+    // Ultrakill-style ground slam: CTRL in air.
+    if input.slide_pressed
+        && !pl.grounded
+        && pl.air_time > 0.12
+        && pl.dash_t <= 0.0
+        && pl.slam_t <= 0.0
+    {
+        pl.slam_t = 1.2;
+        pl.wall_run_t = 0.0;
+        pl.slide_t = 0.0;
+        vel.y = -46.0;
+        vel_h *= 0.35;
+        cam_fx.fov_kick += 10.0;
+        sfx.write(PlaySfx::ui(Sfx::Dash));
+    }
+
     let wall_n = level.wall_normal_at(tf.translation, PLAYER_RADIUS);
     let wall_running = pl.wall_run_t > 0.0;
+
+    if pl.slam_t > 0.0 {
+        pl.slam_t = (pl.slam_t - dt).max(0.0);
+        vel.y = vel.y.min(-42.0);
+        vel_h *= (1.0 - 4.0 * dt).max(0.0);
+    }
 
     if pl.dash_t > 0.0 {
         vel_h = pl.dash_dir * 38.0;
         vel.y = 0.0;
+        pl.slam_t = 0.0;
+    } else if pl.slam_t > 0.0 {
+        // Dive state already applied above.
     } else if wall_running {
         if let Some(n) = wall_n {
             pl.wall_normal = n;
@@ -312,10 +338,48 @@ fn player_move(
 
     let ground = level.ground_at(np.x, np.z, PLAYER_RADIUS, pos.y);
     let mut y = pos.y + vel.y * dt;
+    let was_slamming = pl.slam_t > 0.0;
     if vel.y <= 0.0 && y <= ground {
-        if !pl.grounded && (pl.air_time > 0.3 || vel.y < -10.0) {
+        if !pl.grounded && (pl.air_time > 0.3 || vel.y < -10.0 || was_slamming) {
             sfx.write(PlaySfx::ui(Sfx::Land));
-            cam_fx.shake((-vel.y / 40.0).clamp(0.05, 0.3));
+            cam_fx.shake((-vel.y / 40.0).clamp(0.05, if was_slamming { 0.55 } else { 0.3 }));
+        }
+        if was_slamming {
+            // Shockwave slam — rewards aerial aggression.
+            cam_fx.punch(0.28, 7.0);
+            cam_fx.fov_kick += 8.0;
+            cam_fx.say("SLAM");
+            sfx.write(PlaySfx::loud(Sfx::Gib, 1.05));
+            for (entity, etf, en) in &enemies {
+                if en.hp <= 0.0 {
+                    continue;
+                }
+                let d = horizontal(etf.translation - np).length();
+                if d > 5.5 || (etf.translation.y - ground).abs() > 3.2 {
+                    continue;
+                }
+                let low = en.hp <= en.max_hp * 0.45;
+                let falloff = (1.0 - d / 5.5).max(0.2);
+                hits.write(Hit {
+                    target: entity,
+                    damage: if low {
+                        en.max_hp + 1.0
+                    } else {
+                        (55.0 + pl.air_time * 18.0) * falloff * up.damage
+                    },
+                    dir: (horizontal(etf.translation - np).normalize_or_zero() + Vec3::Y * 0.8)
+                        .normalize_or_zero(),
+                    knockback: if low { 32.0 } else { 18.0 + falloff * 10.0 },
+                    headshot: false,
+                    point: etf.translation + Vec3::Y,
+                    kind: if low {
+                        HitKind::Finisher
+                    } else {
+                        HitKind::Slam
+                    },
+                });
+            }
+            pl.slam_t = 0.0;
         }
         y = ground;
         vel.y = 0.0;

@@ -38,6 +38,8 @@ pub struct FloorState {
     pub exit_open: bool,
     pub exit_pos: Vec3,
     pub ambush_done: Vec<bool>,
+    /// Second reinforcement wave fired after first ambush is cleared.
+    pub wave2_done: Vec<bool>,
     pub arena_alive: Vec<u32>,
     pub timer: f32,
     pub transition_t: f32,
@@ -176,37 +178,60 @@ fn compose_encounter(
         pool.push(EnemyKind::Warden);
     }
     let mut left = budget;
-    match rng.gen_range(0..8) {
+    // Scripted openers that force movement / priority targeting.
+    match rng.gen_range(0..10) {
         0 if diff >= 3.0 => {
             out.push((EnemyKind::Heavy, false));
-            left -= 4.0;
+            out.push((EnemyKind::Swarm, false));
+            out.push((EnemyKind::Swarm, false));
+            left -= 5.1;
         }
         1 if diff >= 2.0 => {
             out.push((EnemyKind::Marksman, false));
-            left -= 2.0;
+            out.push((EnemyKind::Rusher, false));
+            out.push((EnemyKind::Rusher, false));
+            left -= 4.0;
         }
         2 if diff >= 0.3 => {
-            for _ in 0..4 {
+            for _ in 0..5 {
                 out.push((EnemyKind::Swarm, false));
                 left -= 0.55;
             }
+            out.push((EnemyKind::Leaper, false));
+            left -= 1.0;
         }
         3 if diff >= 1.8 => {
             out.push((EnemyKind::Shield, false));
             out.push((EnemyKind::Grunt, false));
-            left -= 3.8;
+            out.push((EnemyKind::Bomber, false));
+            left -= 5.15;
         }
         4 if diff >= 2.4 => {
             out.push((EnemyKind::Berserker, false));
-            left -= 2.0;
+            out.push((EnemyKind::Drone, false));
+            left -= 3.5;
         }
         5 if diff >= 1.8 => {
             out.push((EnemyKind::Cannon, false));
-            left -= 2.9;
+            out.push((EnemyKind::Swarm, false));
+            left -= 3.45;
         }
         6 if diff >= 3.0 => {
             out.push((EnemyKind::Warden, false));
-            left -= 4.2;
+            out.push((EnemyKind::Leaper, false));
+            left -= 5.2;
+        }
+        7 => {
+            out.push((EnemyKind::Rusher, false));
+            out.push((EnemyKind::Rusher, false));
+            out.push((EnemyKind::Grunt, false));
+            left -= 3.0;
+        }
+        8 if diff >= 1.2 => {
+            out.push((EnemyKind::Spitter, false));
+            out.push((EnemyKind::Leaper, false));
+            out.push((EnemyKind::Swarm, false));
+            left -= 3.05;
         }
         _ => {}
     }
@@ -346,11 +371,11 @@ fn generate_floor(
     let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
     env.clear.0 = fog;
     env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    env.ambient.brightness = 95.0;
+    env.ambient.brightness = 220.0;
     if let Ok(mut f) = camera.single_mut() {
         f.color = fog;
         f.falloff = FogFalloff::Linear {
-            start: 4.0,
+            start: 22.0,
             end: theme.fog_end,
         };
     }
@@ -419,30 +444,128 @@ fn generate_floor(
         }
     }
 
-    // Lighting: sparse, dim pools so corridors stay oppressive.
+    // Lighting: bright room fills + ceiling lamps + wall sconces for readability.
     let light_color = Color::srgb(theme.light[0], theme.light[1], theme.light[2]);
+    let lamp_glow = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
     for room in &level.rooms {
         if room.kind == RoomKind::Secret {
             continue;
         }
-        let spots = if room.area() > 100 { 2 } else { 1 };
+        let spots = if room.area() > 160 {
+            5
+        } else if room.area() > 90 {
+            3
+        } else {
+            2
+        };
         for i in 0..spots {
-            let offset = if spots == 1 {
-                Vec3::ZERO
-            } else {
-                Vec3::new((i as f32 - 1.0) * 6.0, 0.0, (i as f32 - 1.0) * -4.0)
-            };
+            let t = i as f32 / spots.max(1) as f32;
+            let offset = Vec3::new(
+                (t - 0.5) * (room.x1 - room.x0) as f32 * CELL * 0.45,
+                0.0,
+                ((i % 2) as f32 - 0.5) * (room.z1 - room.z0) as f32 * CELL * 0.35,
+            );
             commands.spawn((
                 PointLight {
                     color: light_color,
-                    intensity: 520_000.0,
-                    range: 22.0,
+                    intensity: 1_450_000.0,
+                    range: 30.0,
                     shadows_enabled: false,
                     ..default()
                 },
-                Transform::from_translation(room.center() + offset + Vec3::Y * 3.4),
+                Transform::from_translation(room.center() + offset + Vec3::Y * 4.2),
                 LevelEntity,
             ));
+        }
+    }
+    // Real PointLights under ceiling lamp panels + hanging fixture meshes.
+    let fixture_mat = matte(&mut env.materials, Color::srgb(0.18, 0.18, 0.2));
+    let fixture_glow = glow(&mut env.materials, lamp_glow);
+    for z in 0..level.h {
+        for x in 0..level.w {
+            if level.tile(x, z) == level::Tile::Wall {
+                continue;
+            }
+            if (x * 7 + z * 13) % 3 != 0 {
+                continue;
+            }
+            let c = cell_center(x, z);
+            commands.spawn((
+                PointLight {
+                    color: lamp_glow,
+                    intensity: 780_000.0,
+                    range: 16.0,
+                    shadows_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(c + Vec3::Y * 6.4),
+                LevelEntity,
+            ));
+            // Hanging cage / panel fixture.
+            commands
+                .spawn((
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(fixture_mat.clone()),
+                    Transform::from_translation(c + Vec3::Y * 6.9)
+                        .with_scale(Vec3::new(0.9, 0.12, 0.9)),
+                    LevelEntity,
+                ))
+                .with_children(|p| {
+                    p.spawn((
+                        Mesh3d(assets.cube.clone()),
+                        MeshMaterial3d(fixture_glow.clone()),
+                        Transform::from_xyz(0.0, -0.7, 0.0).with_scale(Vec3::new(0.7, 0.35, 0.7)),
+                    ));
+                });
+        }
+    }
+    // Wall sconces on long walls for corridor/arena fill.
+    let sconce_body = matte(&mut env.materials, Color::srgb(0.22, 0.2, 0.18));
+    for z in 1..level.h - 1 {
+        for x in 1..level.w - 1 {
+            if level.tile(x, z) == level::Tile::Wall {
+                continue;
+            }
+            if (x + z * 3) % 7 != 0 {
+                continue;
+            }
+            for (dx, dz, nx, nz) in [
+                (-1, 0, 1.0_f32, 0.0),
+                (1, 0, -1.0, 0.0),
+                (0, -1, 0.0, 1.0),
+                (0, 1, 0.0, -1.0),
+            ] {
+                if level.tile(x + dx, z + dz) != level::Tile::Wall {
+                    continue;
+                }
+                let c = cell_center(x, z) + Vec3::new(nx * 1.25, 2.4, nz * 1.25);
+                commands.spawn((
+                    PointLight {
+                        color: lamp_glow,
+                        intensity: 420_000.0,
+                        range: 11.0,
+                        shadows_enabled: false,
+                        ..default()
+                    },
+                    Transform::from_translation(c),
+                    LevelEntity,
+                ));
+                commands
+                    .spawn((
+                        Mesh3d(assets.cube.clone()),
+                        MeshMaterial3d(sconce_body.clone()),
+                        Transform::from_translation(c).with_scale(Vec3::new(0.28, 0.35, 0.18)),
+                        LevelEntity,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(assets.sphere.clone()),
+                            MeshMaterial3d(fixture_glow.clone()),
+                            Transform::from_xyz(0.0, 0.0, 0.35).with_scale(Vec3::splat(0.45)),
+                        ));
+                    });
+                break;
+            }
         }
     }
 
@@ -614,6 +737,7 @@ fn generate_floor(
     let mut total = 0;
     let base_budget = 3.2 + diff * 1.15;
     floor_state.ambush_done = vec![false; level.rooms.len()];
+    floor_state.wave2_done = vec![false; level.rooms.len()];
     floor_state.arena_alive = vec![0; level.rooms.len()];
     if !is_shop {
         for (i, room) in level.rooms.iter().enumerate() {
@@ -739,6 +863,67 @@ fn generate_floor(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn spawn_arena_wave(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    materials: &mut Assets<StandardMaterial>,
+    level: &Level,
+    room: &level::Room,
+    room_idx: usize,
+    floor: &mut FloorState,
+    rng: &mut impl Rng,
+    diff: f32,
+    budget: f32,
+    player_pos: Vec3,
+    burst_mat: &Handle<StandardMaterial>,
+) {
+    let squad = compose_encounter(rng, diff, budget, RoomKind::Arena);
+    for (kind, elite) in squad {
+        let Some(p) = level.random_floor_in(room, rng, 1) else {
+            continue;
+        };
+        if p.distance(player_pos) < 7.5 {
+            continue;
+        }
+        spawn_enemy(
+            commands,
+            assets,
+            materials,
+            kind,
+            elite,
+            p,
+            room_idx,
+            hp_scale(diff),
+            dmg_scale(diff),
+            true,
+        );
+        floor.total += 1;
+        floor.arena_alive[room_idx] += 1;
+        crate::fx::flash_light(
+            commands,
+            p + Vec3::Y,
+            Color::srgb(0.4, 0.8, 1.0),
+            2_000_000.0,
+            0.5,
+            10.0,
+        );
+        crate::fx::burst(
+            commands,
+            assets,
+            burst_mat,
+            p + Vec3::Y,
+            Vec3::Y,
+            12,
+            6.0,
+            0.15,
+            0.6,
+            3.0,
+            false,
+        );
+    }
+}
+
 /// Exit logic, ambushes and arena clears.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn floor_logic(
@@ -788,53 +973,46 @@ fn floor_logic(
         tf.translation.y = 0.2 + i as f32 * 0.9 + (t * 2.0 + i as f32).sin() * 0.08;
     }
 
-    // Ambush: stepping into an untriggered arena spawns a reinforcement wave around the player.
+    // Ambush + second wave: arena fights escalate like Ultrakill encounters.
     if let Some(room_idx) = level.room_at(ptf.translation) {
         let room = &level.rooms[room_idx];
-        if room.kind == RoomKind::Arena && !floor.ambush_done[room_idx] {
-            floor.ambush_done[room_idx] = true;
-            cam_fx.say("AMBUSH!");
+        if room.kind == RoomKind::Arena {
             let mut rng = rand::thread_rng();
-            let squad = compose_encounter(&mut rng, diff, 4.0 + diff * 0.9, RoomKind::Arena);
-            for (kind, elite) in squad {
-                if let Some(p) = level.random_floor_in(room, &mut rng, 1) {
-                    if p.distance(ptf.translation) < 8.0 {
-                        continue;
-                    }
-                    spawn_enemy(
+            if !floor.ambush_done[room_idx] {
+                floor.ambush_done[room_idx] = true;
+                cam_fx.say("AMBUSH!");
+                spawn_arena_wave(
+                    &mut commands,
+                    &assets,
+                    &mut materials,
+                    &level,
+                    room,
+                    room_idx,
+                    &mut floor,
+                    &mut rng,
+                    diff,
+                    5.0 + diff * 1.0,
+                    ptf.translation,
+                    &assets.cyan,
+                );
+            } else if !floor.wave2_done[room_idx] {
+                let living = enemies.iter().filter(|e| e.room == room_idx).count();
+                if living == 0 {
+                    floor.wave2_done[room_idx] = true;
+                    cam_fx.say("REINFORCEMENTS!");
+                    spawn_arena_wave(
                         &mut commands,
                         &assets,
                         &mut materials,
-                        kind,
-                        elite,
-                        p,
+                        &level,
+                        room,
                         room_idx,
-                        hp_scale(diff),
-                        dmg_scale(diff),
-                        true,
-                    );
-                    floor.total += 1;
-                    floor.arena_alive[room_idx] += 1;
-                    crate::fx::flash_light(
-                        &mut commands,
-                        p + Vec3::Y,
-                        Color::srgb(0.4, 0.8, 1.0),
-                        2_000_000.0,
-                        0.5,
-                        10.0,
-                    );
-                    crate::fx::burst(
-                        &mut commands,
-                        &assets,
-                        &assets.cyan,
-                        p + Vec3::Y,
-                        Vec3::Y,
-                        12,
-                        6.0,
-                        0.15,
-                        0.6,
-                        3.0,
-                        false,
+                        &mut floor,
+                        &mut rng,
+                        diff,
+                        4.5 + diff * 0.85,
+                        ptf.translation,
+                        &assets.magenta,
                     );
                 }
             }
@@ -887,8 +1065,8 @@ impl Plugin for DirectorPlugin {
         app.init_resource::<GenRequest>()
             .init_resource::<FloorState>()
             .insert_resource(AmbientLight {
-                color: Color::srgb(0.55, 0.5, 0.48),
-                brightness: 90.0,
+                color: Color::srgb(0.7, 0.66, 0.6),
+                brightness: 200.0,
                 ..default()
             })
             .add_systems(OnEnter(AppState::Run), reset_run)

@@ -147,7 +147,7 @@ fn spawn_menu(mut commands: Commands, mut menu: ResMut<MenuState>, high: Res<Hig
                 Node { margin: UiRect::top(Val::Px(24.0)), ..default() },
             ));
             p.spawn(label(
-                "W/S + ENTER: select   A/D: adjust   |   WASD move  SPACE jump  SHIFT sprint  CTRL slide  Q/E dash\nLMB fire  RMB alt-fire  R reload  F melee  1-4 weapon families  WHEEL variants  ESC pause",
+                "W/S + ENTER: select   A/D: adjust   |   WASD move  SPACE jump  SHIFT sprint  CTRL slide/slam  Q/E dash\nLMB fire  RMB alt-fire  R reload  F melee  1-4 weapon families  WHEEL variants  ESC pause",
                 14.0,
                 DIM_GREEN,
             ));

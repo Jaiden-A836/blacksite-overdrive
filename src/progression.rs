@@ -345,7 +345,7 @@ fn process_kills(
         } else {
             1
         };
-        combo.timer = 3.5;
+        combo.timer = 4.5;
         stats.best_combo = stats.best_combo.max(combo.count);
         stats.streak += 1;
         stats.best_streak = stats.best_streak.max(stats.streak);
@@ -359,9 +359,22 @@ fn process_kills(
         }
         match kill.via {
             HitKind::Explosion => bonus += 75,
+            HitKind::Slam => bonus += 160,
             HitKind::Melee | HitKind::Slide | HitKind::Dash => bonus += 100,
             HitKind::Finisher => bonus += 350,
             HitKind::Bullet => {}
+        }
+        if matches!(
+            kill.via,
+            HitKind::Slam | HitKind::Slide | HitKind::Dash | HitKind::Melee
+        ) && combo.count >= 2
+        {
+            cam_fx.say(match kill.via {
+                HitKind::Slam => "+ STYLE SLAM",
+                HitKind::Slide => "+ STYLE SLIDE",
+                HitKind::Dash => "+ STYLE DASH",
+                _ => "+ STYLE",
+            });
         }
         if kill.execution {
             bonus += 250;

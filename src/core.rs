@@ -84,6 +84,8 @@ pub struct Player {
     pub wall_normal: Vec3,
     /// Brief window after leaving a wall to still wall-jump.
     pub wall_coyote: f32,
+    /// Diving ground-slam (CTRL in air).
+    pub slam_t: f32,
 }
 
 impl Player {
@@ -109,6 +111,7 @@ impl Player {
             wall_run_t: 0.0,
             wall_normal: Vec3::ZERO,
             wall_coyote: 0.0,
+            slam_t: 0.0,
         }
     }
 
@@ -258,6 +261,8 @@ pub enum HitKind {
     Slide,
     Dash,
     Finisher,
+    /// Aerial ground-slam impact.
+    Slam,
 }
 
 #[derive(Event)]
