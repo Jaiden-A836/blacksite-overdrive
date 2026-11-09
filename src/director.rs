@@ -24,7 +24,7 @@ use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
 use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shopkeeper};
-use crate::weapons::{Arsenal, MeleeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 /// Set to request a fresh floor to be generated next frame.
 #[derive(Resource, Default)]
@@ -71,6 +71,7 @@ struct GenEnv<'w> {
     settings: Res<'w, Settings>,
     sfx: EventWriter<'w, PlaySfx>,
     arsenal: Res<'w, Arsenal>,
+    nades: Res<'w, GrenadeLoadout>,
     up: Res<'w, Upgrades>,
     wallet: ResMut<'w, Wallet>,
     sprites: Res<'w, EnemySprites>,
@@ -87,7 +88,6 @@ fn generate_floor(
     mut floor_state: ResMut<FloorState>,
     mut gore: ResMut<GoreBudget>,
     mut env: GenEnv,
-    melee: Res<MeleeLoadout>,
     mut camera: Query<&mut DistanceFog, With<GameCamera>>,
     mut player: Query<(&mut Transform, &mut Player)>,
     old: Query<Entity, With<LevelEntity>>,
@@ -356,6 +356,18 @@ fn generate_floor(
                 PickupKind::Health,
                 at + Vec3::new(-1.5, 0.0, 0.0),
             );
+            let nade = [
+                GrenadeKind::Frag,
+                GrenadeKind::Sticky,
+                GrenadeKind::Cluster,
+                GrenadeKind::Concussion,
+            ][rng.gen_range(0..4)];
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Grenade(nade),
+                at + Vec3::new(0.0, 0.0, 1.4),
+            );
         }
 
         for room in &level.rooms {
@@ -378,11 +390,13 @@ fn generate_floor(
                 PickupKind::Health,
                 at + Vec3::new(-1.2, 0.0, 0.0),
             );
-            let bonus = match rng.gen_range(0..5) {
+            let bonus = match rng.gen_range(0..7) {
                 0 => PickupKind::DamageBoost,
                 1 => PickupKind::SpeedBoost,
                 2 => PickupKind::Weapon(WeaponKind::SuperShotgun),
                 3 => PickupKind::Weapon(WeaponKind::Revolver),
+                4 => PickupKind::Grenade(GrenadeKind::Sticky),
+                5 => PickupKind::Grenade(GrenadeKind::Cluster),
                 _ => PickupKind::Weapon(WeaponKind::Plasma),
             };
             spawn_pickup(&mut commands, &assets, bonus, at + Vec3::new(0.0, 0.0, 1.3));
@@ -393,7 +407,7 @@ fn generate_floor(
     if is_shop {
         let (keeper_pos, pedestals) = shop::shop_counter_cells(&level);
         spawn_shopkeeper(&mut commands, &assets, &mut env.materials, keeper_pos);
-        let stock = roll_stock(&env.arsenal, &melee, &env.up, &mut rng);
+        let stock = roll_stock(&env.arsenal, &env.nades, &env.up, &mut rng);
         for (i, (offer, cost)) in stock.into_iter().enumerate() {
             let pos = pedestals.get(i).copied().unwrap_or(keeper_pos);
             spawn_shop_good(&mut commands, &assets, offer, cost, pos);

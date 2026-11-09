@@ -364,17 +364,25 @@ fn process_kills(
             HitKind::Slam => bonus += 160,
             HitKind::Melee | HitKind::Slide | HitKind::Dash => bonus += 100,
             HitKind::Finisher => bonus += 350,
+            HitKind::Parry => bonus += 400,
             HitKind::Bullet => {}
         }
         if matches!(
             kill.via,
-            HitKind::Slam | HitKind::Slide | HitKind::Dash | HitKind::Melee
+            HitKind::Slam
+                | HitKind::Slide
+                | HitKind::Dash
+                | HitKind::Melee
+                | HitKind::Parry
+                | HitKind::Finisher
         ) && combo.count >= 2
         {
             cam_fx.say(match kill.via {
                 HitKind::Slam => "+ STYLE SLAM",
                 HitKind::Slide => "+ STYLE SLIDE",
                 HitKind::Dash => "+ STYLE DASH",
+                HitKind::Parry => "+ STYLE PARRY",
+                HitKind::Finisher => "+ STYLE GLORY",
                 _ => "+ STYLE",
             });
         }

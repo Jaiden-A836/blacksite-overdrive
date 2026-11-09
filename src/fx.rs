@@ -1109,7 +1109,7 @@ fn apply_bloom(cam_fx: Res<CameraFx>, mut cams: Query<&mut Bloom>) {
 
 pub fn kill_fx_kind(via: HitKind, headshot: bool) -> KillFxKind {
     match via {
-        HitKind::Finisher => KillFxKind::Finisher,
+        HitKind::Finisher | HitKind::Parry => KillFxKind::Finisher,
         HitKind::Explosion | HitKind::Slam => KillFxKind::Explosive,
         _ if headshot => KillFxKind::Headshot,
         _ => KillFxKind::Normal,

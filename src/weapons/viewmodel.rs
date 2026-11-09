@@ -4,14 +4,12 @@ use bevy::prelude::*;
 
 use super::arsenal::Arsenal;
 use super::defs::WeaponKind;
-use super::melee::{MeleeKind, MeleeLoadout};
 use crate::assets::GameAssets;
 use crate::core::{CameraFx, GameCamera, Player, RunEntity};
 
 #[derive(Component)]
 pub struct ViewModel {
     kind: usize,
-    melee: MeleeKind,
 }
 
 #[derive(Component)]
@@ -175,41 +173,18 @@ fn viewmodel_parts(kind: WeaponKind) -> (Vec<(Vec3, Vec3, u8)>, f32) {
     }
 }
 
-fn hand_parts(kind: MeleeKind) -> Vec<(Vec3, Vec3, u8)> {
-    match kind {
-        MeleeKind::Fist => vec![
-            (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.1, 0.12, 0.14), 3),
-            (Vec3::new(0.0, 0.02, -0.1), Vec3::new(0.08, 0.08, 0.1), 3),
-            (Vec3::new(0.0, -0.08, 0.04), Vec3::new(0.07, 0.1, 0.07), 1),
-        ],
-        MeleeKind::Knuckles => vec![
-            (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.11, 0.12, 0.14), 3),
-            (Vec3::new(0.0, 0.04, -0.1), Vec3::new(0.12, 0.06, 0.08), 0),
-            (Vec3::new(0.04, 0.05, -0.14), Vec3::new(0.03, 0.03, 0.05), 2),
-            (
-                Vec3::new(-0.04, 0.05, -0.14),
-                Vec3::new(0.03, 0.03, 0.05),
-                2,
-            ),
-            (Vec3::new(0.0, -0.08, 0.04), Vec3::new(0.07, 0.1, 0.07), 1),
-        ],
-        MeleeKind::Knife => vec![
-            (Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.08, 0.1, 0.1), 3),
-            (Vec3::new(0.0, 0.01, -0.08), Vec3::new(0.03, 0.02, 0.12), 0),
-            (Vec3::new(0.0, 0.01, -0.28), Vec3::new(0.02, 0.01, 0.28), 1),
-            (
-                Vec3::new(0.0, 0.03, -0.42),
-                Vec3::new(0.015, 0.008, 0.08),
-                2,
-            ),
-        ],
-        MeleeKind::Shock => vec![
-            (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.12, 0.14, 0.16), 0),
-            (Vec3::new(0.0, 0.04, -0.12), Vec3::new(0.1, 0.1, 0.12), 1),
-            (Vec3::new(0.0, 0.06, -0.2), Vec3::new(0.06, 0.06, 0.08), 2),
-            (Vec3::new(0.0, -0.1, 0.02), Vec3::new(0.08, 0.12, 0.08), 1),
-        ],
-    }
+fn hand_parts() -> Vec<(Vec3, Vec3, u8)> {
+    vec![
+        (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.1, 0.12, 0.14), 3),
+        (Vec3::new(0.0, 0.02, -0.1), Vec3::new(0.08, 0.08, 0.1), 3),
+        (Vec3::new(0.0, -0.08, 0.04), Vec3::new(0.07, 0.1, 0.07), 1),
+        (Vec3::new(0.04, 0.04, -0.12), Vec3::new(0.03, 0.03, 0.04), 2),
+        (
+            Vec3::new(-0.04, 0.04, -0.12),
+            Vec3::new(0.03, 0.03, 0.04),
+            2,
+        ),
+    ]
 }
 
 fn mat_for(assets: &GameAssets, id: u8) -> Handle<StandardMaterial> {
@@ -224,7 +199,6 @@ fn mat_for(assets: &GameAssets, id: u8) -> Handle<StandardMaterial> {
 pub(super) fn viewmodel_sync(
     mut commands: Commands,
     arsenal: Res<Arsenal>,
-    melee: Res<MeleeLoadout>,
     assets: Res<GameAssets>,
     camera: Query<Entity, With<GameCamera>>,
     views: Query<(Entity, &ViewModel)>,
@@ -233,27 +207,19 @@ pub(super) fn viewmodel_sync(
         return;
     };
     let want_kind = arsenal.current;
-    let want_melee = melee.current;
-    if views
-        .iter()
-        .any(|(_, v)| v.kind == want_kind && v.melee == want_melee)
-        && views.iter().count() == 1
-    {
+    if views.iter().any(|(_, v)| v.kind == want_kind) && views.iter().count() == 1 {
         return;
     }
     for (e, _) in &views {
         commands.entity(e).despawn();
     }
     let (parts, muzzle_z) = viewmodel_parts(arsenal.kind());
-    let hands = hand_parts(want_melee);
+    let hands = hand_parts();
     let root = commands
         .spawn((
             Transform::from_translation(VIEW_BASE),
             Visibility::default(),
-            ViewModel {
-                kind: want_kind,
-                melee: want_melee,
-            },
+            ViewModel { kind: want_kind },
             RunEntity,
         ))
         .with_children(|p| {
@@ -309,7 +275,6 @@ pub(super) fn viewmodel_sync(
 pub(super) fn viewmodel_anim(
     time: Res<Time>,
     arsenal: Res<Arsenal>,
-    melee: Res<MeleeLoadout>,
     cam_fx: Res<CameraFx>,
     player: Query<&Player>,
     mut views: Query<&mut Transform, (With<ViewModel>, Without<GunRoot>, Without<HandRoot>)>,
@@ -350,7 +315,6 @@ pub(super) fn viewmodel_anim(
     let move_k = (speed / 10.0).min(1.3);
     let kind = arsenal.kind();
     let def = kind.def();
-    let arm = melee.current;
     let punching = arsenal.melee_t > 0.0 || arsenal.finisher_t > 0.0;
     let mut pos = VIEW_BASE;
     pos.x += (bob * 0.5).cos() * 0.014 * move_k;
@@ -412,31 +376,17 @@ pub(super) fn viewmodel_anim(
             hr -= swing * 1.1;
             hp -= swing * 0.45;
         } else if arsenal.melee_t > 0.0 {
-            let total = arm.anim_t().max(0.05);
-            let k = (1.0 - arsenal.melee_t / total).clamp(0.0, 1.0);
+            let total: f32 = if arsenal.finisher_t > 0.0 { 0.32 } else { 0.28 };
+            let k = (1.0 - arsenal.melee_t / total.max(0.05)).clamp(0.0, 1.0);
             let swing = (k * std::f32::consts::PI).sin();
-            match arm {
-                MeleeKind::Fist | MeleeKind::Knuckles => {
-                    hpos.z -= swing * 0.55;
-                    hpos.y += swing * 0.08;
-                    hpos.x -= swing * 0.12;
-                    hp -= swing * 0.7;
-                    hr += swing * 0.35;
-                }
-                MeleeKind::Knife => {
-                    hpos.x -= swing * 0.4;
-                    hpos.z -= swing * 0.35;
-                    hy += swing * 1.2;
-                    hr -= swing * 0.6;
-                    hp -= swing * 0.25;
-                }
-                MeleeKind::Shock => {
-                    hpos.z -= swing * 0.5;
-                    hpos.y += (k * std::f32::consts::TAU).sin() * 0.06;
-                    hp -= swing * 0.55;
-                    hr += swing * 0.5;
-                }
-            }
+            // Heavy punch pulls further back then drives forward.
+            let heavy = arsenal.kick > 0.35;
+            let reach = if heavy { 0.72 } else { 0.5 };
+            hpos.z -= swing * reach;
+            hpos.y += swing * (if heavy { 0.14 } else { 0.08 });
+            hpos.x -= swing * (if heavy { 0.18 } else { 0.1 });
+            hp -= swing * (if heavy { 0.95 } else { 0.65 });
+            hr += swing * (if heavy { 0.55 } else { 0.3 })
         }
         htf.translation = hpos;
         htf.rotation = Quat::from_euler(EulerRot::YXZ, hy, hp, hr);

@@ -681,10 +681,11 @@ pub(super) fn weapon_fire(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn melee_attack(
+    time: Res<Time>,
     input: Res<PlayerInput>,
     up: Res<Upgrades>,
     vitals: Res<Vitals>,
-    melee: Res<super::melee::MeleeLoadout>,
+    mut melee: ResMut<super::melee::MeleeState>,
     mut arsenal: ResMut<Arsenal>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
@@ -694,18 +695,41 @@ pub(super) fn melee_attack(
     props: Query<(Entity, &Transform, &Prop), Without<Enemy>>,
     doors: Query<(Entity, &Transform, &Door)>,
 ) {
+    let dt = time.delta_secs();
+    melee.tick(dt, &input);
+
     let Ok((ptf, mut pl)) = player.single_mut() else {
         return;
     };
-    if !input.melee || pl.melee_cd > 0.0 {
+
+    // Auto-fire heavy once fully charged and held a beat longer.
+    let auto_heavy = melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD + 0.18;
+    let release = input.melee_released || auto_heavy;
+    if !release || pl.melee_cd > 0.0 {
+        if melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD {
+            cam_fx.banner = "HEAVY PUNCH READY".into();
+            cam_fx.banner_t = cam_fx.banner_t.max(0.15);
+        }
         return;
     }
 
-    let arm = melee.current;
+    let heavy = melee.hold_t >= super::melee::HEAVY_HOLD || auto_heavy;
+    melee.hold_t = 0.0;
+    melee.holding = false;
+    melee.last = if heavy {
+        super::melee::PunchKind::Heavy
+    } else {
+        super::melee::PunchKind::Quick
+    };
+    melee.anim_heavy = heavy;
+
     let origin = pl.eye_pos(ptf.translation);
     let forward = pl.look_dir();
     let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let range = if heavy { 4.8 } else { 3.5 };
+    let cone = if heavy { 0.12 } else { 0.32 };
 
+    // Glory kill when punching a staggered / low-HP foe.
     let mut finisher: Option<(Entity, Vec3, f32)> = None;
     for (entity, tf, en) in &enemies {
         if en.hp <= 0.0 {
@@ -714,12 +738,12 @@ pub(super) fn melee_attack(
         let center = tf.translation + Vec3::Y * en.height * 0.5;
         let to = center - origin;
         let dist = to.length();
-        if dist > arm.range() + 0.4 + en.radius || to.normalize_or_zero().dot(forward) < 0.25 {
+        if dist > range + 0.4 + en.radius || to.normalize_or_zero().dot(forward) < 0.22 {
             continue;
         }
         let frac = en.hp / en.max_hp;
         if frac <= 0.4 || en.stagger > 0.0 {
-            let score = (1.0 - frac) * 10.0 + if en.stagger > 0.0 { 2.0 } else { 0.0 };
+            let score = (1.0 - frac) * 10.0 + if en.stagger > 0.0 { 3.0 } else { 0.0 };
             if finisher.as_ref().is_none_or(|(_, _, s)| score > *s) {
                 finisher = Some((entity, center, score));
             }
@@ -727,18 +751,19 @@ pub(super) fn melee_attack(
     }
 
     if let Some((entity, center, _)) = finisher {
-        pl.melee_cd = arm.cooldown() * 0.85;
-        arsenal.melee_t = arm.anim_t();
+        pl.melee_cd = 0.35;
+        arsenal.melee_t = 0.32;
         arsenal.finisher_t = 0.55;
+        melee.open_parry();
         sfx.write(PlaySfx::loud(Sfx::Melee, 1.2));
         sfx.write(PlaySfx::loud(Sfx::Finisher, 1.3));
         cam_fx.kill_hit(fx::KillFxKind::Finisher);
-        cam_fx.say(format!("{} FINISHER", arm.name()));
+        cam_fx.say("GLORY KILL");
         hits.write(Hit {
             target: entity,
             damage: 9999.0,
             dir: (flat + Vec3::Y * 0.4).normalize_or_zero(),
-            knockback: arm.knockback() + 6.0,
+            knockback: 28.0,
             headshot: true,
             point: center,
             kind: HitKind::Finisher,
@@ -746,10 +771,83 @@ pub(super) fn melee_attack(
         return;
     }
 
-    pl.melee_cd = arm.cooldown();
-    arsenal.melee_t = arm.anim_t();
+    if heavy {
+        pl.melee_cd = 0.72;
+        arsenal.melee_t = 0.42;
+        arsenal.kick = arsenal.kick.max(0.55);
+        sfx.write(PlaySfx::loud(Sfx::Shotgun, 0.95));
+        sfx.write(PlaySfx::loud(Sfx::Melee, 1.1));
+        cam_fx.punch(0.28, 4.5);
+        cam_fx.say("SHOTGUN PUNCH");
+        let base = 38.0 * up.melee * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
+        // Cone blast — several pellets through the fist.
+        for i in 0..7 {
+            let a = (i as f32 - 3.0) * 0.09;
+            let dir = (Quat::from_rotation_y(a) * forward).normalize_or_zero();
+            let mut best: Option<(Entity, Vec3, f32)> = None;
+            for (entity, tf, en) in &enemies {
+                if en.hp <= 0.0 {
+                    continue;
+                }
+                let center = tf.translation + Vec3::Y * en.height * 0.5;
+                let to = center - origin;
+                let dist = to.length();
+                if dist > range + en.radius || to.normalize_or_zero().dot(dir) < cone {
+                    continue;
+                }
+                if best.is_none_or(|(_, _, d)| dist < d) {
+                    best = Some((entity, center, dist));
+                }
+            }
+            if let Some((entity, center, _)) = best {
+                hits.write(Hit {
+                    target: entity,
+                    damage: base,
+                    dir: (flat + Vec3::Y * 0.15).normalize_or_zero(),
+                    knockback: 18.0,
+                    headshot: false,
+                    point: center,
+                    kind: HitKind::Melee,
+                });
+            }
+        }
+        for (entity, tf, p) in &props {
+            let to = tf.translation - origin;
+            if to.length() < range + p.radius && to.normalize_or_zero().dot(forward) > 0.2 {
+                hits.write(Hit {
+                    target: entity,
+                    damage: base * 1.2,
+                    dir: flat,
+                    knockback: 22.0,
+                    headshot: false,
+                    point: tf.translation,
+                    kind: HitKind::Melee,
+                });
+            }
+        }
+        for (entity, tf, d) in &doors {
+            let to = tf.translation - origin;
+            if to.length() < range + d.radius && to.normalize_or_zero().dot(forward) > 0.2 {
+                hits.write(Hit {
+                    target: entity,
+                    damage: base,
+                    dir: flat,
+                    knockback: 0.0,
+                    headshot: false,
+                    point: tf.translation,
+                    kind: HitKind::Melee,
+                });
+            }
+        }
+        return;
+    }
+
+    // Quick punch — stun / stagger + brief parry window.
+    pl.melee_cd = 0.28;
+    arsenal.melee_t = 0.2;
+    melee.open_parry();
     sfx.write(PlaySfx::ui(Sfx::Melee));
-    let damage = arm.damage() * up.melee * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
+    let damage = 42.0 * up.melee * if vitals.dmg_boost > 0.0 { 1.5 } else { 1.0 };
     let mut connected = false;
     let candidates = enemies
         .iter()
@@ -759,7 +857,7 @@ pub(super) fn melee_attack(
     for (entity, center, radius) in candidates {
         let to = center - origin;
         let dist = to.length();
-        if dist > arm.range() + radius || to.normalize_or_zero().dot(forward) < arm.cone() {
+        if dist > range + radius || to.normalize_or_zero().dot(forward) < cone {
             continue;
         }
         connected = true;
@@ -767,16 +865,56 @@ pub(super) fn melee_attack(
             target: entity,
             damage,
             dir: (flat + Vec3::Y * 0.2).normalize_or_zero(),
-            knockback: arm.knockback(),
+            knockback: 16.0,
             headshot: false,
             point: center,
             kind: HitKind::Melee,
         });
-        if !arm.multi_hit() {
-            break;
-        }
+        break;
     }
     if connected {
-        cam_fx.shake(0.35);
+        cam_fx.shake(0.22);
+        cam_fx.say("+ STUN");
+    }
+}
+
+/// Reflect large enemy projectiles during the quick-punch parry window.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn parry_projectiles(
+    melee: Res<super::melee::MeleeState>,
+    mut cam_fx: ResMut<CameraFx>,
+    mut sfx: EventWriter<PlaySfx>,
+    player: Query<(&Transform, &Player)>,
+    mut projectiles: Query<(&mut Transform, &mut crate::projectile::Projectile)>,
+) {
+    if !melee.parrying() {
+        return;
+    }
+    let Ok((ptf, pl)) = player.single() else {
+        return;
+    };
+    let origin = pl.eye_pos(ptf.translation);
+    let forward = pl.look_dir();
+    for (mut tf, mut proj) in &mut projectiles {
+        if proj.from_player || !proj.parryable {
+            continue;
+        }
+        let to = tf.translation - origin;
+        let dist = to.length();
+        if dist > 4.2 || to.normalize_or_zero().dot(forward) < 0.15 {
+            continue;
+        }
+        let speed = proj.vel.length().max(18.0) * 1.45;
+        proj.vel = forward * speed;
+        proj.from_player = true;
+        proj.parried = true;
+        proj.parryable = false;
+        proj.damage *= 2.4;
+        proj.life = proj.life.max(2.5);
+        tf.translation = origin + forward * 0.8;
+        sfx.write(PlaySfx::loud(Sfx::Melee, 1.35));
+        cam_fx.say("+ PARRY");
+        cam_fx.punch(0.22, 5.0);
+        cam_fx.kill_flash = cam_fx.kill_flash.max(0.45);
     }
 }

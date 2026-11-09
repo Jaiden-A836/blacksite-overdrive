@@ -167,6 +167,7 @@ impl Arsenal {
 pub(super) fn weapon_handling(
     time: Res<Time>,
     input: Res<PlayerInput>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut arsenal: ResMut<Arsenal>,
     up: Res<Upgrades>,
     mut sfx: EventWriter<PlaySfx>,
@@ -189,7 +190,9 @@ pub(super) fn weapon_handling(
             }
         }
     }
-    if input.scroll != 0 && arsenal.cycle_in_family(input.scroll.signum()) {
+    // Alt+scroll reserved (legacy); plain scroll cycles weapons.
+    let scroll_mods = keys.pressed(KeyCode::AltLeft);
+    if input.scroll != 0 && !scroll_mods && arsenal.cycle_in_family(input.scroll.signum()) {
         sfx.write(PlaySfx::ui(Sfx::Switch));
     }
 

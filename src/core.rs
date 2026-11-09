@@ -140,7 +140,13 @@ pub struct PlayerInput {
     pub secondary_pressed: bool,
     pub secondary_held: bool,
     pub reload: bool,
+    /// F just pressed (shop buys / punch start).
     pub melee: bool,
+    pub melee_held: bool,
+    pub melee_released: bool,
+    /// G held / released — tap cycles grenade, hold+release throws.
+    pub throw_grenade_held: bool,
+    pub throw_grenade_released: bool,
     /// Digit 1-4 → weapon family (Ultrakill-style).
     pub select: Option<usize>,
     pub scroll: i32,
@@ -255,7 +261,7 @@ pub enum EnemyKind {
     Virt,
     /// Wall/ceiling climber that drops into melee (Mannequin-like role).
     Crawler,
-    /// Near-stationary lock-on turret (Sentry-like role).
+    /// Rooted stationary turret that fires large parryable bolts.
     Sentry,
     /// Flying blink-shooter (Mindflayer-like role).
     Flayer,
@@ -273,6 +279,8 @@ pub enum HitKind {
     Finisher,
     /// Aerial ground-slam impact.
     Slam,
+    /// Deflected / parried projectile returned at an enemy.
+    Parry,
 }
 
 #[derive(Event)]

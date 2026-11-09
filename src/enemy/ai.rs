@@ -11,7 +11,7 @@ use crate::core::{
 };
 use crate::fx;
 use crate::level::{cell_center, cell_of, Level};
-use crate::projectile::spawn_enemy_bullet;
+use crate::projectile::{spawn_enemy_bullet, spawn_enemy_bullet_ex};
 
 pub(super) fn update_field(
     time: Res<Time>,
@@ -221,14 +221,15 @@ pub(super) fn enemy_ai(
                         for i in 0..shots {
                             let a = (i as f32 - (shots - 1) as f32 * 0.5) * 0.11;
                             let d = Quat::from_rotation_y(a) * base;
-                            spawn_enemy_bullet(
+                            spawn_enemy_bullet_ex(
                                 &mut commands,
                                 &assets,
                                 muzzle,
                                 d * 14.5,
                                 8.0 * en.dmg_scale,
-                                0.2,
+                                0.22,
                                 assets.fire.clone(),
+                                true,
                             );
                         }
                         sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
@@ -476,14 +477,15 @@ pub(super) fn enemy_ai(
                         en.windup -= dt;
                         if en.windup <= 0.0 {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet(
+                            spawn_enemy_bullet_ex(
                                 &mut commands,
                                 &assets,
                                 muzzle,
                                 d * 12.0,
                                 16.0 * en.dmg_scale,
-                                0.32,
+                                0.38,
                                 assets.fire.clone(),
+                                true,
                             );
                             sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
                             en.attack_cd = rng.gen_range(1.8..2.8);
@@ -641,11 +643,9 @@ pub(super) fn enemy_ai(
                 }
             }
             EnemyKind::Sentry => {
-                move_dir = if en.los && dist < 16.0 {
-                    side * 0.15
-                } else {
-                    nav_dir(&level, &field, pos, ppos, direct) * 0.35
-                };
+                // Rooted turret emplacement — tracks and lobs big parryable bolts.
+                move_dir = Vec3::ZERO;
+                speed_mul = 0.0;
                 if en.windup > 0.0 {
                     en.windup -= dt;
                     if let Some(l) = en.laser {
@@ -656,7 +656,7 @@ pub(super) fn enemy_ai(
                             commands.entity(l).insert(
                                 Transform::from_translation((a + b) * 0.5)
                                     .looking_at(b, Vec3::Y)
-                                    .with_scale(Vec3::new(0.03, 0.03, len)),
+                                    .with_scale(Vec3::new(0.045, 0.045, len)),
                             );
                         }
                     }
@@ -666,27 +666,29 @@ pub(super) fn enemy_ai(
                         }
                         if en.los {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet(
+                            spawn_enemy_bullet_ex(
                                 &mut commands,
                                 &assets,
                                 muzzle,
-                                d * 34.0,
-                                22.0 * en.dmg_scale,
-                                0.16,
-                                assets.red.clone(),
+                                d * 16.0,
+                                26.0 * en.dmg_scale,
+                                0.42,
+                                assets.magenta.clone(),
+                                true,
                             );
-                            sfx.write(PlaySfx::at(Sfx::Sniper, pos));
+                            sfx.write(PlaySfx::at(Sfx::Launcher, pos));
                         }
-                        en.attack_cd = rng.gen_range(2.6..3.6);
+                        en.attack_cd = rng.gen_range(1.8..2.8);
                     }
-                } else if en.attack_cd <= 0.0 && en.los && dist < 42.0 {
-                    en.windup = 1.55;
+                } else if en.attack_cd <= 0.0 && en.los && dist < 38.0 {
+                    en.windup = 1.1;
                     sfx.write(PlaySfx::at(Sfx::Laser, pos));
                     let laser = commands
                         .spawn((
                             Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(assets.red.clone()),
-                            Transform::from_translation(eye).with_scale(Vec3::new(0.03, 0.03, 0.1)),
+                            MeshMaterial3d(assets.magenta.clone()),
+                            Transform::from_translation(eye)
+                                .with_scale(Vec3::new(0.045, 0.045, 0.1)),
                             LevelEntity,
                         ))
                         .id();

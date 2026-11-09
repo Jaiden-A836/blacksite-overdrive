@@ -1,14 +1,16 @@
-//! Weapon definitions, ammo, firing, reloading, melee and the first-person viewmodel.
+//! Weapon definitions, ammo, firing, reloading, melee, grenades and the first-person viewmodel.
 
 mod arsenal;
 mod combat;
 mod defs;
+mod grenades;
 mod melee;
 mod viewmodel;
 
 pub use arsenal::Arsenal;
 pub use defs::{WeaponFamily, WeaponKind};
-pub use melee::{MeleeKind, MeleeLoadout};
+pub use grenades::{GrenadeKind, GrenadeLoadout};
+pub use melee::MeleeState;
 
 use bevy::prelude::*;
 
@@ -19,14 +21,18 @@ pub struct WeaponPlugin;
 impl Plugin for WeaponPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Arsenal>()
-            .init_resource::<MeleeLoadout>()
+            .init_resource::<MeleeState>()
+            .init_resource::<GrenadeLoadout>()
             .add_systems(
                 Update,
                 (
                     arsenal::weapon_handling,
-                    melee::melee_cycle,
+                    grenades::grenade_handling,
+                    grenades::grenade_throw,
                     combat::weapon_fire,
                     combat::melee_attack,
+                    combat::parry_projectiles,
+                    grenades::grenade_update,
                 )
                     .chain()
                     .in_set(Sim::Combat),

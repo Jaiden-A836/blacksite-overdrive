@@ -6,7 +6,7 @@ use rand::Rng;
 use crate::core::{AppState, CameraFx, LevelEntity, Player, RunEntity, RunStats, Vitals};
 use crate::level::{Level, THEMES};
 use crate::progression::{Combo, Progress, Upgrades, Wallet};
-use crate::weapons::{Arsenal, MeleeLoadout};
+use crate::weapons::{Arsenal, GrenadeLoadout, MeleeState};
 
 use super::{FloorState, GenRequest, RunSeed};
 
@@ -18,7 +18,8 @@ pub(crate) fn reset_run(
     mut progress: ResMut<Progress>,
     mut upgrades: ResMut<Upgrades>,
     mut arsenal: ResMut<Arsenal>,
-    mut melee: ResMut<MeleeLoadout>,
+    mut melee: ResMut<MeleeState>,
+    mut nades: ResMut<GrenadeLoadout>,
     mut combo: ResMut<Combo>,
     mut wallet: ResMut<Wallet>,
     mut cam_fx: ResMut<CameraFx>,
@@ -30,7 +31,8 @@ pub(crate) fn reset_run(
     *progress = Progress::default();
     *upgrades = Upgrades::default();
     *arsenal = Arsenal::default();
-    *melee = MeleeLoadout::default();
+    *melee = MeleeState::default();
+    *nades = GrenadeLoadout::default();
     *combo = Combo::default();
     *wallet = Wallet { coins: 15 };
     *cam_fx = CameraFx::default();
@@ -78,6 +80,7 @@ pub(crate) fn transition_tick(
     mut stats: ResMut<RunStats>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut nades: ResMut<GrenadeLoadout>,
     mut wallet: ResMut<Wallet>,
     up: Res<Upgrades>,
 ) {
@@ -91,6 +94,7 @@ pub(crate) fn transition_tick(
         vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
         vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);
         arsenal.add_ammo_all(0.4, up.ammo);
+        nades.add_ammo_all(0.35);
         gen.0 = true;
     }
 }

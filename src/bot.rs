@@ -103,6 +103,12 @@ fn bot_input(
         input.fire_pressed = input.fire_held && st.fire_toggle;
         if dist < 2.8 {
             input.melee = true;
+            input.melee_held = true;
+            input.melee_released = st.fire_toggle;
+        }
+        if dist > 5.0 && dist < 22.0 && rng.gen_bool(0.012) {
+            input.throw_grenade_held = true;
+            input.throw_grenade_released = true;
         }
         if st.action_t <= 0.0 {
             match rng.gen_range(0..4) {

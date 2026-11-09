@@ -22,6 +22,10 @@ pub struct Projectile {
     pub rocket: bool,
     pub bfg: bool,
     pub size: f32,
+    /// Large bolts that can be fist-parried back at enemies.
+    pub parryable: bool,
+    /// Was returned by a player parry — kills count as style Parry.
+    pub parried: bool,
 }
 
 pub fn spawn_enemy_bullet(
@@ -32,6 +36,21 @@ pub fn spawn_enemy_bullet(
     damage: f32,
     size: f32,
     material: Handle<StandardMaterial>,
+) {
+    spawn_enemy_bullet_ex(commands, assets, pos, vel, damage, size, material, false);
+}
+
+/// Enemy projectile; set `parryable` for fist-deflectable heavy bolts.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_enemy_bullet_ex(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    pos: Vec3,
+    vel: Vec3,
+    damage: f32,
+    size: f32,
+    material: Handle<StandardMaterial>,
+    parryable: bool,
 ) {
     commands.spawn((
         Mesh3d(assets.sphere.clone()),
@@ -45,6 +64,8 @@ pub fn spawn_enemy_bullet(
             rocket: false,
             bfg: false,
             size,
+            parryable,
+            parried: false,
         },
         LevelEntity,
     ));
@@ -122,6 +143,8 @@ fn spawn_player_rocket(
             rocket: true,
             bfg,
             size,
+            parryable: false,
+            parried: false,
         },
         LevelEntity,
     ));
@@ -150,6 +173,8 @@ pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: V
             rocket: true,
             bfg: true,
             size: 0.55,
+            parryable: false,
+            parried: false,
         },
         LevelEntity,
     ));
@@ -171,11 +196,12 @@ fn projectile_update(
     assets: Res<GameAssets>,
     mut gore: ResMut<GoreBudget>,
     mut explosions: EventWriter<Explode>,
+    mut hits: EventWriter<Hit>,
     mut player_hits: EventWriter<PlayerHit>,
     mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
     player: Query<&Transform, (With<Player>, Without<Projectile>)>,
-    enemies: Query<(&Transform, &Enemy), Without<Projectile>>,
-    props: Query<(&Transform, &Prop), (Without<Projectile>, Without<Enemy>)>,
+    enemies: Query<(Entity, &Transform, &Enemy), Without<Projectile>>,
+    props: Query<(Entity, &Transform, &Prop), (Without<Projectile>, Without<Enemy>)>,
 ) {
     let dt = time.delta_secs();
     let ptf = player.single().ok();
@@ -189,6 +215,8 @@ fn projectile_update(
         let step = proj.vel * dt / steps as f32;
         let mut impact = false;
         let mut world_hit = false;
+        let mut hit_enemy: Option<(Entity, Vec3)> = None;
+        let mut hit_prop: Option<(Entity, Vec3)> = None;
         for _ in 0..steps {
             let next = tf.translation + step;
             if level.point_solid(next) {
@@ -198,17 +226,28 @@ fn projectile_update(
             }
             tf.translation = next;
             if proj.from_player {
-                impact = enemies.iter().any(|(etf, e)| {
-                    cylinder_contains(etf.translation, e.radius, e.height, next, 0.2)
-                }) || props.iter().any(|(ptf, p)| {
-                    cylinder_contains(
-                        ptf.translation - Vec3::Y * p.height * 0.5,
-                        p.radius,
-                        p.height,
-                        next,
-                        0.15,
-                    )
-                });
+                for (e, etf, en) in &enemies {
+                    if cylinder_contains(etf.translation, en.radius, en.height, next, 0.2) {
+                        impact = true;
+                        hit_enemy = Some((e, etf.translation + Vec3::Y * en.height * 0.5));
+                        break;
+                    }
+                }
+                if hit_enemy.is_none() {
+                    for (e, ptf, p) in &props {
+                        if cylinder_contains(
+                            ptf.translation - Vec3::Y * p.height * 0.5,
+                            p.radius,
+                            p.height,
+                            next,
+                            0.15,
+                        ) {
+                            impact = true;
+                            hit_prop = Some((e, ptf.translation));
+                            break;
+                        }
+                    }
+                }
             } else if let Some(p) = ptf {
                 if cylinder_contains(p.translation, PLAYER_RADIUS, 1.75, next, proj.size) {
                     player_hits.write(PlayerHit {
@@ -276,45 +315,71 @@ fn projectile_update(
                         true,
                     );
                 }
-            } else {
-                if world_hit {
-                    fx::spawn_impact_decal(
-                        &mut commands,
-                        &assets,
-                        &level,
-                        &mut gore,
-                        tf.translation,
-                        impact_dir,
-                        false,
-                    );
-                    fx::burst(
-                        &mut commands,
-                        &assets,
-                        &assets.debris,
-                        tf.translation,
-                        -impact_dir,
-                        5,
-                        4.0,
-                        0.06,
-                        0.28,
-                        8.0,
-                        false,
-                    );
+            } else if let Some((target, point)) = hit_enemy {
+                let kind = if proj.parried {
+                    HitKind::Parry
                 } else {
-                    fx::burst(
-                        &mut commands,
-                        &assets,
-                        &assets.red,
-                        tf.translation,
-                        Vec3::Y,
-                        4,
-                        3.0,
-                        0.08,
-                        0.3,
-                        6.0,
-                        false,
-                    );
-                }
+                    HitKind::Bullet
+                };
+                hits.write(Hit {
+                    target,
+                    damage: proj.damage,
+                    dir: impact_dir,
+                    knockback: if proj.parried { 18.0 } else { 6.0 },
+                    headshot: false,
+                    point,
+                    kind,
+                });
+                fx::burst(
+                    &mut commands,
+                    &assets,
+                    &assets.red,
+                    point,
+                    Vec3::Y,
+                    5,
+                    4.0,
+                    0.08,
+                    0.3,
+                    6.0,
+                    false,
+                );
+            } else if let Some((target, point)) = hit_prop {
+                hits.write(Hit {
+                    target,
+                    damage: proj.damage,
+                    dir: impact_dir,
+                    knockback: 10.0,
+                    headshot: false,
+                    point,
+                    kind: if proj.parried {
+                        HitKind::Parry
+                    } else {
+                        HitKind::Bullet
+                    },
+                });
+            } else if world_hit {
+                fx::spawn_impact_decal(
+                    &mut commands,
+                    &assets,
+                    &level,
+                    &mut gore,
+                    tf.translation,
+                    impact_dir,
+                    false,
+                );
+                fx::burst(
+                    &mut commands,
+                    &assets,
+                    &assets.debris,
+                    tf.translation,
+                    -impact_dir,
+                    5,
+                    4.0,
+                    0.06,
+                    0.28,
+                    8.0,
+                    false,
+                );
             }
             commands.entity(entity).despawn();
         }

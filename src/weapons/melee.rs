@@ -1,153 +1,62 @@
-//! Ultrakill-style melee arm variants (cycle with G, swing with F).
+//! Fist combat: tap F for a quick stun/parry punch, hold F for a heavy shotgun blast.
 
 use bevy::prelude::*;
 
-use crate::audio::Sfx;
 use crate::core::PlayerInput;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum MeleeKind {
-    Fist = 0,
-    Knuckles = 1,
-    Knife = 2,
-    Shock = 3,
+/// Charge threshold (seconds) before a held punch becomes the heavy blast.
+pub const HEAVY_HOLD: f32 = 0.32;
+const PARRY_WINDOW: f32 = 0.26;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum PunchKind {
+    #[default]
+    Quick,
+    Heavy,
 }
 
-impl MeleeKind {
-    pub const ALL: [MeleeKind; 4] = [
-        MeleeKind::Fist,
-        MeleeKind::Knuckles,
-        MeleeKind::Knife,
-        MeleeKind::Shock,
-    ];
-
-    pub fn index(self) -> usize {
-        self as usize
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Fist => "FIST",
-            Self::Knuckles => "KNUCKLES",
-            Self::Knife => "KNIFE",
-            Self::Shock => "SHOCK ARM",
-        }
-    }
-
-    pub fn damage(self) -> f32 {
-        match self {
-            Self::Fist => 85.0,
-            Self::Knuckles => 120.0,
-            Self::Knife => 95.0,
-            Self::Shock => 110.0,
-        }
-    }
-
-    pub fn range(self) -> f32 {
-        match self {
-            Self::Fist => 3.6,
-            Self::Knuckles => 3.4,
-            Self::Knife => 4.1,
-            Self::Shock => 3.9,
-        }
-    }
-
-    pub fn cone(self) -> f32 {
-        match self {
-            Self::Fist => 0.3,
-            Self::Knuckles => 0.22,
-            Self::Knife => 0.35,
-            Self::Shock => 0.28,
-        }
-    }
-
-    pub fn cooldown(self) -> f32 {
-        match self {
-            Self::Fist => 0.4,
-            Self::Knuckles => 0.48,
-            Self::Knife => 0.32,
-            Self::Shock => 0.42,
-        }
-    }
-
-    pub fn anim_t(self) -> f32 {
-        match self {
-            Self::Fist => 0.28,
-            Self::Knuckles => 0.34,
-            Self::Knife => 0.22,
-            Self::Shock => 0.3,
-        }
-    }
-
-    pub fn knockback(self) -> f32 {
-        match self {
-            Self::Fist => 22.0,
-            Self::Knuckles => 30.0,
-            Self::Knife => 14.0,
-            Self::Shock => 26.0,
-        }
-    }
-
-    /// Extra hits for sweeping weapons (shock/knuckles).
-    pub fn multi_hit(self) -> bool {
-        matches!(self, Self::Knuckles | Self::Shock)
-    }
+#[derive(Resource, Default)]
+pub struct MeleeState {
+    /// Seconds F has been held this press.
+    pub hold_t: f32,
+    pub holding: bool,
+    /// Active window where incoming parryable projectiles can be deflected.
+    pub parry_t: f32,
+    /// Last punch flavor (drives viewmodel).
+    pub last: PunchKind,
+    /// Seconds remaining on the punch animation timer mirror.
+    pub anim_heavy: bool,
 }
 
-#[derive(Resource)]
-pub struct MeleeLoadout {
-    pub owned: [bool; 4],
-    pub current: MeleeKind,
-}
-
-impl Default for MeleeLoadout {
-    fn default() -> Self {
-        Self {
-            owned: [true, false, false, false],
-            current: MeleeKind::Fist,
-        }
-    }
-}
-
-impl MeleeLoadout {
-    pub fn give(&mut self, kind: MeleeKind) {
-        self.owned[kind.index()] = true;
-        self.current = kind;
-    }
-
-    pub fn cycle(&mut self, dir: i32) -> bool {
-        let start = self.current.index() as i32;
-        for step in 1..=4 {
-            let i = (start + dir * step).rem_euclid(4) as usize;
-            if self.owned[i] {
-                let next = MeleeKind::ALL[i];
-                if next != self.current {
-                    self.current = next;
-                    return true;
-                }
+impl MeleeState {
+    pub fn tick(&mut self, dt: f32, input: &PlayerInput) {
+        self.parry_t = (self.parry_t - dt).max(0.0);
+        if input.melee_held {
+            if !self.holding {
+                self.holding = true;
+                self.hold_t = 0.0;
             }
+            self.hold_t += dt;
+        } else if self.holding {
+            self.holding = false;
+        } else {
+            self.hold_t = 0.0;
         }
-        false
     }
-}
 
-pub(super) fn melee_cycle(
-    input: Res<PlayerInput>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut melee: ResMut<MeleeLoadout>,
-    mut sfx: EventWriter<crate::core::PlaySfx>,
-) {
-    let cycle =
-        keys.just_pressed(KeyCode::KeyG) || (input.scroll != 0 && keys.pressed(KeyCode::AltLeft));
-    if !cycle {
-        return;
+    pub fn open_parry(&mut self) {
+        self.parry_t = PARRY_WINDOW;
     }
-    let dir = if input.scroll != 0 {
-        input.scroll.signum()
-    } else {
-        1
-    };
-    if melee.cycle(dir) {
-        sfx.write(crate::core::PlaySfx::ui(Sfx::Switch));
+
+    pub fn parrying(&self) -> bool {
+        self.parry_t > 0.0
+    }
+
+    pub fn charge_ratio(&self) -> f32 {
+        if !self.holding {
+            0.0
+        } else {
+            (self.hold_t / HEAVY_HOLD).clamp(0.0, 1.0)
+        }
     }
 }

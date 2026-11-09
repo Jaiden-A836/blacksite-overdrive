@@ -62,7 +62,12 @@ pub(super) fn enemy_hits(
         en.awake = true;
         let resist = en.scale;
         en.vel += hit.dir * hit.knockback * resist + Vec3::Y * (hit.knockback * 0.12 * resist);
-        if hit.knockback * resist > 6.0 {
+        if hit.kind == HitKind::Melee {
+            // Quick punch stuns long enough to set up a glory kill / parry follow-up.
+            en.stagger = en.stagger.max(0.85);
+        } else if hit.kind == HitKind::Parry {
+            en.stagger = en.stagger.max(0.55);
+        } else if hit.knockback * resist > 6.0 {
             en.stagger = 0.22;
         }
         cam_fx.hitmarker = 1.0;
@@ -155,8 +160,27 @@ pub(super) fn enemy_hits(
             elite: en.elite,
             headshot,
             via,
-            execution: execution || via == HitKind::Finisher,
+            execution: execution || via == HitKind::Finisher || via == HitKind::Parry,
         });
+        // Stylish / elite kills sometimes drop grenades.
+        if matches!(via, HitKind::Parry | HitKind::Finisher | HitKind::Slam)
+            || en.elite
+            || rng.gen_bool(0.08)
+        {
+            use crate::weapons::GrenadeKind;
+            let nade = [
+                GrenadeKind::Frag,
+                GrenadeKind::Sticky,
+                GrenadeKind::Cluster,
+                GrenadeKind::Concussion,
+            ][rng.gen_range(0..4)];
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                PickupKind::Grenade(nade),
+                pos + Vec3::Y * 0.4,
+            );
+        }
         if en.kind == EnemyKind::Bomber {
             explosions.write(Explode {
                 pos: pos + Vec3::Y * 0.8,

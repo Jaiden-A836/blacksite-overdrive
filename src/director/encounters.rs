@@ -66,6 +66,10 @@ pub(crate) fn compose_encounter(
         pool.push(EnemyKind::Spitter);
         pool.push(EnemyKind::Drone);
     }
+    if diff >= 1.4 {
+        pool.push(EnemyKind::Sentry);
+        pool.push(EnemyKind::Sentry);
+    }
     if diff >= 1.8 {
         pool.push(EnemyKind::Marksman);
         pool.push(EnemyKind::Cannon);
@@ -130,10 +134,17 @@ pub(crate) fn compose_encounter(
             left -= 5.2;
         }
         7 => {
-            out.push((EnemyKind::Rusher, false));
-            out.push((EnemyKind::Rusher, false));
-            out.push((EnemyKind::Grunt, false));
-            left -= 3.0;
+            if diff >= 1.4 {
+                out.push((EnemyKind::Sentry, false));
+                out.push((EnemyKind::Grunt, false));
+                out.push((EnemyKind::Grunt, false));
+                left -= 3.5;
+            } else {
+                out.push((EnemyKind::Rusher, false));
+                out.push((EnemyKind::Rusher, false));
+                out.push((EnemyKind::Grunt, false));
+                left -= 3.0;
+            }
         }
         8 if diff >= 1.2 => {
             out.push((EnemyKind::Spitter, false));

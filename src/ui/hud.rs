@@ -1,5 +1,6 @@
 //! Detailed retro in-run HUD with framed panels and meters.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::audio::Sfx;
@@ -8,7 +9,7 @@ use crate::director::FloorState;
 use crate::enemy::{kind_name, Enemy};
 use crate::level::THEMES;
 use crate::progression::{Combo, Progress, Wallet};
-use crate::weapons::{Arsenal, MeleeLoadout, WeaponFamily};
+use crate::weapons::{Arsenal, GrenadeLoadout, MeleeState, WeaponFamily};
 
 use super::style::{
     button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
@@ -54,6 +55,13 @@ pub(super) struct HurtOverlay;
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct HudFamilyBtn(WeaponFamily);
+
+#[derive(SystemParam)]
+pub(super) struct HudGear<'w> {
+    arsenal: Res<'w, Arsenal>,
+    melee: Res<'w, MeleeState>,
+    nades: Res<'w, GrenadeLoadout>,
+}
 
 fn frame(left: Option<f32>, right: Option<f32>, top: Option<f32>, bottom: Option<f32>) -> Node {
     let px = |v: Option<f32>| v.map_or(Val::Auto, Val::Px);
@@ -305,8 +313,7 @@ pub fn hud_update(
     vitals: Res<Vitals>,
     progress: Res<Progress>,
     combo: Res<Combo>,
-    arsenal: Res<Arsenal>,
-    melee: Res<MeleeLoadout>,
+    gear: HudGear,
     wallet: Res<Wallet>,
     cam_fx: Res<CameraFx>,
     floor: Res<FloorState>,
@@ -325,9 +332,9 @@ pub fn hud_update(
     let needed = (floor.total as f32 * 0.65).ceil() as u32;
     let dead = floor.total.saturating_sub(alive);
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
-    let kind = arsenal.kind();
+    let kind = gear.arsenal.kind();
     let def = kind.def();
-    let slot = arsenal.slots[kind.index()];
+    let slot = gear.arsenal.slots[kind.index()];
     let family = kind.family();
 
     let nearest = enemies
@@ -392,17 +399,17 @@ pub fn hud_update(
         s
     };
 
-    let ammo_line = if arsenal.reload_left > 0.0 {
-        format!("RELOADING {:.1}s", arsenal.reload_left)
+    let ammo_line = if gear.arsenal.reload_left > 0.0 {
+        format!("RELOADING {:.1}s", gear.arsenal.reload_left)
     } else if slot.mag == 0 && slot.reserve == 0 {
         "NO AMMO".to_string()
     } else {
         format!("AMMO  {:>3} / {:<3}", slot.mag, slot.reserve)
     };
-    let alt_line = if arsenal.charge > 0.05 {
+    let alt_line = if gear.arsenal.charge > 0.05 {
         format!("ALT {}  CHARGING", def.secondary.label)
-    } else if arsenal.alt_cd > 0.0 {
-        format!("ALT CD {:.1}s", arsenal.alt_cd)
+    } else if gear.arsenal.alt_cd > 0.0 {
+        format!("ALT CD {:.1}s", gear.arsenal.alt_cd)
     } else {
         format!("ALT  {}", def.secondary.label)
     };
@@ -455,11 +462,22 @@ pub fn hud_update(
             HudText::Level => text.0 = format!("LEVEL   {}", progress.level),
             HudText::Coins => text.0 = format!("COINS   {}", wallet.coins),
             HudText::WeaponName => {
+                let nade = gear.nades.kind();
+                let nade_count = gear.nades.slots[nade.index()].count;
+                let punch = if gear.melee.charge_ratio() >= 1.0 {
+                    "HEAVY"
+                } else if gear.melee.holding {
+                    "CHARGING"
+                } else {
+                    "FIST"
+                };
                 text.0 = format!(
-                    "{}  [{}]\nMELEE {}  [G]",
+                    "{}  [{}]\n{}  ·  {} x{}  holdG",
                     def.name,
                     family.name(),
-                    melee.current.name()
+                    punch,
+                    nade.name(),
+                    nade_count
                 );
             }
             HudText::Ammo => {
@@ -478,7 +496,8 @@ pub fn hud_update(
                 text.0 = if floor.is_shop {
                     "SHOP MODE  ·  click catalog to buy".to_string()
                 } else {
-                    "HOLD TAB mouse select  ·  G cycle melee  ·  F punch".to_string()
+                    "tap G cycle nade  ·  hold G throw  ·  tap F punch/parry  ·  hold F heavy"
+                        .to_string()
                 };
             }
             HudText::Hitmarker => {
@@ -510,9 +529,9 @@ pub fn hud_update(
             }
             HudBar::Alt => set_bar(
                 &mut node,
-                if arsenal.charge > 0.05 {
-                    arsenal.charge
-                } else if arsenal.alt_cd > 0.0 {
+                if gear.arsenal.charge > 0.05 {
+                    gear.arsenal.charge
+                } else if gear.arsenal.alt_cd > 0.0 {
                     0.0
                 } else {
                     1.0

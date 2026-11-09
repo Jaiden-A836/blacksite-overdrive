@@ -183,9 +183,7 @@ fn entrance_throats(level: &Level, room: &Room) -> Vec<Vec<(i32, i32)>> {
             continue;
         }
         let outside: Vec<_> = (room.x0..room.x1).map(|x| (x, z)).collect();
-        let inward: Vec<_> = (room.x0..room.x1)
-            .map(|x| (x, z + inward_z))
-            .collect();
+        let inward: Vec<_> = (room.x0..room.x1).map(|x| (x, z + inward_z)).collect();
         collect_edge(&outside, &inward);
     }
     // West / east edges (outside, spanning Z).
@@ -194,9 +192,7 @@ fn entrance_throats(level: &Level, room: &Room) -> Vec<Vec<(i32, i32)>> {
             continue;
         }
         let outside: Vec<_> = (room.z0..room.z1).map(|z| (x, z)).collect();
-        let inward: Vec<_> = (room.z0..room.z1)
-            .map(|z| (x + inward_x, z))
-            .collect();
+        let inward: Vec<_> = (room.z0..room.z1).map(|z| (x + inward_x, z)).collect();
         collect_edge(&outside, &inward);
     }
     throats

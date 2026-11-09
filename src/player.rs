@@ -76,6 +76,11 @@ fn gather_input(
         reload: keys.just_pressed(KeyCode::KeyR),
         // Keep F for nearby world buys even in shop pointer mode.
         melee: keys.just_pressed(KeyCode::KeyF) || (!pointer && keys.just_pressed(KeyCode::KeyV)),
+        melee_held: !pointer && (keys.pressed(KeyCode::KeyF) || keys.pressed(KeyCode::KeyV)),
+        melee_released: !pointer
+            && (keys.just_released(KeyCode::KeyF) || keys.just_released(KeyCode::KeyV)),
+        throw_grenade_held: !pointer && keys.pressed(KeyCode::KeyG),
+        throw_grenade_released: !pointer && keys.just_released(KeyCode::KeyG),
         select,
         scroll: if pointer {
             0

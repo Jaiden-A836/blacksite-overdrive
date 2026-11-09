@@ -7,7 +7,7 @@ use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, Sim, Vitals};
 use crate::fx;
 use crate::progression::Upgrades;
-use crate::weapons::{Arsenal, WeaponKind};
+use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickupKind {
@@ -17,6 +17,7 @@ pub enum PickupKind {
     DamageBoost,
     SpeedBoost,
     Weapon(WeaponKind),
+    Grenade(GrenadeKind),
 }
 
 #[derive(Component)]
@@ -35,6 +36,10 @@ pub fn spawn_pickup(commands: &mut Commands, assets: &GameAssets, kind: PickupKi
         PickupKind::DamageBoost => (assets.red.clone(), 0.4),
         PickupKind::SpeedBoost => (assets.white.clone(), 0.4),
         PickupKind::Weapon(_) => (assets.gold.clone(), 0.6),
+        PickupKind::Grenade(GrenadeKind::Frag) => (assets.gold.clone(), 0.36),
+        PickupKind::Grenade(GrenadeKind::Sticky) => (assets.magenta.clone(), 0.36),
+        PickupKind::Grenade(GrenadeKind::Cluster) => (assets.fire.clone(), 0.36),
+        PickupKind::Grenade(GrenadeKind::Concussion) => (assets.cyan.clone(), 0.36),
     };
     let base_y = pos.y + 0.8;
     commands.spawn((
@@ -59,6 +64,7 @@ fn pickup_update(
     up: Res<Upgrades>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut nades: ResMut<GrenadeLoadout>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     player: Query<&Transform, With<Player>>,
@@ -116,6 +122,7 @@ fn pickup_update(
             }
             PickupKind::Ammo => {
                 arsenal.add_ammo_all(0.45, up.ammo);
+                nades.add_ammo_all(0.4);
                 cam_fx.say("AMMO RESUPPLY");
                 true
             }
@@ -132,6 +139,11 @@ fn pickup_update(
             PickupKind::Weapon(kind) => {
                 arsenal.give(kind, up.ammo);
                 cam_fx.say(format!("ACQUIRED: {}", kind.def().name));
+                true
+            }
+            PickupKind::Grenade(kind) => {
+                nades.give(kind);
+                cam_fx.say(format!("ACQUIRED: {} NADE", kind.name()));
                 true
             }
         };

@@ -433,10 +433,8 @@ mod tests {
                             continue;
                         }
                         // Door must touch this room from just outside its bounds.
-                        let outside = x == room.x0 - 1
-                            || x == room.x1
-                            || z == room.z0 - 1
-                            || z == room.z1;
+                        let outside =
+                            x == room.x0 - 1 || x == room.x1 || z == room.z0 - 1 || z == room.z1;
                         let touches = (x >= room.x0 - 1 && x <= room.x1)
                             && (z >= room.z0 - 1 && z <= room.z1);
                         if !touches {
