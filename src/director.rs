@@ -159,11 +159,12 @@ fn generate_floor(
     let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
     env.clear.0 = fog;
     env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    env.ambient.brightness = 210.0;
+    // High ambient floor — Ultrakill arenas never collapse to pitch black.
+    env.ambient.brightness = 1_050.0;
     if let Ok(mut f) = camera.single_mut() {
         f.color = fog;
         f.falloff = FogFalloff::Linear {
-            start: 22.0,
+            start: 48.0,
             end: theme.fog_end,
         };
     }
@@ -644,8 +645,8 @@ impl Plugin for DirectorPlugin {
         app.init_resource::<GenRequest>()
             .init_resource::<FloorState>()
             .insert_resource(AmbientLight {
-                color: Color::srgb(0.55, 0.54, 0.5),
-                brightness: 200.0,
+                color: Color::srgb(0.82, 0.82, 0.76),
+                brightness: 1_050.0,
                 ..default()
             })
             .add_systems(OnEnter(AppState::Run), lifecycle::reset_run)

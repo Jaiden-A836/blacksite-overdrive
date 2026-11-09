@@ -50,10 +50,10 @@ fn spawn_camera(mut commands: Commands) {
             ..Bloom::NATURAL
         },
         DistanceFog {
-            color: Color::srgb(0.12, 0.13, 0.11),
+            color: Color::srgb(0.4, 0.42, 0.38),
             falloff: FogFalloff::Linear {
-                start: 22.0,
-                end: 72.0,
+                start: 48.0,
+                end: 90.0,
             },
             ..default()
         },
@@ -73,7 +73,7 @@ fn main() {
         }),
         ..default()
     }))
-    .insert_resource(ClearColor(Color::srgb(0.1, 0.11, 0.1)))
+    .insert_resource(ClearColor(Color::srgb(0.38, 0.4, 0.36)))
     .init_state::<AppState>()
     .add_sub_state::<Phase>()
     .init_resource::<Settings>()

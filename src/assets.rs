@@ -29,7 +29,7 @@ pub fn glow(materials: &mut Assets<StandardMaterial>, color: Color) -> Handle<St
     let linear = color.to_linear();
     materials.add(StandardMaterial {
         base_color: color,
-        emissive: linear * 2.0,
+        emissive: linear * 5.5,
         unlit: true,
         ..default()
     })

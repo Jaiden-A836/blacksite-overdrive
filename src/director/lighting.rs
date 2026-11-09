@@ -1,54 +1,74 @@
-//! Room fill lighting only — no floating fixture cubes or orphan glow orbs.
+//! Ultrakill-style readable arena lighting — no pitch-black voids.
 
 use bevy::prelude::*;
 
-use crate::core::LevelEntity;
-use crate::level::{Level, RoomKind, Theme};
+use crate::core::{LevelEntity, CELL, WALL_H};
+use crate::level::{Level, Theme, Tile};
 
-/// Soft readable fill per room. Visual lamp panels stay flush in the ceiling mesh.
+/// Soft arena fill: directional wash + lights under every ceiling lamp panel.
 pub fn spawn_level_lights(commands: &mut Commands, level: &Level, theme: &Theme) {
     let light_color = Color::srgb(theme.light[0], theme.light[1], theme.light[2]);
 
-    for room in &level.rooms {
-        if matches!(room.kind, RoomKind::Secret) {
-            continue;
+    // Broad overhead wash so surfaces never fall to pure black.
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(
+                theme.ambient[0].max(0.75),
+                theme.ambient[1].max(0.75),
+                theme.ambient[2].max(0.7),
+            ),
+            illuminance: 4_800.0,
+            shadows_enabled: false,
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -1.15, 0.35, 0.0)),
+        LevelEntity,
+    ));
+
+    // Point lights colocated with flush ceiling lamp panels (same spacing as mesh).
+    for z in 0..level.h {
+        for x in 0..level.w {
+            if level.tile(x, z) == Tile::Wall {
+                continue;
+            }
+            if (x * 7 + z * 13) % 11 != 0 {
+                continue;
+            }
+            let c = crate::level::cell_center(x, z);
+            commands.spawn((
+                PointLight {
+                    color: light_color,
+                    intensity: 920_000.0,
+                    range: CELL * 5.5,
+                    shadows_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(Vec3::new(c.x, WALL_H - 0.9, c.z)),
+                LevelEntity,
+            ));
         }
+    }
+
+    // Soft room fills so large arenas stay evenly lit between panels.
+    for room in &level.rooms {
         let area = room.area();
         let intensity = if area > 140 {
-            780_000.0
+            540_000.0
         } else if area > 70 {
-            580_000.0
-        } else {
             420_000.0
+        } else {
+            320_000.0
         };
         commands.spawn((
             PointLight {
                 color: light_color,
                 intensity,
-                range: 28.0,
+                range: 32.0,
                 shadows_enabled: false,
                 ..default()
             },
-            Transform::from_translation(room.center() + Vec3::Y * 5.4),
+            Transform::from_translation(room.center() + Vec3::Y * 5.0),
             LevelEntity,
         ));
-
-        // Extra fill for large arenas so corners stay readable.
-        if area > 110 {
-            let c = room.center();
-            for (ox, oz) in [(-1.0_f32, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                commands.spawn((
-                    PointLight {
-                        color: light_color,
-                        intensity: 260_000.0,
-                        range: 16.0,
-                        shadows_enabled: false,
-                        ..default()
-                    },
-                    Transform::from_translation(c + Vec3::new(ox * 4.5, 4.2, oz * 4.5)),
-                    LevelEntity,
-                ));
-            }
-        }
     }
 }
