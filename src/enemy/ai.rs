@@ -52,6 +52,16 @@ fn nav_dir(level: &Level, field: &PlayerField, pos: Vec3, target: Vec3, direct: 
     }
 }
 
+fn near_wall(level: &Level, pos: Vec3, radius: f32) -> bool {
+    let reach = radius + 0.7;
+    for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        if level.solid_at(pos.x + dx * reach, pos.z + dz * reach, 0.12, 1.4) {
+            return true;
+        }
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enemy_ai(
     mut commands: Commands,
@@ -561,6 +571,213 @@ pub(super) fn enemy_ai(
                     move_dir = nav_dir(&level, &field, pos, ppos, direct);
                 }
             }
+            EnemyKind::Virt => {
+                if en.los && dist < 36.0 {
+                    move_dir = if dist < 10.0 {
+                        -dir_to + side * 0.6
+                    } else if dist > 22.0 {
+                        dir_to * 0.5 + side * 0.4
+                    } else {
+                        side * 0.7
+                    };
+                    if en.windup > 0.0 {
+                        en.windup -= dt;
+                        move_dir *= 0.2;
+                        if en.windup <= 0.0 && en.los {
+                            player_hits.write(PlayerHit {
+                                damage: 18.0 * en.dmg_scale,
+                                from: pos,
+                                knock: 4.0,
+                            });
+                            fx::spawn_tracer(
+                                &mut commands,
+                                &assets,
+                                eye,
+                                p_eye,
+                                0.12,
+                                &assets.gold,
+                            );
+                            sfx.write(PlaySfx::at(Sfx::Sniper, pos));
+                            en.attack_cd = rng.gen_range(2.2..3.2);
+                        }
+                    } else if en.attack_cd <= 0.0 {
+                        en.windup = 1.1;
+                        sfx.write(PlaySfx::at(Sfx::Laser, pos));
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Crawler => {
+                let wall = near_wall(&level, pos, en.radius);
+                en.crawl = wall || dist > 6.0;
+                if en.crawl {
+                    move_dir = side * 1.1 + dir_to * 0.35;
+                    speed_mul = 1.15;
+                    if dist < 5.0 && en.lunge_cd <= 0.0 && wall {
+                        en.crawl = false;
+                        en.lunge = 0.55;
+                        en.lunge_cd = rng.gen_range(1.8..2.8);
+                        en.vel.y = -10.0;
+                        move_dir = dir_to;
+                        speed_mul = 2.2;
+                        sfx.write(PlaySfx::at(Sfx::Dash, pos));
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, true);
+                    if en.lunge > 0.0 {
+                        speed_mul = 2.4;
+                        move_dir = dir_to;
+                    }
+                }
+                if dist < 1.8 && en.attack_cd <= 0.0 {
+                    en.attack_cd = 0.7;
+                    player_hits.write(PlayerHit {
+                        damage: 13.0 * en.dmg_scale,
+                        from: pos,
+                        knock: 7.0,
+                    });
+                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                }
+            }
+            EnemyKind::Sentry => {
+                move_dir = if en.los && dist < 16.0 {
+                    side * 0.15
+                } else {
+                    nav_dir(&level, &field, pos, ppos, direct) * 0.35
+                };
+                if en.windup > 0.0 {
+                    en.windup -= dt;
+                    if let Some(l) = en.laser {
+                        let a = eye;
+                        let b = p_eye;
+                        let len = a.distance(b);
+                        if len > 0.1 {
+                            commands.entity(l).insert(
+                                Transform::from_translation((a + b) * 0.5)
+                                    .looking_at(b, Vec3::Y)
+                                    .with_scale(Vec3::new(0.03, 0.03, len)),
+                            );
+                        }
+                    }
+                    if en.windup <= 0.0 {
+                        if let Some(l) = en.laser.take() {
+                            commands.entity(l).despawn();
+                        }
+                        if en.los {
+                            let d = (aim_point - muzzle).normalize_or_zero();
+                            spawn_enemy_bullet(
+                                &mut commands,
+                                &assets,
+                                muzzle,
+                                d * 34.0,
+                                22.0 * en.dmg_scale,
+                                0.16,
+                                assets.red.clone(),
+                            );
+                            sfx.write(PlaySfx::at(Sfx::Sniper, pos));
+                        }
+                        en.attack_cd = rng.gen_range(2.6..3.6);
+                    }
+                } else if en.attack_cd <= 0.0 && en.los && dist < 42.0 {
+                    en.windup = 1.55;
+                    sfx.write(PlaySfx::at(Sfx::Laser, pos));
+                    let laser = commands
+                        .spawn((
+                            Mesh3d(assets.cube.clone()),
+                            MeshMaterial3d(assets.red.clone()),
+                            Transform::from_translation(eye).with_scale(Vec3::new(0.03, 0.03, 0.1)),
+                            LevelEntity,
+                        ))
+                        .id();
+                    en.laser = Some(laser);
+                }
+            }
+            EnemyKind::Flayer => {
+                if en.los && dist < 30.0 {
+                    if en.attack_cd <= 0.0 && dist > 5.0 && rng.gen_bool(0.55) {
+                        let blink = ppos + side * 6.0 + Vec3::Y * 1.5;
+                        if !level.solid_at(blink.x, blink.z, en.radius, 1.0) {
+                            tf.translation.x = blink.x;
+                            tf.translation.z = blink.z;
+                            tf.translation.y = blink.y.max(1.4);
+                            sfx.write(PlaySfx::at(Sfx::Dash, pos));
+                        }
+                    }
+                    move_dir = side * 1.1
+                        + if dist > 14.0 {
+                            dir_to * 0.5
+                        } else if dist < 7.0 {
+                            -dir_to
+                        } else {
+                            Vec3::ZERO
+                        };
+                    if en.burst_left > 0 {
+                        en.burst_t -= dt;
+                        if en.burst_t <= 0.0 {
+                            let d = (aim_point - muzzle).normalize_or_zero();
+                            spawn_enemy_bullet(
+                                &mut commands,
+                                &assets,
+                                muzzle,
+                                d * 24.0,
+                                7.0 * en.dmg_scale,
+                                0.12,
+                                assets.magenta.clone(),
+                            );
+                            sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
+                            en.burst_left -= 1;
+                            en.burst_t = 0.1;
+                        }
+                    } else if en.attack_cd <= 0.0 {
+                        en.burst_left = if en.elite { 5 } else { 4 };
+                        en.attack_cd = rng.gen_range(1.3..2.0);
+                    }
+                } else {
+                    move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                }
+            }
+            EnemyKind::Goliath => {
+                move_dir = nav_dir(&level, &field, pos, ppos, direct);
+                if en.los && dist < 8.0 && en.attack_cd <= 0.0 {
+                    en.attack_cd = 2.6;
+                    en.windup = 0.55;
+                    sfx.write(PlaySfx::at(Sfx::Alert, pos));
+                } else if en.los && dist < 28.0 && en.lunge_cd <= 0.0 && en.windup <= 0.0 {
+                    en.lunge_cd = rng.gen_range(2.4..3.4);
+                    let d = (aim_point - muzzle).normalize_or_zero();
+                    spawn_enemy_bullet(
+                        &mut commands,
+                        &assets,
+                        muzzle,
+                        d * 11.0,
+                        14.0 * en.dmg_scale,
+                        0.36,
+                        assets.fire.clone(),
+                    );
+                    sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
+                }
+                if en.windup > 0.0 {
+                    en.windup -= dt;
+                    move_dir = Vec3::ZERO;
+                    if en.windup <= 0.0 {
+                        player_hits.write(PlayerHit {
+                            damage: 26.0 * en.dmg_scale,
+                            from: pos,
+                            knock: 22.0,
+                        });
+                        explosions.write(Explode {
+                            pos: pos + Vec3::Y * 0.2,
+                            radius: 4.4,
+                            damage: 14.0 * en.dmg_scale,
+                            by_player: false,
+                            force: 16.0,
+                        });
+                        sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
+                        sfx.write(PlaySfx::at(Sfx::Explosion, pos));
+                    }
+                }
+            }
         }
 
         let control = en.stagger <= 0.0;
@@ -570,7 +787,9 @@ pub(super) fn enemy_ai(
             | EnemyKind::Shield
             | EnemyKind::Bruiser
             | EnemyKind::Cannon
-            | EnemyKind::Warden => 12.0,
+            | EnemyKind::Warden
+            | EnemyKind::Goliath
+            | EnemyKind::Sentry => 12.0,
             _ => 26.0,
         };
         let new_hv = if control {
@@ -584,8 +803,22 @@ pub(super) fn enemy_ai(
         en.vel.x = new_hv.x;
         en.vel.z = new_hv.z;
         if en.hover {
-            let hover_y = 1.1 + (en.anim * 2.5).sin() * 0.25;
+            let base_y = match en.kind {
+                EnemyKind::Virt => 3.1,
+                EnemyKind::Flayer => 2.0,
+                _ => 1.15,
+            };
+            let hover_y = base_y + (en.anim * 2.5).sin() * 0.28;
             tf.translation.y += (hover_y - tf.translation.y) * (4.0 * dt).min(1.0);
+            en.vel.y = 0.0;
+        } else if en.crawl && en.kind == EnemyKind::Crawler {
+            let wall = near_wall(&level, pos, en.radius);
+            let target_y = if wall {
+                2.85 + (en.anim * 3.0).sin() * 0.2
+            } else {
+                0.0
+            };
+            tf.translation.y += (target_y - tf.translation.y) * (5.0 * dt).min(1.0);
             en.vel.y = 0.0;
         } else {
             en.vel.y -= GRAVITY * dt;

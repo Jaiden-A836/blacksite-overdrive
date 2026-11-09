@@ -17,7 +17,7 @@ use crate::core::{
     Settings, Sim, CELL,
 };
 use crate::doors::spawn_door;
-use crate::enemy::{spawn_enemy, Enemy, PlayerField};
+use crate::enemy::{spawn_enemy, Enemy, EnemySprites, PlayerField};
 use crate::fx::GoreBudget;
 use crate::level::{self, cell_center, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
@@ -73,6 +73,7 @@ struct GenEnv<'w> {
     arsenal: Res<'w, Arsenal>,
     up: Res<'w, Upgrades>,
     wallet: ResMut<'w, Wallet>,
+    sprites: Res<'w, EnemySprites>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -418,7 +419,14 @@ fn generate_floor(
             };
             let squad = encounters::compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
             for (kind, elite) in squad {
-                let margin = if matches!(kind, EnemyKind::Marksman | EnemyKind::Drone) {
+                let margin = if matches!(
+                    kind,
+                    EnemyKind::Marksman
+                        | EnemyKind::Drone
+                        | EnemyKind::Sentry
+                        | EnemyKind::Virt
+                        | EnemyKind::Flayer
+                ) {
                     0
                 } else {
                     1
@@ -429,6 +437,7 @@ fn generate_floor(
                 spawn_enemy(
                     &mut commands,
                     &assets,
+                    &env.sprites,
                     &mut env.materials,
                     kind,
                     elite,
@@ -454,6 +463,7 @@ fn generate_floor(
                 spawn_enemy(
                     &mut commands,
                     &assets,
+                    &env.sprites,
                     &mut env.materials,
                     EnemyKind::Rusher,
                     false,
@@ -536,6 +546,7 @@ fn floor_logic(
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
+    sprites: Res<EnemySprites>,
     stats: Res<RunStats>,
     progress: Res<Progress>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -589,6 +600,7 @@ fn floor_logic(
                 encounters::spawn_arena_wave(
                     &mut commands,
                     &assets,
+                    &sprites,
                     &mut materials,
                     &level,
                     room,
@@ -608,6 +620,7 @@ fn floor_logic(
                     encounters::spawn_arena_wave(
                         &mut commands,
                         &assets,
+                        &sprites,
                         &mut materials,
                         &level,
                         room,

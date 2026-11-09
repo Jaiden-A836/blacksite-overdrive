@@ -11,7 +11,6 @@ pub struct Spec {
     pub hp: f32,
     pub speed: f32,
     pub color: Color,
-    pub eye: Color,
     pub scale: f32,
     pub resist: f32,
 }
@@ -33,8 +32,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.85,
             hp: 58.0,
             speed: 5.2,
-            color: Color::srgb(0.23, 0.04, 0.04),
-            eye: Color::srgb(1.0, 0.55, 0.08),
+            color: Color::srgb(0.77, 0.36, 0.21),
             scale: 1.0,
             resist: 1.0,
         },
@@ -43,8 +41,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.6,
             hp: 36.0,
             speed: 9.2,
-            color: Color::srgb(0.32, 0.09, 0.03),
-            eye: Color::srgb(1.0, 0.05, 0.05),
+            color: Color::srgb(0.86, 0.27, 0.19),
             scale: 0.88,
             resist: 1.25,
         },
@@ -53,8 +50,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.8,
             hp: 280.0,
             speed: 3.0,
-            color: Color::srgb(0.07, 0.09, 0.16),
-            eye: Color::srgb(0.15, 0.85, 1.0),
+            color: Color::srgb(0.27, 0.43, 0.66),
             scale: 1.5,
             resist: 0.35,
         },
@@ -63,8 +59,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.0,
             hp: 52.0,
             speed: 4.5,
-            color: Color::srgb(0.04, 0.20, 0.14),
-            eye: Color::srgb(1.0, 0.05, 0.15),
+            color: Color::srgb(0.22, 0.59, 0.43),
             scale: 1.08,
             resist: 1.0,
         },
@@ -73,8 +68,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.7,
             hp: 42.0,
             speed: 7.6,
-            color: Color::srgb(0.30, 0.20, 0.03),
-            eye: Color::srgb(1.0, 0.25, 0.0),
+            color: Color::srgb(0.82, 0.59, 0.16),
             scale: 0.95,
             resist: 1.0,
         },
@@ -83,8 +77,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.1,
             hp: 18.0,
             speed: 10.5,
-            color: Color::srgb(0.25, 0.04, 0.16),
-            eye: Color::srgb(1.0, 0.25, 0.7),
+            color: Color::srgb(0.78, 0.27, 0.59),
             scale: 0.65,
             resist: 1.4,
         },
@@ -93,8 +86,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.75,
             hp: 64.0,
             speed: 4.8,
-            color: Color::srgb(0.07, 0.23, 0.04),
-            eye: Color::srgb(0.45, 1.0, 0.1),
+            color: Color::srgb(0.35, 0.71, 0.24),
             scale: 1.0,
             resist: 1.0,
         },
@@ -103,8 +95,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.9,
             hp: 48.0,
             speed: 7.8,
-            color: Color::srgb(0.03, 0.03, 0.04),
-            eye: Color::srgb(0.85, 0.05, 1.0),
+            color: Color::srgb(0.43, 0.31, 0.63),
             scale: 0.95,
             resist: 1.15,
         },
@@ -113,8 +104,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.1,
             hp: 110.0,
             speed: 6.2,
-            color: Color::srgb(0.30, 0.01, 0.01),
-            eye: Color::srgb(1.0, 0.7, 0.05),
+            color: Color::srgb(0.78, 0.2, 0.16),
             scale: 1.15,
             resist: 0.85,
         },
@@ -123,8 +113,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.2,
             hp: 190.0,
             speed: 3.4,
-            color: Color::srgb(0.10, 0.12, 0.17),
-            eye: Color::srgb(0.25, 0.7, 1.0),
+            color: Color::srgb(0.35, 0.47, 0.63),
             scale: 1.25,
             resist: 0.45,
         },
@@ -133,8 +122,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.4,
             hp: 44.0,
             speed: 6.8,
-            color: Color::srgb(0.04, 0.13, 0.23),
-            eye: Color::srgb(0.1, 1.0, 1.0),
+            color: Color::srgb(0.27, 0.59, 0.78),
             scale: 0.9,
             resist: 1.1,
         },
@@ -143,8 +131,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.5,
             hp: 210.0,
             speed: 4.2,
-            color: Color::srgb(0.16, 0.06, 0.03),
-            eye: Color::srgb(1.0, 0.35, 0.05),
+            color: Color::srgb(0.71, 0.39, 0.2),
             scale: 1.35,
             resist: 0.5,
         },
@@ -153,8 +140,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 2.4,
             hp: 240.0,
             speed: 2.2,
-            color: Color::srgb(0.20, 0.04, 0.06),
-            eye: Color::srgb(1.0, 0.25, 0.05),
+            color: Color::srgb(0.75, 0.27, 0.27),
             scale: 1.55,
             resist: 0.4,
         },
@@ -163,8 +149,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.55,
             hp: 46.0,
             speed: 8.4,
-            color: Color::srgb(0.04, 0.23, 0.14),
-            eye: Color::srgb(0.05, 1.0, 0.45),
+            color: Color::srgb(0.2, 0.71, 0.51),
             scale: 0.92,
             resist: 1.2,
         },
@@ -173,8 +158,7 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 3.1,
             hp: 420.0,
             speed: 2.6,
-            color: Color::srgb(0.13, 0.02, 0.17),
-            eye: Color::srgb(1.0, 0.1, 0.75),
+            color: Color::srgb(0.59, 0.24, 0.71),
             scale: 1.7,
             resist: 0.3,
         },
@@ -183,10 +167,54 @@ pub fn spec(kind: EnemyKind) -> Spec {
             height: 1.85,
             hp: 40.0,
             speed: 8.6,
-            color: Color::srgb(0.04, 0.05, 0.10),
-            eye: Color::srgb(0.25, 0.85, 1.0),
+            color: Color::srgb(0.35, 0.47, 0.71),
             scale: 0.9,
             resist: 1.3,
+        },
+        EnemyKind::Virt => Spec {
+            radius: 0.5,
+            height: 2.2,
+            hp: 72.0,
+            speed: 3.8,
+            color: Color::srgb(0.94, 0.9, 0.7),
+            scale: 1.15,
+            resist: 0.95,
+        },
+        EnemyKind::Crawler => Spec {
+            radius: 0.36,
+            height: 1.7,
+            hp: 54.0,
+            speed: 7.2,
+            color: Color::srgb(0.67, 0.55, 0.39),
+            scale: 0.95,
+            resist: 1.1,
+        },
+        EnemyKind::Sentry => Spec {
+            radius: 0.55,
+            height: 2.0,
+            hp: 95.0,
+            speed: 1.4,
+            color: Color::srgb(0.51, 0.55, 0.47),
+            scale: 1.1,
+            resist: 0.7,
+        },
+        EnemyKind::Flayer => Spec {
+            radius: 0.42,
+            height: 1.7,
+            hp: 68.0,
+            speed: 7.4,
+            color: Color::srgb(0.71, 0.31, 0.78),
+            scale: 1.0,
+            resist: 1.05,
+        },
+        EnemyKind::Goliath => Spec {
+            radius: 1.35,
+            height: 4.2,
+            hp: 720.0,
+            speed: 2.1,
+            color: Color::srgb(0.59, 0.35, 0.24),
+            scale: 2.35,
+            resist: 0.22,
         },
     }
 }
@@ -209,32 +237,35 @@ pub fn kind_name(kind: EnemyKind) -> &'static str {
         EnemyKind::Leaper => "LEAPER",
         EnemyKind::Warden => "WARDEN",
         EnemyKind::Phantom => "PHANTOM",
+        EnemyKind::Virt => "VIRT",
+        EnemyKind::Crawler => "CRAWLER",
+        EnemyKind::Sentry => "SENTRY",
+        EnemyKind::Flayer => "FLAYER",
+        EnemyKind::Goliath => "GOLIATH",
     }
 }
 
 pub fn roll_variant(rng: &mut impl Rng, kind: EnemyKind) -> Variant {
-    // Swarm stays small; heavies stay chunky. Everything else gets wild mutations.
-    let wild = !matches!(
-        kind,
-        EnemyKind::Swarm
-            | EnemyKind::Heavy
-            | EnemyKind::Shield
-            | EnemyKind::Bruiser
-            | EnemyKind::Cannon
-            | EnemyKind::Warden
-    );
-    let size = if wild {
-        rng.gen_range(0.82..1.28)
-    } else {
-        rng.gen_range(0.92..1.12)
+    let size = match kind {
+        EnemyKind::Swarm => rng.gen_range(0.72..1.08),
+        EnemyKind::Goliath => rng.gen_range(0.92..1.18),
+        EnemyKind::Heavy | EnemyKind::Warden | EnemyKind::Bruiser | EnemyKind::Cannon => {
+            if rng.gen_bool(0.18) {
+                rng.gen_range(1.35..1.85)
+            } else {
+                rng.gen_range(0.95..1.22)
+            }
+        }
+        _ if rng.gen_bool(0.1) => rng.gen_range(1.55..2.15),
+        _ => rng.gen_range(0.78..1.32),
     };
     let hp = rng.gen_range(0.85..1.25);
     let speed = rng.gen_range(0.88..1.22);
     let dmg = rng.gen_range(0.9..1.15);
     let tint = Color::srgb(
-        rng.gen_range(0.7..1.15),
-        rng.gen_range(0.7..1.15),
-        rng.gen_range(0.7..1.15),
+        rng.gen_range(0.85..1.12),
+        rng.gen_range(0.85..1.12),
+        rng.gen_range(0.85..1.12),
     );
     Variant {
         size,

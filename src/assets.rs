@@ -7,6 +7,8 @@ pub struct GameAssets {
     pub cube: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
     pub cylinder: Handle<Mesh>,
+    /// Upright quad for Doom-style enemy billboards (XY plane, faces +Z).
+    pub quad: Handle<Mesh>,
     pub spark: Handle<StandardMaterial>,
     pub fire: Handle<StandardMaterial>,
     pub blood: Handle<StandardMaterial>,
@@ -59,6 +61,7 @@ pub fn setup_assets(
                 .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(8, 6)),
         ),
         cylinder: meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10)),
+        quad: meshes.add(Rectangle::new(1.0, 1.0)),
         spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
         fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
         blood: glow(&mut materials, Color::srgb(0.75, 0.04, 0.05)),

@@ -1,18 +1,20 @@
-//! Enemy entity construction from composed mesh parts.
+//! Enemy entity construction from Doom-style billboard sprites.
 
 use bevy::prelude::*;
 use rand::Rng;
 
-use super::model::{assemble, ModelMats};
+use super::model::{assemble, billboard_size};
 use super::spec::{roll_variant, spec, tint_color};
+use super::sprite::EnemySprites;
 use super::{Enemy, Model};
-use crate::assets::{glow, matte, GameAssets};
+use crate::assets::GameAssets;
 use crate::core::{EnemyKind, LevelEntity};
 
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_enemy(
     commands: &mut Commands,
     assets: &GameAssets,
+    sprites: &EnemySprites,
     materials: &mut Assets<StandardMaterial>,
     kind: EnemyKind,
     elite: bool,
@@ -28,34 +30,30 @@ pub fn spawn_enemy(
     let elite_k = if elite { 1.25 } else { 1.0 };
     let scale = s.scale * elite_k * variant.size;
     let color = if elite {
-        Color::srgb(0.85, 0.55, 0.08)
+        Color::srgb(0.95, 0.75, 0.2)
     } else {
         tint_color(s.color, variant.tint)
     };
-    let mat = matte(materials, color);
-    let eye = glow(materials, s.eye);
+    let tex = materials
+        .get(&sprites.mat(kind))
+        .and_then(|m| m.base_color_texture.clone());
+    let mat = materials.add(StandardMaterial {
+        base_color: color,
+        base_color_texture: tex,
+        alpha_mode: AlphaMode::Mask(0.35),
+        unlit: true,
+        cull_mode: None,
+        reflectance: 0.0,
+        perceptual_roughness: 1.0,
+        emissive: if elite {
+            LinearRgba::rgb(0.45, 0.3, 0.05)
+        } else {
+            LinearRgba::BLACK
+        },
+        ..default()
+    });
     let hp = s.hp * hp_scale * variant.hp * if elite { 2.4 } else { 1.0 };
-    let dark = matte(materials, Color::srgb(0.12, 0.12, 0.14));
-    let accent = match kind {
-        EnemyKind::Shield => glow(materials, Color::srgb(0.25, 0.65, 1.0)),
-        EnemyKind::Spitter => glow(materials, Color::srgb(0.35, 0.95, 0.15)),
-        EnemyKind::Drone | EnemyKind::Phantom => glow(materials, Color::srgb(0.15, 0.85, 0.95)),
-        EnemyKind::Berserker | EnemyKind::Cannon => glow(materials, Color::srgb(1.0, 0.15, 0.04)),
-        EnemyKind::Warden => glow(materials, Color::srgb(0.95, 0.15, 0.85)),
-        EnemyKind::Leaper => glow(materials, Color::srgb(0.15, 0.95, 0.5)),
-        EnemyKind::Stalker => glow(materials, Color::srgb(0.7, 0.1, 0.9)),
-        EnemyKind::Heavy | EnemyKind::Bruiser => glow(materials, Color::srgb(0.2, 0.55, 0.9)),
-        _ => assets.gun_dark.clone(),
-    };
-    let mats = ModelMats {
-        body: mat.clone(),
-        dark: dark.clone(),
-        eye: eye.clone(),
-        accent,
-        head: assets.head.clone(),
-        gun: assets.gun_dark.clone(),
-        fire: assets.fire.clone(),
-    };
+    let size = billboard_size(kind);
 
     let model = commands
         .spawn((
@@ -64,14 +62,7 @@ pub fn spawn_enemy(
             Model,
         ))
         .with_children(|p| {
-            assemble(p, assets, &mats, kind);
-            if elite {
-                p.spawn((
-                    Mesh3d(assets.cube.clone()),
-                    MeshMaterial3d(assets.gold.clone()),
-                    Transform::from_xyz(0.0, 2.05, 0.0).with_scale(Vec3::new(0.36, 0.1, 0.36)),
-                ));
-            }
+            assemble(p, assets, size, mat.clone(), elite, sprites.elite_mat());
         })
         .id();
 
@@ -111,7 +102,8 @@ pub fn spawn_enemy(
                 lunge_cd: 1.0,
                 beep: 0.0,
                 scale: s.resist,
-                hover: matches!(kind, EnemyKind::Drone),
+                hover: matches!(kind, EnemyKind::Drone | EnemyKind::Virt | EnemyKind::Flayer),
+                crawl: kind == EnemyKind::Crawler,
             },
             LevelEntity,
         ))

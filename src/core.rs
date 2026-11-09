@@ -251,6 +251,16 @@ pub enum EnemyKind {
     Warden,
     /// Blinks toward the player and claws.
     Phantom,
+    /// High floater that charges a divine pillar beam (Virtue-like role).
+    Virt,
+    /// Wall/ceiling climber that drops into melee (Mannequin-like role).
+    Crawler,
+    /// Near-stationary lock-on turret (Sentry-like role).
+    Sentry,
+    /// Flying blink-shooter (Mindflayer-like role).
+    Flayer,
+    /// Massive arena tank — oversized health and slam pressure.
+    Goliath,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

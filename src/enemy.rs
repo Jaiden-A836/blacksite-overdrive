@@ -5,9 +5,11 @@ mod combat;
 mod model;
 mod spawn;
 mod spec;
+mod sprite;
 
 pub use spawn::spawn_enemy;
 pub use spec::kind_name;
+pub use sprite::EnemySprites;
 
 use bevy::prelude::*;
 
@@ -47,6 +49,8 @@ pub struct Enemy {
     pub beep: f32,
     pub scale: f32,
     pub hover: bool,
+    /// Wall/ceiling climber locomotion.
+    pub crawl: bool,
 }
 
 #[derive(Component)]
@@ -71,6 +75,7 @@ pub struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerField>()
+            .add_systems(Startup, sprite::setup_enemy_sprites)
             .add_systems(
                 Update,
                 (ai::update_field, ai::enemy_ai, ai::enemy_separation)
