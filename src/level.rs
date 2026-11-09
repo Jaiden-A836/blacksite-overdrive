@@ -407,4 +407,52 @@ mod tests {
         assert!(level.ray(start, Vec3::X, 500.0) < 500.0);
         assert!(!level.point_solid(start));
     }
+
+    #[test]
+    fn sealed_room_doors_sit_on_outside_throats() {
+        for seed in 0..40u64 {
+            let mut rng = StdRng::seed_from_u64(seed * 17 + 3);
+            let level = generate(3, (seed % 6) as usize, &mut rng);
+            let sealed: Vec<_> = level
+                .rooms
+                .iter()
+                .filter(|r| {
+                    matches!(
+                        r.kind,
+                        RoomKind::Storage | RoomKind::Elite | RoomKind::Cache
+                    )
+                })
+                .collect();
+            for room in sealed {
+                for z in 0..level.h {
+                    for x in 0..level.w {
+                        if level.tile(x, z) != Tile::Door {
+                            continue;
+                        }
+                        if level.secret_doors.contains(&(x, z)) {
+                            continue;
+                        }
+                        // Door must touch this room from just outside its bounds.
+                        let outside = x == room.x0 - 1
+                            || x == room.x1
+                            || z == room.z0 - 1
+                            || z == room.z1;
+                        let touches = (x >= room.x0 - 1 && x <= room.x1)
+                            && (z >= room.z0 - 1 && z <= room.z1);
+                        if !touches {
+                            continue;
+                        }
+                        assert!(
+                            outside,
+                            "door ({x},{z}) should sit on room perimeter for seed {seed}"
+                        );
+                        assert!(
+                            !room.contains(cell_center(x, z)),
+                            "door ({x},{z}) should be outside room interior for seed {seed}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

@@ -3,7 +3,7 @@
 use rand::{rngs::StdRng, Rng};
 
 use super::generate::{is_open, reachable, try_place};
-use super::{cell_center, Level, Room, RoomKind, Tile, GRID_H, GRID_W};
+use super::{Level, Room, RoomKind, Tile, GRID_H, GRID_W};
 
 /// Place pillars, crates and raised platforms without sealing the floor graph.
 pub(super) fn decorate(level: &mut Level, rng: &mut StdRng) {
@@ -157,8 +157,53 @@ pub(super) fn decorate(level: &mut Level, rng: &mut StdRng) {
     }
 }
 
-/// Seal Storage / Elite / Cache rooms with a smashable door at one entrance.
-pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
+/// Contiguous floor openings just outside a room edge (corridor throats).
+fn entrance_throats(level: &Level, room: &Room) -> Vec<Vec<(i32, i32)>> {
+    let mut throats = Vec::new();
+
+    let mut collect_edge = |outside: &[(i32, i32)], inward: &[(i32, i32)]| {
+        let mut run = Vec::new();
+        for (&out, &inn) in outside.iter().zip(inward) {
+            let linked = level.tile(out.0, out.1) == Tile::Floor
+                && matches!(level.tile(inn.0, inn.1), Tile::Floor | Tile::Door);
+            if linked {
+                run.push(out);
+            } else if !run.is_empty() {
+                throats.push(std::mem::take(&mut run));
+            }
+        }
+        if !run.is_empty() {
+            throats.push(run);
+        }
+    };
+
+    // North / south edges (outside, spanning X).
+    for &(z, inward_z) in &[(room.z0 - 1, 1), (room.z1, -1)] {
+        if z <= 0 || z >= GRID_H - 1 {
+            continue;
+        }
+        let outside: Vec<_> = (room.x0..room.x1).map(|x| (x, z)).collect();
+        let inward: Vec<_> = (room.x0..room.x1)
+            .map(|x| (x, z + inward_z))
+            .collect();
+        collect_edge(&outside, &inward);
+    }
+    // West / east edges (outside, spanning Z).
+    for &(x, inward_x) in &[(room.x0 - 1, 1), (room.x1, -1)] {
+        if x <= 0 || x >= GRID_W - 1 {
+            continue;
+        }
+        let outside: Vec<_> = (room.z0..room.z1).map(|z| (x, z)).collect();
+        let inward: Vec<_> = (room.z0..room.z1)
+            .map(|z| (x + inward_x, z))
+            .collect();
+        collect_edge(&outside, &inward);
+    }
+    throats
+}
+
+/// Seal Storage / Elite / Cache rooms with smashable doors across every entrance throat.
+pub(super) fn place_doors(level: &mut Level, _rng: &mut StdRng) {
     let start = level.rooms[level.start_room].center_cell();
     let sealed: Vec<usize> = level
         .rooms
@@ -174,37 +219,34 @@ pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
         .collect();
     for room_idx in sealed {
         let room = level.rooms[room_idx].clone();
-        let mut candidates = Vec::new();
-        for z in room.z0..room.z1 {
-            for x in room.x0..room.x1 {
-                if level.tile(x, z) != Tile::Floor {
-                    continue;
-                }
-                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let (nx, nz) = (x + dx, z + dz);
-                    if room.contains(cell_center(nx, nz)) {
-                        continue;
-                    }
-                    if level.tile(nx, nz) == Tile::Floor {
-                        // Prefer the corridor cell just outside the room.
-                        candidates.push((nx, nz));
-                    }
+        let mut throats = entrance_throats(level, &room);
+        // Skip merged arena-scale gaps; only seal compact doorway mouths.
+        throats.retain(|t| (1..=6).contains(&t.len()));
+        if throats.is_empty() {
+            continue;
+        }
+        // Narrowest first so true doorways win over wide galleries.
+        throats.sort_by_key(|t| t.len());
+        for throat in throats {
+            if throat
+                .iter()
+                .any(|&(x, z)| (x - start.0).abs() < 2 && (z - start.1).abs() < 2)
+            {
+                continue;
+            }
+            let previous: Vec<_> = throat
+                .iter()
+                .map(|&(x, z)| level.tiles[(z * GRID_W + x) as usize])
+                .collect();
+            for &(x, z) in &throat {
+                level.tiles[(z * GRID_W + x) as usize] = Tile::Door;
+            }
+            let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+            if reachable(&level.tiles, start) != open_count {
+                for (&(x, z), &t) in throat.iter().zip(&previous) {
+                    level.tiles[(z * GRID_W + x) as usize] = t;
                 }
             }
-        }
-        if candidates.is_empty() {
-            continue;
-        }
-        let pick = candidates[rng.gen_range(0..candidates.len())];
-        // Don't door-block the start pad or trap the exit path if no alternate route.
-        if (pick.0 - start.0).abs() < 2 && (pick.1 - start.1).abs() < 2 {
-            continue;
-        }
-        let i = (pick.1 * GRID_W + pick.0) as usize;
-        level.tiles[i] = Tile::Door;
-        let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
-        if reachable(&level.tiles, start) != open_count {
-            level.tiles[i] = Tile::Floor;
         }
     }
 }

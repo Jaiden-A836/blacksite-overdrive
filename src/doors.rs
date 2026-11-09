@@ -28,12 +28,23 @@ pub fn spawn_door(
 ) {
     let (x, z) = cell;
     let c = cell_center(x, z);
-    let open_x = level.walkable(x - 1, z) || level.walkable(x + 1, z);
-    let (sx, sz) = if open_x {
-        // Corridor runs along X — door slab faces Z.
+    // Multi-cell seals: span follows neighboring door tiles.
+    let door_x = level.tile(x - 1, z) == Tile::Door || level.tile(x + 1, z) == Tile::Door;
+    let door_z = level.tile(x, z - 1) == Tile::Door || level.tile(x, z + 1) == Tile::Door;
+    let (sx, sz) = if door_x && !door_z {
+        // Throat spans X — passage is along Z; slab thin in Z.
         (CELL * 0.92, 0.28)
-    } else {
+    } else if door_z && !door_x {
         (0.28, CELL * 0.92)
+    } else {
+        // Single-cell (secrets / 1-wide): thin along the open axis.
+        let open_x = (level.walkable(x - 1, z) as i32) + (level.walkable(x + 1, z) as i32);
+        let open_z = (level.walkable(x, z - 1) as i32) + (level.walkable(x, z + 1) as i32);
+        if open_x >= open_z {
+            (0.28, CELL * 0.92)
+        } else {
+            (CELL * 0.92, 0.28)
+        }
     };
     let height = 3.6;
     // Fat hit radius so hitscans register before the solid door tile clips the ray.
