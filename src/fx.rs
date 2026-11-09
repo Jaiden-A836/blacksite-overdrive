@@ -12,8 +12,9 @@ use crate::audio::Sfx;
 use crate::core::{horizontal, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
 use crate::level::Level;
 
-const MAX_SURFACE_DECALS: usize = 140;
-const MAX_PARTICLES: usize = 240;
+const MAX_SURFACE_DECALS: usize = 72;
+const MAX_PARTICLES: usize = 110;
+const MAX_FLASH_LIGHTS: usize = 6;
 
 #[derive(Resource, Default)]
 pub struct GoreBudget {
@@ -317,10 +318,10 @@ pub fn kill_burst(
     kind: KillFxKind,
 ) {
     let (blood_n, spark_n, radius, light_peak, mat) = match kind {
-        KillFxKind::Normal => (18, 8, 2.6, 900_000.0, &assets.spark),
-        KillFxKind::Headshot => (26, 12, 3.2, 1_300_000.0, &assets.gold),
-        KillFxKind::Explosive => (30, 16, 4.4, 1_700_000.0, &assets.fire),
-        KillFxKind::Finisher => (36, 18, 5.0, 2_100_000.0, &assets.magenta),
+        KillFxKind::Normal => (8, 4, 2.4, 500_000.0, &assets.spark),
+        KillFxKind::Headshot => (12, 6, 2.9, 750_000.0, &assets.gold),
+        KillFxKind::Explosive => (14, 8, 3.8, 950_000.0, &assets.fire),
+        KillFxKind::Finisher => (16, 9, 4.4, 1_100_000.0, &assets.magenta),
     };
     spawn_shockwave(commands, assets, pos, radius, mat);
     flash_light(
@@ -345,9 +346,9 @@ pub fn kill_burst(
         dir,
         blood_n
             + if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-                10
-            } else {
                 4
+            } else {
+                2
             },
     );
     arterial_spray(
@@ -358,9 +359,9 @@ pub fn kill_burst(
         pos + Vec3::Y * 1.1,
         dir,
         match kind {
-            KillFxKind::Finisher | KillFxKind::Headshot => 14,
-            KillFxKind::Explosive => 12,
-            KillFxKind::Normal => 8,
+            KillFxKind::Finisher | KillFxKind::Headshot => 6,
+            KillFxKind::Explosive => 5,
+            KillFxKind::Normal => 3,
         },
     );
     burst(
@@ -395,9 +396,9 @@ pub fn kill_burst(
         &assets.debris,
         pos,
         if matches!(kind, KillFxKind::Finisher | KillFxKind::Explosive) {
-            14
+            7
         } else {
-            8
+            4
         },
         10.0,
         0.16,
@@ -421,14 +422,14 @@ pub fn kill_burst(
             &assets.magenta,
             pos + Vec3::Y,
             -dir,
-            10,
+            5,
             9.0,
             0.14,
             0.65,
             6.0,
             false,
         );
-        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.35);
+        spawn_fireball(commands, assets, pos + Vec3::Y * 0.6, 1.1);
     }
 }
 
@@ -461,9 +462,9 @@ pub fn impact_sparks(
             commands,
             pos,
             Color::srgb(1.0, 0.9, 0.4),
-            1_400_000.0,
-            0.1,
-            4.5,
+            700_000.0,
+            0.08,
+            3.5,
         );
         burst(
             commands,
@@ -471,10 +472,10 @@ pub fn impact_sparks(
             &assets.arterial,
             pos,
             -dir,
-            8,
+            4,
             9.0,
             0.1,
-            0.55,
+            0.45,
             14.0,
             true,
         );
@@ -675,7 +676,7 @@ pub fn gore_burst(
         12.0,
         true,
     );
-    let chunks = (amount / 2).max(4);
+    let chunks = (amount / 3).max(2).min(6);
     for _ in 0..chunks {
         let v = (dir * 0.45 + random_dir(&mut rng) + Vec3::Y * 0.65).normalize_or_zero()
             * rng.gen_range(5.0..14.0);
@@ -712,9 +713,9 @@ pub fn gore_burst(
             LevelEntity,
         ));
     }
-    let pools = (amount / 3).clamp(3, 10);
+    let pools = (amount / 4).clamp(2, 5);
     for i in 0..pools {
-        let offset = random_dir(&mut rng) * rng.gen_range(0.25..2.4);
+        let offset = random_dir(&mut rng) * rng.gen_range(0.25..2.0);
         let mark = if i % 3 == 0 {
             DecalMark::Arterial
         } else {
@@ -728,22 +729,19 @@ pub fn gore_burst(
             pos + offset,
             dir,
             mark,
-            rng.gen_range(0.45..1.35),
+            rng.gen_range(0.45..1.2),
         );
     }
-    // Extra wall paint in the shot direction.
-    for _ in 0..(amount / 6).max(2) {
-        spawn_surface_decal(
-            commands,
-            assets,
-            level,
-            budget,
-            pos + Vec3::Y * rng.gen_range(0.4..1.6),
-            dir,
-            DecalMark::Arterial,
-            rng.gen_range(0.35..0.95),
-        );
-    }
+    spawn_surface_decal(
+        commands,
+        assets,
+        level,
+        budget,
+        pos + Vec3::Y * rng.gen_range(0.4..1.4),
+        dir,
+        DecalMark::Arterial,
+        rng.gen_range(0.35..0.85),
+    );
 }
 
 fn update_blood_decals(
@@ -808,8 +806,8 @@ fn update_particles(
                     p.vel.x *= 0.7;
                     p.vel.z *= 0.7;
                     if let Some(mut trail) = trail {
-                        if trail.drip_cd <= 0.0 {
-                            trail.drip_cd = 0.12;
+                        if trail.drip_cd <= 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
+                            trail.drip_cd = 0.28;
                             spawn_surface_decal(
                                 &mut commands,
                                 &assets,
@@ -832,8 +830,8 @@ fn update_particles(
                 p.vel.z *= -0.3;
                 p.vel.y *= 0.5;
                 if let Some(mut trail) = trail {
-                    if trail.drip_cd <= 0.0 {
-                        trail.drip_cd = 0.1;
+                    if trail.drip_cd <= 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
+                        trail.drip_cd = 0.24;
                         spawn_surface_decal(
                             &mut commands,
                             &assets,
@@ -851,25 +849,11 @@ fn update_particles(
         }
         if let Some(mut trail) = trail {
             trail.drip_cd = (trail.drip_cd - dt).max(0.0);
-            if trail.drip_cd <= 0.0 && tf.translation.y < 1.2 && p.vel.length() > 2.0 {
-                if let Some(level) = level.as_deref() {
-                    trail.drip_cd = 0.08;
-                    spawn_surface_decal(
-                        &mut commands,
-                        &assets,
-                        level,
-                        &mut budget,
-                        tf.translation,
-                        p.vel,
-                        DecalMark::Blood,
-                        (p.size * 1.4).clamp(0.12, 0.4),
-                    );
-                }
-            }
+            // Mid-air drips are expensive; only paint when landing (handled above).
         }
         tf.translation = next;
-        tf.scale = Vec3::splat(p.size * (p.life / p.max).clamp(0.0, 1.0).sqrt());
-        tf.rotate(Quat::from_rotation_y(dt * 8.0) * Quat::from_rotation_x(dt * 5.0));
+        let fade = (p.life / p.max).clamp(0.0, 1.0).sqrt();
+        tf.scale = Vec3::splat(p.size * fade);
     }
 }
 
@@ -895,6 +879,14 @@ fn update_lights(
     time: Res<Time>,
     mut q: Query<(Entity, &mut PointLight, &mut TimedLight)>,
 ) {
+    let total = q.iter().len();
+    if total > MAX_FLASH_LIGHTS {
+        let drop = total - MAX_FLASH_LIGHTS;
+        let cull: Vec<Entity> = q.iter().take(drop).map(|(e, _, _)| e).collect();
+        for e in cull {
+            commands.entity(e).despawn();
+        }
+    }
     for (e, mut light, mut t) in &mut q {
         t.life -= time.delta_secs();
         if t.life <= 0.0 {
@@ -966,7 +958,7 @@ fn explosion_visuals(
                 DecalMark::Scorch,
                 (ev.radius * 0.7).clamp(0.8, 3.5),
             );
-            for _ in 0..3 {
+            {
                 let mut rng = rand::thread_rng();
                 let offset = random_dir(&mut rng) * rng.gen_range(0.4..ev.radius.max(1.0));
                 spawn_surface_decal(
@@ -977,25 +969,25 @@ fn explosion_visuals(
                     ev.pos + offset,
                     offset,
                     DecalMark::Scorch,
-                    rng.gen_range(0.45..1.2),
+                    rng.gen_range(0.45..1.0),
                 );
             }
         }
-        spawn_fireball(&mut commands, &assets, ev.pos, ev.radius * 0.85);
+        spawn_fireball(&mut commands, &assets, ev.pos, ev.radius * 0.7);
         spawn_shockwave(
             &mut commands,
             &assets,
             ev.pos,
-            ev.radius * 1.6,
+            ev.radius * 1.4,
             &assets.fire,
         );
         flash_light(
             &mut commands,
             ev.pos + Vec3::Y * 0.5,
             Color::srgb(1.0, 0.55, 0.2),
-            8_000_000.0,
-            0.4,
-            ev.radius * 5.0,
+            3_200_000.0,
+            0.28,
+            ev.radius * 4.0,
         );
         burst(
             &mut commands,
@@ -1003,10 +995,10 @@ fn explosion_visuals(
             &assets.fire,
             ev.pos,
             Vec3::Y,
-            36,
-            ev.radius * 3.6,
-            0.38,
-            0.9,
+            14,
+            ev.radius * 3.2,
+            0.34,
+            0.75,
             9.0,
             false,
         );
@@ -1016,10 +1008,10 @@ fn explosion_visuals(
             &assets.spark,
             ev.pos,
             Vec3::Y,
-            28,
-            ev.radius * 5.0,
-            0.14,
-            0.8,
+            10,
+            ev.radius * 4.5,
+            0.12,
+            0.65,
             12.0,
             false,
         );
@@ -1029,10 +1021,10 @@ fn explosion_visuals(
             &assets.smoke,
             ev.pos + Vec3::Y * 0.5,
             Vec3::Y,
-            18,
-            ev.radius * 1.8,
-            0.55,
-            1.5,
+            8,
+            ev.radius * 1.6,
+            0.5,
+            1.2,
             -1.5,
             false,
         );
@@ -1042,10 +1034,10 @@ fn explosion_visuals(
             &assets.debris,
             ev.pos,
             Vec3::Y,
-            20,
-            ev.radius * 3.4,
-            0.24,
-            2.2,
+            8,
+            ev.radius * 3.0,
+            0.22,
+            1.8,
             18.0,
             true,
         );
@@ -1054,9 +1046,9 @@ fn explosion_visuals(
             &assets,
             &assets.fire,
             ev.pos,
-            18,
-            ev.radius * 4.0,
-            0.18,
+            8,
+            ev.radius * 3.6,
+            0.16,
         );
         sfx.write(PlaySfx {
             sfx: Sfx::Explosion,
@@ -1103,7 +1095,7 @@ fn apply_hitstop(
 
 fn apply_bloom(cam_fx: Res<CameraFx>, mut cams: Query<&mut Bloom>) {
     for mut bloom in &mut cams {
-        bloom.intensity = 0.08 + cam_fx.bloom_boost * 0.35 + cam_fx.muzzle * 0.05;
+        bloom.intensity = 0.05 + cam_fx.bloom_boost * 0.22 + cam_fx.muzzle * 0.03;
     }
 }
 

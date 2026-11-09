@@ -25,7 +25,7 @@ pub(super) fn update_field(
     field.timer -= time.delta_secs();
     let cell = cell_of(ptf.translation);
     if field.timer <= 0.0 || cell != field.cell || field.data.is_empty() {
-        field.timer = 0.4;
+        field.timer = 0.55;
         if cell != field.cell || field.data.is_empty() {
             field.data = level.flow_field(cell);
             field.cell = cell;
@@ -102,8 +102,16 @@ pub(super) fn enemy_ai(
         let dir_to = to.normalize_or_zero();
         en.los_t -= dt;
         if en.los_t <= 0.0 {
+            // Far units refresh LOS less often — raycasts dominate AI cost.
+            let cadence = if dist > 40.0 {
+                0.45
+            } else if dist > 22.0 {
+                0.22
+            } else {
+                0.12
+            };
             en.los = level.los(eye, p_eye);
-            en.los_t = 0.12 + rng.gen_range(0.0..0.1);
+            en.los_t = cadence + rng.gen_range(0.0..0.08);
         }
 
         if !en.awake {
@@ -116,6 +124,12 @@ pub(super) fn enemy_ai(
                 en.vel = Vec3::ZERO;
                 continue;
             }
+        }
+
+        // Beyond fog / clip range: keep awake state but skip combat AI.
+        if dist > 85.0 {
+            en.vel = Vec3::ZERO;
+            continue;
         }
 
         let mut move_dir = Vec3::ZERO;

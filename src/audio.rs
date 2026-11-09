@@ -92,10 +92,14 @@ const ALL_SFX: [Sfx; 37] = [
     Sfx::Gib,
 ];
 
+const MUSIC_TRACKS: usize = 4;
+const SFX_VARIANTS: usize = 2;
+
 #[derive(Resource)]
 pub struct SoundBank {
     sfx: HashMap<Sfx, Vec<Handle<AudioSource>>>,
-    music: Vec<Handle<AudioSource>>,
+    /// Lazily filled: menu track is built at startup, combat tracks on first use.
+    music: Vec<Option<Handle<AudioSource>>>,
 }
 
 #[derive(Component)]
@@ -456,7 +460,7 @@ fn make_music(variant: usize) -> Vec<f32> {
         _ => (164.0, [35, 38, 31, 33], 1, 1.35, 0.05), // combat: overdrive
     };
     let step = 60.0 / bpm / 4.0;
-    let bars = 10;
+    let bars = 8;
     let steps = bars * 16;
     let total = (steps as f32 * step * SR) as usize;
     let mut mix = vec![0.0f32; total + 12_000];
@@ -638,13 +642,29 @@ fn make_music(variant: usize) -> Vec<f32> {
     mix
 }
 
+fn ensure_music(
+    bank: &mut SoundBank,
+    sources: &mut Assets<AudioSource>,
+    idx: usize,
+) -> Option<Handle<AudioSource>> {
+    if idx >= bank.music.len() {
+        return None;
+    }
+    if bank.music[idx].is_none() {
+        bank.music[idx] = Some(sources.add(AudioSource {
+            bytes: to_wav(&make_music(idx)).into(),
+        }));
+    }
+    bank.music[idx].clone()
+}
+
 fn build_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
     let mut synth = Synth {
         rng: StdRng::seed_from_u64(1337),
     };
     let mut sfx = HashMap::new();
     for kind in ALL_SFX {
-        let variants = (0..3)
+        let variants = (0..SFX_VARIANTS)
             .map(|_| {
                 let wav = to_wav(&synth.make(kind));
                 sources.add(AudioSource { bytes: wav.into() })
@@ -652,19 +672,20 @@ fn build_bank(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
             .collect();
         sfx.insert(kind, variants);
     }
-    let music = (0..4)
-        .map(|v| {
-            sources.add(AudioSource {
-                bytes: to_wav(&make_music(v)).into(),
-            })
-        })
-        .collect();
+    // Only the menu loop is required before the first frame; combat tracks load on demand.
+    let mut music = vec![None; MUSIC_TRACKS];
+    music[0] = Some(sources.add(AudioSource {
+        bytes: to_wav(&make_music(0)).into(),
+    }));
     commands.insert_resource(SoundBank { sfx, music });
 }
 
 fn start_music(mut commands: Commands, bank: Res<SoundBank>, settings: Res<Settings>) {
+    let Some(track) = bank.music[0].clone() else {
+        return;
+    };
     commands.spawn((
-        AudioPlayer::<AudioSource>(bank.music[0].clone()),
+        AudioPlayer::<AudioSource>(track),
         PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.55)),
         Music(0),
     ));
@@ -682,7 +703,7 @@ fn play_sfx(
     let listener = camera.single().map(|t| t.translation).ok();
     let mut rng = rand::thread_rng();
     for ev in events.read() {
-        if active >= 48 {
+        if active >= 24 {
             break;
         }
         let Some(variants) = bank.sfx.get(&ev.sfx) else {
@@ -723,7 +744,8 @@ fn sync_music_volume(settings: Res<Settings>, mut sinks: Query<&mut AudioSink, W
 
 fn spawn_track(
     commands: &mut Commands,
-    bank: &SoundBank,
+    bank: &mut SoundBank,
+    sources: &mut Assets<AudioSource>,
     settings: &Settings,
     current: &Query<(Entity, &Music)>,
     want: usize,
@@ -735,8 +757,11 @@ fn spawn_track(
         }
         commands.entity(entity).despawn();
     }
+    let Some(track) = ensure_music(bank, sources, want) else {
+        return;
+    };
     commands.spawn((
-        AudioPlayer::<AudioSource>(bank.music[want].clone()),
+        AudioPlayer::<AudioSource>(track),
         PlaybackSettings::LOOP.with_volume(Volume::Linear(settings.music * 0.55)),
         Music(want),
     ));
@@ -745,33 +770,36 @@ fn spawn_track(
 /// Menu ambience (track 0).
 pub fn switch_menu_track(
     commands: &mut Commands,
-    bank: &SoundBank,
+    bank: &mut SoundBank,
+    sources: &mut Assets<AudioSource>,
     settings: &Settings,
     current: &Query<(Entity, &Music)>,
 ) {
-    spawn_track(commands, bank, settings, current, 0);
+    spawn_track(commands, bank, sources, settings, current, 0);
 }
 
 /// Combat track for the current floor (never the menu track).
 pub fn switch_track(
     commands: &mut Commands,
-    bank: &SoundBank,
+    bank: &mut SoundBank,
+    sources: &mut Assets<AudioSource>,
     settings: &Settings,
     current: &Query<(Entity, &Music)>,
     floor: u32,
 ) {
     let combat_count = bank.music.len().saturating_sub(1).max(1);
     let want = 1 + ((floor.saturating_sub(1) as usize) % combat_count);
-    spawn_track(commands, bank, settings, current, want);
+    spawn_track(commands, bank, sources, settings, current, want);
 }
 
 fn resume_menu_music(
     mut commands: Commands,
-    bank: Res<SoundBank>,
+    mut bank: ResMut<SoundBank>,
+    mut sources: ResMut<Assets<AudioSource>>,
     settings: Res<Settings>,
     music: Query<(Entity, &Music)>,
 ) {
-    switch_menu_track(&mut commands, &bank, &settings, &music);
+    switch_menu_track(&mut commands, &mut bank, &mut sources, &settings, &music);
 }
 
 pub struct AudioPlugin;

@@ -31,15 +31,16 @@ pub fn spawn_level_lights(commands: &mut Commands, level: &Level, theme: &Theme)
             if level.tile(x, z) == Tile::Wall {
                 continue;
             }
-            if (x * 7 + z * 13) % 11 != 0 {
+            // Sparser than lamp panels — point lights dominate forward shading cost.
+            if (x * 7 + z * 13) % 23 != 0 {
                 continue;
             }
             let c = crate::level::cell_center(x, z);
             commands.spawn((
                 PointLight {
                     color: light_color,
-                    intensity: 920_000.0,
-                    range: CELL * 5.5,
+                    intensity: 1_150_000.0,
+                    range: CELL * 7.0,
                     shadows_enabled: false,
                     ..default()
                 },
@@ -53,17 +54,17 @@ pub fn spawn_level_lights(commands: &mut Commands, level: &Level, theme: &Theme)
     for room in &level.rooms {
         let area = room.area();
         let intensity = if area > 140 {
-            540_000.0
+            680_000.0
         } else if area > 70 {
-            420_000.0
+            520_000.0
         } else {
-            320_000.0
+            400_000.0
         };
         commands.spawn((
             PointLight {
                 color: light_color,
                 intensity,
-                range: 32.0,
+                range: 36.0,
                 shadows_enabled: false,
                 ..default()
             },

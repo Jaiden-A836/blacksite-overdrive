@@ -46,7 +46,7 @@ impl Default for Ps2PostSettings {
     fn default() -> Self {
         Self {
             intensity: 1.0,
-            pixel_scale: 2.25,
+            pixel_scale: 2.75,
             color_steps: 18.0,
             aberration: 0.0018,
             scanline: 0.18,

@@ -23,6 +23,8 @@ use bevy::core_pipeline::bloom::Bloom;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
+use bevy::render::settings::{RenderCreation, WgpuSettings};
+use bevy::render::RenderPlugin as BevyRenderPlugin;
 use bevy::window::PresentMode;
 
 use crate::core::{
@@ -41,20 +43,20 @@ fn spawn_camera(mut commands: Commands) {
         Projection::Perspective(PerspectiveProjection {
             fov: 95f32.to_radians(),
             near: 0.05,
-            far: 300.0,
+            far: 110.0,
             ..default()
         }),
         Msaa::Off,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.1,
+            intensity: 0.06,
             ..Bloom::NATURAL
         },
         DistanceFog {
             color: Color::srgb(0.4, 0.42, 0.38),
             falloff: FogFalloff::Linear {
-                start: 48.0,
-                end: 90.0,
+                start: 42.0,
+                end: 78.0,
             },
             ..default()
         },
@@ -66,15 +68,25 @@ fn spawn_camera(mut commands: Commands) {
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "BLACKSITE: OVERDRIVE".into(),
-            resolution: (1280.0_f32, 720.0_f32).into(),
-            present_mode: PresentMode::AutoVsync,
-            ..default()
-        }),
-        ..default()
-    }))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "BLACKSITE: OVERDRIVE".into(),
+                    resolution: (1280.0_f32, 720.0_f32).into(),
+                    present_mode: PresentMode::AutoVsync,
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(BevyRenderPlugin {
+                render_creation: RenderCreation::Automatic(WgpuSettings {
+                    power_preference: bevy::render::settings::PowerPreference::HighPerformance,
+                    ..default()
+                }),
+                ..default()
+            }),
+    )
     .insert_resource(ClearColor(Color::srgb(0.38, 0.4, 0.36)))
     .init_state::<AppState>()
     .add_sub_state::<Phase>()

@@ -1,5 +1,6 @@
 //! Shared meshes and materials used for props, particles, enemies and viewmodels.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 
 #[derive(Resource)]
@@ -62,16 +63,22 @@ pub fn setup_assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let render_only = |mut mesh: Mesh| {
+        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        mesh
+    };
     let assets = GameAssets {
-        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-        sphere: meshes.add(
+        cube: meshes.add(render_only(Cuboid::new(1.0, 1.0, 1.0).mesh().build())),
+        sphere: meshes.add(render_only(
             Sphere::new(0.5)
                 .mesh()
-                .ico(1)
-                .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(8, 6)),
-        ),
-        cylinder: meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(10)),
-        quad: meshes.add(Rectangle::new(1.0, 1.0)),
+                .ico(0)
+                .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(6, 4)),
+        )),
+        cylinder: meshes.add(render_only(
+            Cylinder::new(0.5, 1.0).mesh().resolution(8).build(),
+        )),
+        quad: meshes.add(render_only(Rectangle::new(1.0, 1.0).mesh().build())),
         spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
         fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
         blood: glow(&mut materials, Color::srgb(0.85, 0.04, 0.05)),

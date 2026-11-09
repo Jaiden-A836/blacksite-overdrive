@@ -6,9 +6,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use rand::{rngs::StdRng, Rng};
 
-/// 128x128 pixel-art texture with dense weathering, seams, and micro-noise.
+/// 64x64 pixel-art texture with dense weathering, seams, and micro-noise.
 pub fn make_texture(base: [u8; 3], style: u8, rng: &mut StdRng) -> Image {
-    const N: usize = 128;
+    const N: usize = 64;
     let mut data = Vec::with_capacity(N * N * 4);
     for y in 0..N {
         for x in 0..N {
@@ -121,7 +121,7 @@ pub fn make_texture(base: [u8; 3], style: u8, rng: &mut StdRng) -> Image {
                     if (x as i32 - y as i32).abs() % 41 == 0 {
                         shade *= 0.62;
                     }
-                    let stain = ((x as i32 - 64).pow(2) + (y as i32 - 40).pow(2)) as f32;
+                    let stain = ((x as i32 - 32).pow(2) + (y as i32 - 20).pow(2)) as f32;
                     if stain < 280.0 {
                         shade *= 0.72 + stain / 1200.0;
                     }
@@ -148,7 +148,7 @@ pub fn make_texture(base: [u8; 3], style: u8, rng: &mut StdRng) -> Image {
         TextureDimension::D2,
         data,
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
+        RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,

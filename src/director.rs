@@ -93,7 +93,8 @@ fn generate_floor(
     old: Query<Entity, With<LevelEntity>>,
     mut phase: Option<ResMut<NextState<Phase>>>,
     music: Query<(Entity, &Music)>,
-    bank: Option<Res<SoundBank>>,
+    bank: Option<ResMut<SoundBank>>,
+    mut sources: ResMut<Assets<bevy::audio::AudioSource>>,
 ) {
     if !gen.0 {
         return;
@@ -543,8 +544,15 @@ fn generate_floor(
     } else {
         format!("SECTOR {floor:02} // {}", theme.name)
     });
-    if let Some(bank) = bank {
-        audio::switch_track(&mut commands, &bank, &env.settings, &music, floor);
+    if let Some(mut bank) = bank {
+        audio::switch_track(
+            &mut commands,
+            &mut bank,
+            &mut sources,
+            &env.settings,
+            &music,
+            floor,
+        );
     }
     env.sfx.write(PlaySfx::ui(Sfx::Switch));
     commands.insert_resource(level);

@@ -345,7 +345,7 @@ fn paint_sprite(kind: EnemyKind) -> Image {
         TextureDimension::D2,
         px,
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
+        RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Nearest,
