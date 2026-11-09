@@ -36,10 +36,11 @@ fn ordered_dither(pos: vec2<f32>) -> f32 {
 
 fn adjust_color(color: vec3<f32>, frag_pos: vec2<f32>) -> vec3<f32> {
     let luma = dot(color, vec3<f32>(0.299, 0.587, 0.114));
-    var c = mix(vec3<f32>(luma), color, 1.05);
-    c = (c - 0.5) * 1.12 + 0.5;
+    var c = mix(vec3<f32>(luma), color, 1.02);
+    // Mild lift so midtones stay readable under retro quantization.
+    c = (c - 0.5) * 1.06 + 0.54;
     let steps = max(f32(retro.quantize_steps), 2.0);
-    let dither = ordered_dither(frag_pos) * 0.35;
+    let dither = ordered_dither(frag_pos) * 0.22;
     c = floor(c * steps + dither + 0.5) / steps;
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }

@@ -134,7 +134,7 @@ fn generate_floor(
     let ceil_tex = env.images.add(level::make_texture(theme.ceil, 1, &mut rng));
     let wall_mat = crate::render::retro_textured(wall_tex, 0.08, 0.92);
     let floor_mat = crate::render::retro_textured(floor_tex, 0.04, 0.95);
-    let ceil_mat = crate::render::retro_textured(ceil_tex, 0.35, 0.7);
+    let ceil_mat = crate::render::retro_textured(ceil_tex, 0.2, 0.85);
     let lamp_color = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
     let lamp_mat = glow(&mut env.materials, lamp_color);
     for (mesh, mat) in [
@@ -159,11 +159,11 @@ fn generate_floor(
     let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
     env.clear.0 = fog;
     env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    env.ambient.brightness = 95.0;
+    env.ambient.brightness = 210.0;
     if let Ok(mut f) = camera.single_mut() {
         f.color = fog;
         f.falloff = FogFalloff::Linear {
-            start: 10.0,
+            start: 22.0,
             end: theme.fog_end,
         };
     }
@@ -232,7 +232,7 @@ fn generate_floor(
         }
     }
 
-    lighting::spawn_level_lights(&mut commands, &assets, &mut env.materials, &level, theme);
+    lighting::spawn_level_lights(&mut commands, &level, theme);
 
     // Smashable doors (corridor seals + secret entrances).
     let door_mat = matte(&mut env.materials, Color::srgb(0.18, 0.16, 0.14));
@@ -644,8 +644,8 @@ impl Plugin for DirectorPlugin {
         app.init_resource::<GenRequest>()
             .init_resource::<FloorState>()
             .insert_resource(AmbientLight {
-                color: Color::srgb(0.45, 0.42, 0.38),
-                brightness: 90.0,
+                color: Color::srgb(0.55, 0.54, 0.5),
+                brightness: 200.0,
                 ..default()
             })
             .add_systems(OnEnter(AppState::Run), lifecycle::reset_run)

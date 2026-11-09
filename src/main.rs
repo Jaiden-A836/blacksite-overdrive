@@ -46,14 +46,14 @@ fn spawn_camera(mut commands: Commands) {
         Msaa::Off,
         Tonemapping::TonyMcMapface,
         Bloom {
-            intensity: 0.12,
+            intensity: 0.08,
             ..Bloom::NATURAL
         },
         DistanceFog {
-            color: Color::BLACK,
+            color: Color::srgb(0.12, 0.13, 0.11),
             falloff: FogFalloff::Linear {
-                start: 9.0,
-                end: 52.0,
+                start: 22.0,
+                end: 72.0,
             },
             ..default()
         },
@@ -73,7 +73,7 @@ fn main() {
         }),
         ..default()
     }))
-    .insert_resource(ClearColor(Color::srgb(0.01, 0.03, 0.02)))
+    .insert_resource(ClearColor(Color::srgb(0.1, 0.11, 0.1)))
     .init_state::<AppState>()
     .add_sub_state::<Phase>()
     .init_resource::<Settings>()

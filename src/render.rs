@@ -37,7 +37,7 @@ pub fn retro_textured(tex: Handle<Image>, metallic: f32, roughness: f32) -> Retr
             opaque_render_method: OpaqueRendererMethod::Forward,
             ..default()
         },
-        extension: RetroExtension { quantize_steps: 7 },
+        extension: RetroExtension { quantize_steps: 9 },
     }
 }
 
