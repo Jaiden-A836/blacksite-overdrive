@@ -16,6 +16,7 @@ use crate::pickups::{spawn_pickup, PickupKind};
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enemy_hits(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     level: Res<Level>,
     vitals: Res<Vitals>,
@@ -83,6 +84,7 @@ pub(super) fn enemy_hits(
         ));
         fx::impact_sparks(
             &mut commands,
+            &mut fx,
             &assets,
             hit.point,
             hit.dir,
@@ -99,6 +101,7 @@ pub(super) fn enemy_hits(
         };
         fx::gore_burst(
             &mut commands,
+            &mut fx,
             &assets,
             &level,
             &mut gore,
@@ -109,6 +112,7 @@ pub(super) fn enemy_hits(
         if hit.headshot || hit.kind == HitKind::Finisher {
             fx::arterial_spray(
                 &mut commands,
+                &mut fx,
                 &assets,
                 &level,
                 &mut gore,
@@ -195,6 +199,7 @@ pub(super) fn enemy_hits(
             + Vec3::Y * (3.5 + hit.knockback * 0.3);
         fx::kill_burst(
             &mut commands,
+            &mut fx,
             &assets,
             &level,
             &mut gore,
@@ -291,6 +296,11 @@ pub(super) fn corpse_update(
     }
 }
 
+fn quantize_pulse(t: f32, speed: f32, amp: f32) -> f32 {
+    let s = (t * speed).sin() * 0.5 + 0.5;
+    (s * 6.0).round() / 6.0 * amp
+}
+
 #[allow(clippy::type_complexity)]
 pub(super) fn enemy_visuals(
     time: Res<Time>,
@@ -304,36 +314,41 @@ pub(super) fn enemy_visuals(
         return;
     };
     for (etf, en) in &enemies {
-        if let Some(m) = materials.get_mut(&en.mat) {
-            let base = en.base.to_linear();
-            let mut emissive = if en.elite {
-                base * 0.45
-            } else {
-                LinearRgba::BLACK
-            };
-            let mut color = en.base;
-            if en.flash > 0.0 {
-                emissive = LinearRgba::rgb(2.8, 2.8, 2.8);
-                color = Color::WHITE;
-            } else if en.windup > 0.0 {
-                let pulse = ((t * 22.0).sin() * 0.5 + 0.5) * 2.0;
-                emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.05);
-            } else if en.kind == EnemyKind::Bomber && en.awake {
-                let pulse = ((t * 9.0).sin() * 0.5 + 0.5) * 1.5;
-                emissive = LinearRgba::rgb(pulse, pulse * 0.4, 0.0);
-            } else if en.kind == EnemyKind::Berserker && en.hp < en.max_hp * 0.5 {
-                let pulse = ((t * 14.0).sin() * 0.5 + 0.5) * 1.8;
-                emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.0);
-            } else if matches!(en.kind, EnemyKind::Stalker | EnemyKind::Crawler) && en.awake {
-                emissive = LinearRgba::rgb(0.4, 0.12, 0.55);
-            } else if en.kind == EnemyKind::Virt && en.awake {
-                let pulse = ((t * 6.0).sin() * 0.5 + 0.5) * 0.9;
-                emissive = LinearRgba::rgb(pulse, pulse * 0.85, pulse * 0.4);
-            }
-            if m.emissive != emissive {
+        let to_cam = cam.translation - etf.translation;
+        if to_cam.length_squared() > 100.0 * 100.0 {
+            continue;
+        }
+        let base = en.base.to_linear();
+        let mut emissive = if en.elite {
+            base * 0.45
+        } else {
+            LinearRgba::BLACK
+        };
+        let mut color = en.base;
+        if en.flash > 0.0 {
+            emissive = LinearRgba::rgb(2.8, 2.8, 2.8);
+            color = Color::WHITE;
+        } else if en.windup > 0.0 {
+            let pulse = quantize_pulse(t, 22.0, 2.0);
+            emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.05);
+        } else if en.kind == EnemyKind::Bomber && en.awake {
+            let pulse = quantize_pulse(t, 9.0, 1.5);
+            emissive = LinearRgba::rgb(pulse, pulse * 0.4, 0.0);
+        } else if en.kind == EnemyKind::Berserker && en.hp < en.max_hp * 0.5 {
+            let pulse = quantize_pulse(t, 14.0, 1.8);
+            emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.0);
+        } else if matches!(en.kind, EnemyKind::Stalker | EnemyKind::Crawler) && en.awake {
+            emissive = LinearRgba::rgb(0.4, 0.12, 0.55);
+        } else if en.kind == EnemyKind::Virt && en.awake {
+            let pulse = quantize_pulse(t, 6.0, 0.9);
+            emissive = LinearRgba::rgb(pulse, pulse * 0.85, pulse * 0.4);
+        }
+        let changed = materials
+            .get(&en.mat)
+            .is_some_and(|m| m.emissive != emissive || m.base_color != color);
+        if changed {
+            if let Some(m) = materials.get_mut(&en.mat) {
                 m.emissive = emissive;
-            }
-            if m.base_color != color {
                 m.base_color = color;
             }
         }
@@ -345,7 +360,6 @@ pub(super) fn enemy_visuals(
                 (en.anim * 1.5).sin() * 0.015
             };
             // Yaw-only billboard toward camera (Doom / PS1 upright sprites).
-            let to_cam = cam.translation - etf.translation;
             let world_yaw = Quat::from_rotation_y(to_cam.x.atan2(to_cam.z));
             let local = etf.rotation.inverse() * world_yaw;
             tf.translation.y = bob;

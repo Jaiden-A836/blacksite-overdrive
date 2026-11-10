@@ -9,11 +9,14 @@ use rand::Rng;
 
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
-use crate::core::{horizontal, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim};
+use crate::core::{
+    horizontal, AppState, Boot, CameraFx, Explode, HitKind, LevelEntity, PlaySfx, Player, Sim,
+};
 use crate::level::Level;
 
 const MAX_SURFACE_DECALS: usize = 72;
 const MAX_PARTICLES: usize = 110;
+const MAX_TRACERS: usize = 64;
 const MAX_FLASH_LIGHTS: usize = 6;
 
 #[derive(Resource, Default)]
@@ -35,12 +38,6 @@ pub struct BloodDecal {
     pub mark: DecalMark,
 }
 
-/// Gib chunk that drips blood while bouncing.
-#[derive(Component)]
-pub struct GibTrail {
-    pub drip_cd: f32,
-}
-
 #[derive(Component)]
 pub struct Particle {
     pub vel: Vec3,
@@ -49,6 +46,44 @@ pub struct Particle {
     pub gravity: f32,
     pub size: f32,
     pub bounce: bool,
+    /// Blood-drip cooldown. Negative means this particle does not drip.
+    pub drip: f32,
+}
+
+impl Particle {
+    fn inactive() -> Self {
+        Self {
+            vel: Vec3::ZERO,
+            life: 0.0,
+            max: 0.0,
+            gravity: 0.0,
+            size: 0.0,
+            bounce: false,
+            drip: -1.0,
+        }
+    }
+}
+
+#[derive(Component)]
+struct PooledParticle;
+
+#[derive(Component)]
+struct PooledTracer;
+
+#[derive(Component)]
+struct PooledDecal;
+
+/// Fixed pools for particles, tracers and decals. Slot reuse avoids spawn/despawn churn.
+#[derive(Resource, Default)]
+pub struct FxPool {
+    pub pending_recycle: bool,
+    ready: bool,
+    particles: Vec<Entity>,
+    particle_free: Vec<Entity>,
+    tracers: Vec<Entity>,
+    tracer_free: Vec<Entity>,
+    decals: Vec<Entity>,
+    decal_free: Vec<Entity>,
 }
 
 #[derive(Component)]
@@ -146,8 +181,30 @@ pub fn random_dir(rng: &mut impl Rng) -> Vec3 {
 
 /// Spray of small cubes from a point. `dir` biases the spray, `spread` 0..1 controls randomness.
 #[allow(clippy::too_many_arguments)]
+fn emit_particle(
+    commands: &mut Commands,
+    pool: &mut FxPool,
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    transform: Transform,
+    particle: Particle,
+) {
+    let Some(entity) = pool.particle_free.pop() else {
+        return;
+    };
+    commands.entity(entity).insert((
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        transform,
+        particle,
+        Visibility::Inherited,
+    ));
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn burst(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     material: &Handle<StandardMaterial>,
     pos: Vec3,
@@ -166,9 +223,11 @@ pub fn burst(
             * rng.gen_range(0.3..1.0);
         let s = size * rng.gen_range(0.6..1.4);
         let l = life * rng.gen_range(0.6..1.2);
-        commands.spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(material.clone()),
+        emit_particle(
+            commands,
+            pool,
+            assets.cube.clone(),
+            material.clone(),
             Transform::from_translation(pos).with_scale(Vec3::splat(s)),
             Particle {
                 vel: v,
@@ -177,14 +236,15 @@ pub fn burst(
                 gravity,
                 size: s,
                 bounce,
+                drip: -1.0,
             },
-            LevelEntity,
-        ));
+        );
     }
 }
 
 pub fn spawn_tracer(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     from: Vec3,
     to: Vec3,
@@ -195,10 +255,13 @@ pub fn spawn_tracer(
     if len < 0.2 {
         return;
     }
+    let Some(entity) = pool.tracer_free.pop() else {
+        return;
+    };
     let transform = Transform::from_translation((from + to) * 0.5)
         .looking_at(to, Vec3::Y)
         .with_scale(Vec3::new(width, width, len));
-    commands.spawn((
+    commands.entity(entity).insert((
         Mesh3d(assets.cube.clone()),
         MeshMaterial3d(material.clone()),
         transform,
@@ -207,7 +270,7 @@ pub fn spawn_tracer(
             max: 0.11,
             width,
         },
-        LevelEntity,
+        Visibility::Inherited,
     ));
 }
 
@@ -274,8 +337,10 @@ pub fn spawn_shockwave(
 }
 
 /// Horizontal ring of debris cubes blasting outward.
+#[allow(clippy::too_many_arguments)]
 pub fn ring_burst(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     material: &Handle<StandardMaterial>,
     pos: Vec3,
@@ -290,9 +355,11 @@ pub fn ring_burst(
         let v = dir.normalize() * speed * rng.gen_range(0.7..1.2);
         let s = size * rng.gen_range(0.7..1.3);
         let l = rng.gen_range(0.35..0.7);
-        commands.spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(material.clone()),
+        emit_particle(
+            commands,
+            pool,
+            assets.cube.clone(),
+            material.clone(),
             Transform::from_translation(pos + Vec3::Y * 0.4).with_scale(Vec3::splat(s)),
             Particle {
                 vel: v,
@@ -301,15 +368,17 @@ pub fn ring_burst(
                 gravity: 10.0,
                 size: s,
                 bounce: true,
+                drip: -1.0,
             },
-            LevelEntity,
-        ));
+        );
     }
 }
 
 /// Full kill spectacle: shockwave, gibs, sparks, flash.
+#[allow(clippy::too_many_arguments)]
 pub fn kill_burst(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
@@ -339,6 +408,7 @@ pub fn kill_burst(
     );
     gore_burst(
         commands,
+        pool,
         assets,
         level,
         budget,
@@ -353,6 +423,7 @@ pub fn kill_burst(
     );
     arterial_spray(
         commands,
+        pool,
         assets,
         level,
         budget,
@@ -366,6 +437,7 @@ pub fn kill_burst(
     );
     burst(
         commands,
+        pool,
         assets,
         &assets.arterial,
         pos + Vec3::Y * 0.9,
@@ -379,6 +451,7 @@ pub fn kill_burst(
     );
     burst(
         commands,
+        pool,
         assets,
         mat,
         pos + Vec3::Y * 1.0,
@@ -392,6 +465,7 @@ pub fn kill_burst(
     );
     ring_burst(
         commands,
+        pool,
         assets,
         &assets.debris,
         pos,
@@ -406,6 +480,7 @@ pub fn kill_burst(
     if matches!(kind, KillFxKind::Explosive | KillFxKind::Finisher) {
         spawn_surface_decal(
             commands,
+            pool,
             assets,
             level,
             budget,
@@ -418,6 +493,7 @@ pub fn kill_burst(
     if matches!(kind, KillFxKind::Finisher | KillFxKind::Headshot) {
         burst(
             commands,
+            pool,
             assets,
             &assets.magenta,
             pos + Vec3::Y,
@@ -435,6 +511,7 @@ pub fn kill_burst(
 
 pub fn impact_sparks(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     pos: Vec3,
     dir: Vec3,
@@ -442,6 +519,7 @@ pub fn impact_sparks(
 ) {
     burst(
         commands,
+        pool,
         assets,
         if headshot {
             &assets.gold
@@ -468,6 +546,7 @@ pub fn impact_sparks(
         );
         burst(
             commands,
+            pool,
             assets,
             &assets.arterial,
             pos,
@@ -491,12 +570,11 @@ fn decal_material(assets: &GameAssets, mark: DecalMark) -> Handle<StandardMateri
     }
 }
 
-fn push_decal(budget: &mut GoreBudget, commands: &mut Commands, entity: Entity) {
-    budget.decals.push_back(entity);
-    while budget.decals.len() > MAX_SURFACE_DECALS {
-        if let Some(old) = budget.decals.pop_front() {
-            commands.entity(old).despawn();
-        }
+fn alloc_decal(pool: &mut FxPool, budget: &mut GoreBudget) -> Option<Entity> {
+    if budget.decals.len() >= MAX_SURFACE_DECALS {
+        budget.decals.pop_front()
+    } else {
+        pool.decal_free.pop()
     }
 }
 
@@ -504,6 +582,7 @@ fn push_decal(budget: &mut GoreBudget, commands: &mut Commands, entity: Entity) 
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_surface_decal(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
@@ -551,23 +630,26 @@ pub fn spawn_surface_decal(
         DecalMark::Bullet => rng.gen_range(0.85..1.15),
         DecalMark::Blood => rng.gen_range(0.55..1.35),
     };
-    let entity = commands
-        .spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(decal_material(assets, mark)),
-            Transform::from_translation(hit)
-                .with_rotation(rot)
-                .with_scale(Vec3::new(s, thick, s * stretch)),
-            BloodDecal { life, mark },
-            LevelEntity,
-        ))
-        .id();
-    push_decal(budget, commands, entity);
+    let Some(entity) = alloc_decal(pool, budget) else {
+        return;
+    };
+    commands.entity(entity).insert((
+        Mesh3d(assets.cube.clone()),
+        MeshMaterial3d(decal_material(assets, mark)),
+        Transform::from_translation(hit)
+            .with_rotation(rot)
+            .with_scale(Vec3::new(s, thick, s * stretch)),
+        BloodDecal { life, mark },
+        Visibility::Inherited,
+    ));
+    budget.decals.push_back(entity);
 }
 
 /// Bullet / rocket mark left on world geometry.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_impact_decal(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
@@ -577,6 +659,7 @@ pub fn spawn_impact_decal(
 ) {
     spawn_surface_decal(
         commands,
+        pool,
         assets,
         level,
         budget,
@@ -592,8 +675,10 @@ pub fn spawn_impact_decal(
 }
 
 /// Fan of arterial jets that paint long floor/wall streaks.
+#[allow(clippy::too_many_arguments)]
 pub fn arterial_spray(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
@@ -611,9 +696,11 @@ pub fn arterial_spray(
         let speed = rng.gen_range(9.0..16.0);
         let s = rng.gen_range(0.08..0.18);
         let l = rng.gen_range(0.7..1.3);
-        commands.spawn((
-            Mesh3d(assets.sphere.clone()),
-            MeshMaterial3d(assets.arterial.clone()),
+        emit_particle(
+            commands,
+            pool,
+            assets.sphere.clone(),
+            assets.arterial.clone(),
             Transform::from_translation(pos).with_scale(Vec3::splat(s)),
             Particle {
                 vel: spray * speed,
@@ -622,12 +709,12 @@ pub fn arterial_spray(
                 gravity: 14.0,
                 size: s,
                 bounce: true,
+                drip: 0.0,
             },
-            GibTrail { drip_cd: 0.0 },
-            LevelEntity,
-        ));
+        );
         spawn_surface_decal(
             commands,
+            pool,
             assets,
             level,
             budget,
@@ -640,8 +727,10 @@ pub fn arterial_spray(
 }
 
 /// Chunks of flesh + blood pools for hits and kills.
+#[allow(clippy::too_many_arguments)]
 pub fn gore_burst(
     commands: &mut Commands,
+    pool: &mut FxPool,
     assets: &GameAssets,
     level: &Level,
     budget: &mut GoreBudget,
@@ -652,6 +741,7 @@ pub fn gore_burst(
     let mut rng = rand::thread_rng();
     burst(
         commands,
+        pool,
         assets,
         &assets.blood,
         pos + Vec3::Y * 0.6,
@@ -665,6 +755,7 @@ pub fn gore_burst(
     );
     burst(
         commands,
+        pool,
         assets,
         &assets.arterial,
         pos + Vec3::Y * 0.8,
@@ -676,7 +767,7 @@ pub fn gore_burst(
         12.0,
         true,
     );
-    let chunks = (amount / 3).max(2).min(6);
+    let chunks = (amount / 3).clamp(2, 6);
     for _ in 0..chunks {
         let v = (dir * 0.45 + random_dir(&mut rng) + Vec3::Y * 0.65).normalize_or_zero()
             * rng.gen_range(5.0..14.0);
@@ -687,18 +778,18 @@ pub fn gore_burst(
         } else {
             assets.blood_dark.clone()
         };
-        commands.spawn((
-            Mesh3d(if rng.gen_bool(0.4) {
+        let sy = s * rng.gen_range(0.6..1.4);
+        let sz = s * rng.gen_range(0.7..1.3);
+        emit_particle(
+            commands,
+            pool,
+            if rng.gen_bool(0.4) {
                 assets.sphere.clone()
             } else {
                 assets.cube.clone()
-            }),
-            MeshMaterial3d(mat),
-            Transform::from_translation(pos + Vec3::Y * 0.95).with_scale(Vec3::new(
-                s,
-                s * rng.gen_range(0.6..1.4),
-                s * rng.gen_range(0.7..1.3),
-            )),
+            },
+            mat,
+            Transform::from_translation(pos + Vec3::Y * 0.95).with_scale(Vec3::new(s, sy, sz)),
             Particle {
                 vel: v,
                 life: l,
@@ -706,12 +797,9 @@ pub fn gore_burst(
                 gravity: 20.0,
                 size: s,
                 bounce: true,
+                drip: rng.gen_range(0.0..0.08),
             },
-            GibTrail {
-                drip_cd: rng.gen_range(0.0..0.08),
-            },
-            LevelEntity,
-        ));
+        );
     }
     let pools = (amount / 4).clamp(2, 5);
     for i in 0..pools {
@@ -723,6 +811,7 @@ pub fn gore_burst(
         };
         spawn_surface_decal(
             commands,
+            pool,
             assets,
             level,
             budget,
@@ -734,6 +823,7 @@ pub fn gore_burst(
     }
     spawn_surface_decal(
         commands,
+        pool,
         assets,
         level,
         budget,
@@ -744,17 +834,34 @@ pub fn gore_burst(
     );
 }
 
+fn release_particle(
+    commands: &mut Commands,
+    pool: &mut FxPool,
+    entity: Entity,
+    particle: &mut Particle,
+) {
+    particle.life = 0.0;
+    commands.entity(entity).insert(Visibility::Hidden);
+    pool.particle_free.push(entity);
+}
+
 fn update_blood_decals(
     mut commands: Commands,
     time: Res<Time>,
+    mut pool: ResMut<FxPool>,
     mut budget: ResMut<GoreBudget>,
-    mut q: Query<(Entity, &mut Transform, &mut BloodDecal)>,
+    mut q: Query<(Entity, &mut Transform, &mut BloodDecal), With<PooledDecal>>,
 ) {
     let dt = time.delta_secs();
     for (e, mut tf, mut d) in &mut q {
+        if d.life <= 0.0 {
+            continue;
+        }
         d.life -= dt;
         if d.life <= 0.0 {
-            commands.entity(e).despawn();
+            d.life = 0.0;
+            commands.entity(e).insert(Visibility::Hidden);
+            pool.decal_free.push(e);
             budget.decals.retain(|&x| x != e);
             continue;
         }
@@ -770,31 +877,27 @@ fn update_blood_decals(
     }
 }
 
-fn cull_particles(mut commands: Commands, q: Query<Entity, With<Particle>>) {
-    let total = q.iter().len();
-    if total <= MAX_PARTICLES {
-        return;
-    }
-    let drop = total - MAX_PARTICLES;
-    for e in q.iter().take(drop) {
-        commands.entity(e).despawn();
-    }
-}
-
 fn update_particles(
     mut commands: Commands,
     time: Res<Time>,
     level: Option<Res<Level>>,
     assets: Res<GameAssets>,
+    mut pool: ResMut<FxPool>,
     mut budget: ResMut<GoreBudget>,
-    mut q: Query<(Entity, &mut Transform, &mut Particle, Option<&mut GibTrail>)>,
+    mut q: Query<(Entity, &mut Transform, &mut Particle), With<PooledParticle>>,
 ) {
     let dt = time.delta_secs();
-    for (e, mut tf, mut p, trail) in &mut q {
+    for (e, mut tf, mut p) in &mut q {
+        if p.life <= 0.0 {
+            continue;
+        }
         p.life -= dt;
         if p.life <= 0.0 {
-            commands.entity(e).despawn();
+            release_particle(&mut commands, &mut pool, e, &mut p);
             continue;
+        }
+        if p.drip > 0.0 {
+            p.drip = (p.drip - dt).max(0.0);
         }
         p.vel.y -= p.gravity * dt;
         let next = tf.translation + p.vel * dt;
@@ -805,23 +908,25 @@ fn update_particles(
                     p.vel.y = p.vel.y.abs() * 0.35;
                     p.vel.x *= 0.7;
                     p.vel.z *= 0.7;
-                    if let Some(mut trail) = trail {
-                        if trail.drip_cd <= 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
-                            trail.drip_cd = 0.28;
-                            spawn_surface_decal(
-                                &mut commands,
-                                &assets,
-                                level,
-                                &mut budget,
-                                tf.translation,
-                                p.vel,
-                                DecalMark::Blood,
-                                (p.size * 2.2).clamp(0.18, 0.7),
-                            );
-                        }
+                    if p.drip == 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
+                        p.drip = 0.28;
+                        let pos = tf.translation;
+                        let vel = p.vel;
+                        let size = (p.size * 2.2).clamp(0.18, 0.7);
+                        spawn_surface_decal(
+                            &mut commands,
+                            &mut pool,
+                            &assets,
+                            level,
+                            &mut budget,
+                            pos,
+                            vel,
+                            DecalMark::Blood,
+                            size,
+                        );
                     }
                 } else {
-                    p.life = 0.0;
+                    release_particle(&mut commands, &mut pool, e, &mut p);
                 }
                 continue;
             }
@@ -829,30 +934,28 @@ fn update_particles(
                 p.vel.x *= -0.3;
                 p.vel.z *= -0.3;
                 p.vel.y *= 0.5;
-                if let Some(mut trail) = trail {
-                    if trail.drip_cd <= 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
-                        trail.drip_cd = 0.24;
-                        spawn_surface_decal(
-                            &mut commands,
-                            &assets,
-                            level,
-                            &mut budget,
-                            tf.translation,
-                            p.vel,
-                            DecalMark::Arterial,
-                            (p.size * 1.8).clamp(0.15, 0.55),
-                        );
-                    }
+                if p.drip == 0.0 && budget.decals.len() < MAX_SURFACE_DECALS {
+                    p.drip = 0.24;
+                    let pos = tf.translation;
+                    let vel = p.vel;
+                    let size = (p.size * 1.8).clamp(0.15, 0.55);
+                    spawn_surface_decal(
+                        &mut commands,
+                        &mut pool,
+                        &assets,
+                        level,
+                        &mut budget,
+                        pos,
+                        vel,
+                        DecalMark::Arterial,
+                        size,
+                    );
                 }
                 continue;
             }
         }
-        if let Some(mut trail) = trail {
-            trail.drip_cd = (trail.drip_cd - dt).max(0.0);
-            // Mid-air drips are expensive; only paint when landing (handled above).
-        }
         tf.translation = next;
-        let fade = (p.life / p.max).clamp(0.0, 1.0).sqrt();
+        let fade = (p.life / p.max.max(0.001)).clamp(0.0, 1.0).sqrt();
         tf.scale = Vec3::splat(p.size * fade);
     }
 }
@@ -860,15 +963,22 @@ fn update_particles(
 fn update_tracers(
     mut commands: Commands,
     time: Res<Time>,
-    mut q: Query<(Entity, &mut Transform, &mut Tracer)>,
+    mut pool: ResMut<FxPool>,
+    mut q: Query<(Entity, &mut Transform, &mut Tracer), With<PooledTracer>>,
 ) {
+    let dt = time.delta_secs();
     for (e, mut tf, mut t) in &mut q {
-        t.life -= time.delta_secs();
         if t.life <= 0.0 {
-            commands.entity(e).despawn();
             continue;
         }
-        let k = t.life / t.max;
+        t.life -= dt;
+        if t.life <= 0.0 {
+            t.life = 0.0;
+            commands.entity(e).insert(Visibility::Hidden);
+            pool.tracer_free.push(e);
+            continue;
+        }
+        let k = t.life / t.max.max(0.001);
         tf.scale.x = t.width * k;
         tf.scale.y = t.width * k;
     }
@@ -937,6 +1047,7 @@ fn update_shockwaves(
 #[allow(clippy::too_many_arguments)]
 fn explosion_visuals(
     mut commands: Commands,
+    mut pool: ResMut<FxPool>,
     assets: Res<GameAssets>,
     level: Option<Res<Level>>,
     mut gore: ResMut<GoreBudget>,
@@ -950,6 +1061,7 @@ fn explosion_visuals(
         if let Some(level) = level.as_deref() {
             spawn_surface_decal(
                 &mut commands,
+                &mut pool,
                 &assets,
                 level,
                 &mut gore,
@@ -963,6 +1075,7 @@ fn explosion_visuals(
                 let offset = random_dir(&mut rng) * rng.gen_range(0.4..ev.radius.max(1.0));
                 spawn_surface_decal(
                     &mut commands,
+                    &mut pool,
                     &assets,
                     level,
                     &mut gore,
@@ -991,6 +1104,7 @@ fn explosion_visuals(
         );
         burst(
             &mut commands,
+            &mut pool,
             &assets,
             &assets.fire,
             ev.pos,
@@ -1004,6 +1118,7 @@ fn explosion_visuals(
         );
         burst(
             &mut commands,
+            &mut pool,
             &assets,
             &assets.spark,
             ev.pos,
@@ -1017,6 +1132,7 @@ fn explosion_visuals(
         );
         burst(
             &mut commands,
+            &mut pool,
             &assets,
             &assets.smoke,
             ev.pos + Vec3::Y * 0.5,
@@ -1030,6 +1146,7 @@ fn explosion_visuals(
         );
         burst(
             &mut commands,
+            &mut pool,
             &assets,
             &assets.debris,
             ev.pos,
@@ -1043,6 +1160,7 @@ fn explosion_visuals(
         );
         ring_burst(
             &mut commands,
+            &mut pool,
             &assets,
             &assets.fire,
             ev.pos,
@@ -1085,17 +1203,23 @@ fn apply_hitstop(
     mut fx: ResMut<CameraFx>,
 ) {
     let dt = real.delta_secs();
-    if fx.hitstop > 0.0 {
+    let speed = if fx.hitstop > 0.0 {
         fx.hitstop = (fx.hitstop - dt).max(0.0);
-        virtual_time.set_relative_speed(0.07);
+        0.07
     } else {
-        virtual_time.set_relative_speed(1.0);
+        1.0
+    };
+    if (virtual_time.relative_speed() - speed).abs() > 0.001 {
+        virtual_time.set_relative_speed(speed);
     }
 }
 
 fn apply_bloom(cam_fx: Res<CameraFx>, mut cams: Query<&mut Bloom>) {
+    let intensity = 0.05 + cam_fx.bloom_boost * 0.22 + cam_fx.muzzle * 0.03;
     for mut bloom in &mut cams {
-        bloom.intensity = 0.05 + cam_fx.bloom_boost * 0.22 + cam_fx.muzzle * 0.03;
+        if (bloom.intensity - intensity).abs() > 0.004 {
+            bloom.intensity = intensity;
+        }
     }
 }
 
@@ -1108,15 +1232,138 @@ pub fn kill_fx_kind(via: HitKind, headshot: bool) -> KillFxKind {
     }
 }
 
+fn spawn_fx_slot(
+    commands: &mut Commands,
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    extra: impl Bundle,
+) -> Entity {
+    commands
+        .spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_xyz(0.0, -40.0, 0.0),
+            Visibility::Hidden,
+            extra,
+        ))
+        .id()
+}
+
+#[allow(clippy::type_complexity)]
+fn maintain_fx_pool(
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    mut pool: ResMut<FxPool>,
+    mut particles: Query<(&mut Visibility, &mut Particle, &mut Transform), With<PooledParticle>>,
+    mut tracers: Query<
+        (&mut Visibility, &mut Tracer, &mut Transform),
+        (With<PooledTracer>, Without<PooledParticle>),
+    >,
+    mut decals: Query<
+        (&mut Visibility, &mut BloodDecal, &mut Transform),
+        (
+            With<PooledDecal>,
+            Without<PooledParticle>,
+            Without<PooledTracer>,
+        ),
+    >,
+) {
+    if !pool.ready {
+        for _ in 0..MAX_PARTICLES {
+            let entity = spawn_fx_slot(
+                &mut commands,
+                assets.cube.clone(),
+                assets.spark.clone(),
+                (PooledParticle, Particle::inactive()),
+            );
+            pool.particles.push(entity);
+            pool.particle_free.push(entity);
+        }
+        for _ in 0..MAX_TRACERS {
+            let entity = spawn_fx_slot(
+                &mut commands,
+                assets.cube.clone(),
+                assets.spark.clone(),
+                (
+                    PooledTracer,
+                    Tracer {
+                        life: 0.0,
+                        max: 0.11,
+                        width: 0.03,
+                    },
+                ),
+            );
+            pool.tracers.push(entity);
+            pool.tracer_free.push(entity);
+        }
+        for _ in 0..MAX_SURFACE_DECALS {
+            let entity = spawn_fx_slot(
+                &mut commands,
+                assets.cube.clone(),
+                assets.blood_pool.clone(),
+                (
+                    PooledDecal,
+                    BloodDecal {
+                        life: 0.0,
+                        mark: DecalMark::Blood,
+                    },
+                ),
+            );
+            pool.decals.push(entity);
+            pool.decal_free.push(entity);
+        }
+        pool.ready = true;
+        pool.pending_recycle = false;
+        return;
+    }
+    if !pool.pending_recycle {
+        return;
+    }
+    pool.pending_recycle = false;
+    for &entity in &pool.particles {
+        if let Ok((mut vis, mut particle, mut tf)) = particles.get_mut(entity) {
+            *vis = Visibility::Hidden;
+            *particle = Particle::inactive();
+            tf.translation.y = -40.0;
+        }
+    }
+    let particles = pool.particles.clone();
+    pool.particle_free = particles;
+    for &entity in &pool.tracers {
+        if let Ok((mut vis, mut tracer, mut tf)) = tracers.get_mut(entity) {
+            *vis = Visibility::Hidden;
+            tracer.life = 0.0;
+            tf.translation.y = -40.0;
+        }
+    }
+    let tracers = pool.tracers.clone();
+    pool.tracer_free = tracers;
+    for &entity in &pool.decals {
+        if let Ok((mut vis, mut decal, mut tf)) = decals.get_mut(entity) {
+            *vis = Visibility::Hidden;
+            decal.life = 0.0;
+            tf.translation.y = -40.0;
+        }
+    }
+    let decals = pool.decals.clone();
+    pool.decal_free = decals;
+}
+
+fn recycle_fx_on_exit(mut pool: ResMut<FxPool>) {
+    pool.pending_recycle = true;
+}
+
 pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GoreBudget>()
+            .init_resource::<FxPool>()
+            .add_systems(Update, maintain_fx_pool.in_set(Boot::Recycle))
+            .add_systems(OnExit(AppState::Run), recycle_fx_on_exit)
             .add_systems(
                 Update,
                 (
-                    cull_particles,
                     update_particles,
                     update_tracers,
                     update_lights,

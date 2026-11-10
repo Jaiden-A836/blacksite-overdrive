@@ -59,6 +59,7 @@ pub fn spawn_pickup(commands: &mut Commands, assets: &GameAssets, kind: PickupKi
 #[allow(clippy::too_many_arguments)]
 fn pickup_update(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     time: Res<Time>,
     assets: Res<GameAssets>,
     up: Res<Upgrades>,
@@ -151,6 +152,7 @@ fn pickup_update(
             sfx.write(PlaySfx::ui(Sfx::Pickup));
             fx::burst(
                 &mut commands,
+                &mut fx,
                 &assets,
                 &assets.white,
                 tf.translation,

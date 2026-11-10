@@ -133,6 +133,7 @@ fn prop_physics(
 #[allow(clippy::too_many_arguments)]
 fn prop_hits(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     mut hits: EventReader<Hit>,
     mut explosions: EventWriter<Explode>,
@@ -152,6 +153,7 @@ fn prop_hits(
         prop.vel += hit.dir * hit.knockback * 0.35 + Vec3::Y * 1.5;
         fx::burst(
             &mut commands,
+            &mut fx,
             &assets,
             &assets.spark,
             hit.point,
@@ -180,6 +182,7 @@ fn prop_hits(
             sfx.write(PlaySfx::at(Sfx::Impact, pos));
             fx::burst(
                 &mut commands,
+                &mut fx,
                 &assets,
                 &assets.debris,
                 pos,

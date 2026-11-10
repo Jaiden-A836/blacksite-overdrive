@@ -27,8 +27,14 @@ pub(super) fn update_field(
     if field.timer <= 0.0 || cell != field.cell || field.data.is_empty() {
         field.timer = 0.55;
         if cell != field.cell || field.data.is_empty() {
-            field.data = level.flow_field(cell);
-            field.cell = cell;
+            let PlayerField {
+                data,
+                queue,
+                cell: slot,
+                ..
+            } = &mut *field;
+            level.flow_field_into(cell, data, queue);
+            *slot = cell;
         }
     }
 }
@@ -73,8 +79,12 @@ pub(super) fn enemy_ai(
     mut player_hits: EventWriter<PlayerHit>,
     mut explosions: EventWriter<Explode>,
     mut sfx: EventWriter<PlaySfx>,
+    mut bullets: ResMut<crate::projectile::ProjectilePool>,
+    mut fx: ResMut<crate::fx::FxPool>,
     player: Query<(&Transform, &Player), Without<Enemy>>,
     mut enemies: Query<(Entity, &mut Transform, &mut Enemy)>,
+    mut noises: Local<Vec<(Vec3, f32)>>,
+    mut woke: Local<Vec<Vec3>>,
 ) {
     let Ok((ptf, pl)) = player.single() else {
         return;
@@ -83,8 +93,9 @@ pub(super) fn enemy_ai(
     let mut rng = rand::thread_rng();
     let ppos = ptf.translation;
     let p_eye = ppos + Vec3::Y * 1.4;
-    let noises: Vec<(Vec3, f32)> = noise.read().map(|n| (n.pos, n.radius)).collect();
-    let mut woke: Vec<Vec3> = Vec::new();
+    noises.clear();
+    noises.extend(noise.read().map(|n| (n.pos, n.radius)));
+    woke.clear();
 
     for (entity, mut tf, mut en) in &mut enemies {
         let pos = tf.translation;
@@ -171,6 +182,7 @@ pub(super) fn enemy_ai(
                             let d = (aim_point - muzzle).normalize_or_zero() + spread;
                             spawn_enemy_bullet(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d.normalize_or_zero() * 21.0,
@@ -237,6 +249,7 @@ pub(super) fn enemy_ai(
                             let d = Quat::from_rotation_y(a) * base;
                             spawn_enemy_bullet_ex(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d * 14.5,
@@ -287,7 +300,15 @@ pub(super) fn enemy_ai(
                                 from: pos,
                                 knock: 2.5,
                             });
-                            fx::spawn_tracer(&mut commands, &assets, eye, p_eye, 0.07, &assets.red);
+                            fx::spawn_tracer(
+                                &mut commands,
+                                &mut fx,
+                                &assets,
+                                eye,
+                                p_eye,
+                                0.07,
+                                &assets.red,
+                            );
                         }
                         sfx.write(PlaySfx::at(Sfx::Sniper, pos));
                         en.attack_cd = 2.4;
@@ -349,6 +370,7 @@ pub(super) fn enemy_ai(
                         let arc = (aim_point - muzzle).normalize_or_zero() + Vec3::Y * 0.18;
                         spawn_enemy_bullet(
                             &mut commands,
+                            &mut bullets,
                             &assets,
                             muzzle,
                             arc.normalize_or_zero() * 13.5,
@@ -413,6 +435,7 @@ pub(super) fn enemy_ai(
                             let d = (aim_point - muzzle).normalize_or_zero();
                             spawn_enemy_bullet(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d * 22.0,
@@ -446,6 +469,7 @@ pub(super) fn enemy_ai(
                         let d = (aim_point - muzzle).normalize_or_zero();
                         spawn_enemy_bullet(
                             &mut commands,
+                            &mut bullets,
                             &assets,
                             muzzle,
                             d * 28.0,
@@ -493,6 +517,7 @@ pub(super) fn enemy_ai(
                             let d = (aim_point - muzzle).normalize_or_zero();
                             spawn_enemy_bullet_ex(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d * 12.0,
@@ -607,6 +632,7 @@ pub(super) fn enemy_ai(
                             });
                             fx::spawn_tracer(
                                 &mut commands,
+                                &mut fx,
                                 &assets,
                                 eye,
                                 p_eye,
@@ -682,6 +708,7 @@ pub(super) fn enemy_ai(
                             let d = (aim_point - muzzle).normalize_or_zero();
                             spawn_enemy_bullet_ex(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d * 16.0,
@@ -734,6 +761,7 @@ pub(super) fn enemy_ai(
                             let d = (aim_point - muzzle).normalize_or_zero();
                             spawn_enemy_bullet(
                                 &mut commands,
+                                &mut bullets,
                                 &assets,
                                 muzzle,
                                 d * 24.0,
@@ -764,6 +792,7 @@ pub(super) fn enemy_ai(
                     let d = (aim_point - muzzle).normalize_or_zero();
                     spawn_enemy_bullet(
                         &mut commands,
+                        &mut bullets,
                         &assets,
                         muzzle,
                         d * 11.0,
@@ -861,7 +890,11 @@ pub(super) fn enemy_ai(
 
     if !woke.is_empty() {
         for (_, tf, mut en) in &mut enemies {
-            if !en.awake && woke.iter().any(|p| p.distance(tf.translation) < 14.0) {
+            if !en.awake
+                && woke
+                    .iter()
+                    .any(|p| p.distance_squared(tf.translation) < 196.0)
+            {
                 en.awake = true;
             }
         }
@@ -872,28 +905,31 @@ pub(super) fn enemy_separation(
     mut enemies: Query<(&mut Transform, &Enemy)>,
     level: Res<Level>,
     time: Res<Time>,
+    mut points: Local<Vec<(Vec3, f32)>>,
+    mut grid: Local<crate::spatial::SpatialGrid>,
 ) {
     let dt = time.delta_secs();
-    let snapshot: Vec<(Vec3, f32)> = enemies
-        .iter()
-        .map(|(t, e)| (t.translation, e.radius))
-        .collect();
+    points.clear();
+    points.extend(enemies.iter().map(|(t, e)| (t.translation, e.radius)));
+    grid.build(&points);
+    let kick = (dt * 8.0).min(1.0) * 0.5;
     for (i, (mut tf, en)) in enemies.iter_mut().enumerate() {
         let mut push = Vec3::ZERO;
-        for (j, (p, r)) in snapshot.iter().enumerate() {
+        let origin = tf.translation;
+        grid.for_neighbors(origin, 1, |j, p, r| {
             if i == j {
-                continue;
+                return;
             }
-            let d = horizontal(tf.translation - *p);
+            let d = horizontal(origin - p);
             let reach = en.radius + r;
-            let len = d.length();
-            if len < reach && len > 0.001 {
+            let len_sq = d.length_squared();
+            if len_sq < reach * reach && len_sq > 0.000001 {
+                let len = len_sq.sqrt();
                 push += d / len * (reach - len);
             }
-        }
+        });
         if push != Vec3::ZERO {
-            let delta = push * (dt * 8.0).min(1.0) * 0.5;
-            let (moved, _) = level.slide_move(tf.translation, delta, en.radius);
+            let (moved, _) = level.slide_move(origin, push * kick, en.radius);
             tf.translation = moved;
         }
     }

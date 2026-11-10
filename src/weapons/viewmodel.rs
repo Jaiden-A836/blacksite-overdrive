@@ -347,13 +347,20 @@ pub(super) fn viewmodel_anim(
     tf.rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll);
 
     for (mut gtf, mut gvis) in &mut guns {
-        *gvis = if punching {
+        let vis = if punching {
             Visibility::Hidden
         } else {
             Visibility::Inherited
         };
-        gtf.rotation = Quat::IDENTITY;
-        gtf.translation = Vec3::ZERO;
+        if *gvis != vis {
+            *gvis = vis;
+        }
+        if gtf.rotation != Quat::IDENTITY {
+            gtf.rotation = Quat::IDENTITY;
+        }
+        if gtf.translation != Vec3::ZERO {
+            gtf.translation = Vec3::ZERO;
+        }
     }
 
     for (mut htf, mut hvis) in &mut hands {
@@ -393,19 +400,27 @@ pub(super) fn viewmodel_anim(
     }
 
     for (mut vis, mut ftf) in &mut flashes {
-        *vis = if cam_fx.muzzle > 0.4 && !punching {
+        let show = if cam_fx.muzzle > 0.4 && !punching {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
-        ftf.rotation = Quat::from_rotation_z(t * 40.0);
-        ftf.scale = Vec3::splat(0.12 + cam_fx.muzzle * 0.22);
+        if *vis != show {
+            *vis = show;
+        }
+        if show != Visibility::Hidden {
+            ftf.rotation = Quat::from_rotation_z(t * 40.0);
+            ftf.scale = Vec3::splat(0.12 + cam_fx.muzzle * 0.22);
+        }
     }
     for mut light in &mut lights {
-        light.intensity = if punching {
+        let intensity = if punching {
             0.0
         } else {
             cam_fx.muzzle * 1_100_000.0
         };
+        if (light.intensity - intensity).abs() > 2_000.0 {
+            light.intensity = intensity;
+        }
     }
 }

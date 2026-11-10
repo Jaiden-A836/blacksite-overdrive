@@ -565,7 +565,10 @@ fn camera_rig(
     if let Projection::Perspective(p) = proj.as_mut() {
         let current = p.fov.to_degrees();
         let next = current + (fov - current) * (12.0 * dt).min(1.0);
-        p.fov = next.to_radians();
+        let next = next.to_radians();
+        if (p.fov - next).abs() > 0.0008 {
+            p.fov = next;
+        }
     }
 }
 

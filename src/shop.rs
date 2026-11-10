@@ -196,6 +196,7 @@ pub fn spawn_shop_good(
 #[allow(clippy::too_many_arguments)]
 pub fn buy_good(
     commands: &mut Commands,
+    fx: &mut crate::fx::FxPool,
     assets: &GameAssets,
     entity: Entity,
     good: &ShopGood,
@@ -250,6 +251,7 @@ pub fn buy_good(
     sfx.write(PlaySfx::ui(Sfx::Pickup));
     fx::burst(
         commands,
+        fx,
         assets,
         &assets.gold,
         pos,
@@ -268,6 +270,7 @@ pub fn buy_good(
 #[allow(clippy::too_many_arguments)]
 fn shop_purchase(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     input: Res<PlayerInput>,
     mut upgrades: ResMut<Upgrades>,
@@ -300,6 +303,7 @@ fn shop_purchase(
     };
     buy_good(
         &mut commands,
+        &mut fx,
         &assets,
         e,
         good,

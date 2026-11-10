@@ -208,6 +208,7 @@ pub(crate) fn compose_encounter(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_arena_wave(
     commands: &mut Commands,
+    fx: &mut crate::fx::FxPool,
     assets: &GameAssets,
     sprites: &EnemySprites,
     materials: &mut Assets<StandardMaterial>,
@@ -254,6 +255,7 @@ pub(crate) fn spawn_arena_wave(
         );
         crate::fx::burst(
             commands,
+            fx,
             assets,
             burst_mat,
             p + Vec3::Y,

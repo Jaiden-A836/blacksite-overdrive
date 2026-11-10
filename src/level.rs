@@ -109,6 +109,33 @@ pub fn cell_center(x: i32, z: i32) -> Vec3 {
     Vec3::new((x as f32 + 0.5) * CELL, 0.0, (z as f32 + 0.5) * CELL)
 }
 
+fn ray_aabb(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3, t0: f32, t1: f32) -> Option<f32> {
+    let mut near = t0;
+    let mut far = t1;
+    for i in 0..3 {
+        let o = origin[i];
+        let d = dir[i];
+        if d.abs() < 1e-8 {
+            if o < min[i] || o > max[i] {
+                return None;
+            }
+            continue;
+        }
+        let inv = 1.0 / d;
+        let mut t_near = (min[i] - o) * inv;
+        let mut t_far = (max[i] - o) * inv;
+        if t_near > t_far {
+            std::mem::swap(&mut t_near, &mut t_far);
+        }
+        near = near.max(t_near);
+        far = far.min(t_far);
+        if near > far {
+            return None;
+        }
+    }
+    (near <= t1 && far >= t0).then_some(near.max(t0))
+}
+
 const COVER_INSET: f32 = 0.2;
 
 impl Level {
@@ -232,27 +259,108 @@ impl Level {
         None
     }
 
-    /// Distance along a ray to the first solid point, or `max` if clear.
+    /// Distance along a unit ray to the first solid point, or `max` if clear.
+    /// Grid DDA: one test per crossed cell instead of a fixed world-space step.
     pub fn ray(&self, origin: Vec3, dir: Vec3, max: f32) -> f32 {
-        let step = 0.25;
-        let mut t = 0.0;
-        while t < max {
-            let next = (t + step).min(max);
-            if self.point_solid(origin + dir * next) {
-                let (mut lo, mut hi) = (t, next);
-                for _ in 0..6 {
-                    let mid = (lo + hi) * 0.5;
-                    if self.point_solid(origin + dir * mid) {
-                        hi = mid;
-                    } else {
-                        lo = mid;
-                    }
-                }
-                return lo;
-            }
-            t = next;
+        if max <= 0.0 || self.point_solid(origin) {
+            return 0.0;
         }
-        max
+        let mut limit = max;
+        if dir.y > 1e-8 {
+            let t_ceil = (WALL_H - origin.y) / dir.y;
+            if t_ceil >= 0.0 {
+                limit = limit.min(t_ceil);
+            }
+        } else if dir.y < -1e-8 {
+            let t_floor = (0.0 - origin.y) / dir.y;
+            if t_floor >= 0.0 {
+                limit = limit.min(t_floor);
+            }
+        } else if origin.y <= 0.0 || origin.y >= WALL_H {
+            return 0.0;
+        }
+        if limit <= 0.0 {
+            return 0.0;
+        }
+
+        let mut cx = (origin.x / CELL).floor() as i32;
+        let mut cz = (origin.z / CELL).floor() as i32;
+        let step_x: i32 = if dir.x >= 0.0 { 1 } else { -1 };
+        let step_z: i32 = if dir.z >= 0.0 { 1 } else { -1 };
+        let inv_x = if dir.x.abs() > 1e-8 {
+            1.0 / dir.x.abs()
+        } else {
+            f32::INFINITY
+        };
+        let inv_z = if dir.z.abs() > 1e-8 {
+            1.0 / dir.z.abs()
+        } else {
+            f32::INFINITY
+        };
+        let mut t_max_x = if dir.x.abs() <= 1e-8 {
+            f32::INFINITY
+        } else if dir.x > 0.0 {
+            ((cx + 1) as f32 * CELL - origin.x) * inv_x
+        } else {
+            (origin.x - cx as f32 * CELL) * inv_x
+        };
+        let mut t_max_z = if dir.z.abs() <= 1e-8 {
+            f32::INFINITY
+        } else if dir.z > 0.0 {
+            ((cz + 1) as f32 * CELL - origin.z) * inv_z
+        } else {
+            (origin.z - cz as f32 * CELL) * inv_z
+        };
+        let t_delta_x = CELL * inv_x;
+        let t_delta_z = CELL * inv_z;
+
+        let mut t_enter = 0.0;
+        for _ in 0..128 {
+            let t_exit = t_max_x.min(t_max_z).min(limit);
+            if t_exit >= t_enter {
+                if let Some(hit) = self.cell_span_hit(origin, dir, cx, cz, t_enter, t_exit) {
+                    return hit;
+                }
+            }
+            if t_exit >= limit - 1e-4 {
+                return limit;
+            }
+            if t_max_x <= t_max_z {
+                cx += step_x;
+                t_enter = t_max_x;
+                t_max_x += t_delta_x;
+            } else {
+                cz += step_z;
+                t_enter = t_max_z;
+                t_max_z += t_delta_z;
+            }
+        }
+        limit
+    }
+
+    fn cell_span_hit(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        cx: i32,
+        cz: i32,
+        t0: f32,
+        t1: f32,
+    ) -> Option<f32> {
+        match self.tile(cx, cz) {
+            Tile::Wall | Tile::Door => Some(t0.max(0.0)),
+            t @ (Tile::Cover | Tile::Platform) => {
+                let (top, inset) = Self::obstacle_inset(t)?;
+                let min = Vec3::new(cx as f32 * CELL + inset, 0.0, cz as f32 * CELL + inset);
+                let max = Vec3::new(
+                    (cx + 1) as f32 * CELL - inset,
+                    top,
+                    (cz + 1) as f32 * CELL - inset,
+                );
+                ray_aabb(origin, dir, min, max, t0, t1)
+            }
+            _ => None,
+        }
     }
 
     pub fn los(&self, a: Vec3, b: Vec3) -> bool {
@@ -284,11 +392,26 @@ impl Level {
 
     /// Breadth-first distance (in cells) from `target` over walkable tiles. `u16::MAX` means unreachable.
     pub fn flow_field(&self, target: (i32, i32)) -> Vec<u16> {
-        let mut dist = vec![u16::MAX; (self.w * self.h) as usize];
-        let Some(start) = self.idx(target.0, target.1) else {
-            return dist;
-        };
+        let mut dist = Vec::new();
         let mut queue = VecDeque::new();
+        self.flow_field_into(target, &mut dist, &mut queue);
+        dist
+    }
+
+    /// Same as [`Self::flow_field`], writing into caller-owned buffers.
+    pub fn flow_field_into(
+        &self,
+        target: (i32, i32),
+        dist: &mut Vec<u16>,
+        queue: &mut VecDeque<(i32, i32)>,
+    ) {
+        let n = (self.w * self.h) as usize;
+        dist.clear();
+        dist.resize(n, u16::MAX);
+        queue.clear();
+        let Some(start) = self.idx(target.0, target.1) else {
+            return;
+        };
         dist[start] = 0;
         queue.push_back(target);
         while let Some((x, z)) = queue.pop_front() {
@@ -316,7 +439,6 @@ impl Level {
                 }
             }
         }
-        dist
     }
 
     /// Best neighbouring cell to step toward the field's target.
@@ -406,6 +528,51 @@ mod tests {
         let start = level.rooms[0].center() + Vec3::Y * 1.5;
         assert!(level.ray(start, Vec3::X, 500.0) < 500.0);
         assert!(!level.point_solid(start));
+    }
+
+    #[test]
+    fn dda_matches_marched_rays() {
+        fn march(level: &Level, origin: Vec3, dir: Vec3, max: f32) -> f32 {
+            let step = 0.25;
+            let mut t = 0.0;
+            while t < max {
+                let next = (t + step).min(max);
+                if level.point_solid(origin + dir * next) {
+                    let (mut lo, mut hi) = (t, next);
+                    for _ in 0..6 {
+                        let mid = (lo + hi) * 0.5;
+                        if level.point_solid(origin + dir * mid) {
+                            hi = mid;
+                        } else {
+                            lo = mid;
+                        }
+                    }
+                    return lo;
+                }
+                t = next;
+            }
+            max
+        }
+
+        let mut rng = StdRng::seed_from_u64(11);
+        let level = generate(4, 2, &mut rng);
+        let origin = level.rooms[0].center() + Vec3::Y * 1.6;
+        let dirs = [
+            Vec3::X,
+            Vec3::NEG_X,
+            Vec3::Z,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::new(1.0, 0.2, 0.4).normalize(),
+            Vec3::new(-0.6, -0.15, 0.8).normalize(),
+            Vec3::new(0.2, 0.0, -1.0).normalize(),
+        ];
+        for dir in dirs {
+            let a = level.ray(origin, dir, 40.0);
+            let b = march(&level, origin, dir, 40.0);
+            assert!((a - b).abs() < 0.45, "ray {a} vs march {b} along {dir:?}");
+        }
     }
 
     #[test]

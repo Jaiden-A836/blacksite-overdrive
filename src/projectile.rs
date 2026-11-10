@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use crate::assets::GameAssets;
 use crate::core::{
-    Explode, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim, PLAYER_RADIUS,
+    AppState, Boot, Explode, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim,
+    PLAYER_RADIUS,
 };
 use crate::doors::Door;
 use crate::enemy::Enemy;
@@ -12,6 +13,20 @@ use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::progression::Upgrades;
 use crate::props::Prop;
+
+const POOL_PROJECTILES: usize = 80;
+
+#[derive(Component)]
+struct PooledProjectile;
+
+/// Reused bullet and rocket entities. Overflow shots still spawn normally.
+#[derive(Resource, Default)]
+pub struct ProjectilePool {
+    pub pending_recycle: bool,
+    ready: bool,
+    all: Vec<Entity>,
+    free: Vec<Entity>,
+}
 
 #[derive(Component)]
 pub struct Projectile {
@@ -26,10 +41,57 @@ pub struct Projectile {
     pub parryable: bool,
     /// Was returned by a player parry — kills count as style Parry.
     pub parried: bool,
+    trail: f32,
 }
 
+impl Projectile {
+    fn dormant() -> Self {
+        Self {
+            vel: Vec3::ZERO,
+            damage: 0.0,
+            from_player: true,
+            life: 0.0,
+            rocket: false,
+            bfg: false,
+            size: 0.1,
+            parryable: false,
+            parried: false,
+            trail: 0.0,
+        }
+    }
+}
+
+fn place_projectile(
+    commands: &mut Commands,
+    pool: &mut ProjectilePool,
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    transform: Transform,
+    projectile: Projectile,
+) {
+    if let Some(entity) = pool.free.pop() {
+        commands.entity(entity).insert((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            transform,
+            projectile,
+            Visibility::Inherited,
+        ));
+        return;
+    }
+    commands.spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        transform,
+        projectile,
+        LevelEntity,
+    ));
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_enemy_bullet(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     vel: Vec3,
@@ -37,13 +99,16 @@ pub fn spawn_enemy_bullet(
     size: f32,
     material: Handle<StandardMaterial>,
 ) {
-    spawn_enemy_bullet_ex(commands, assets, pos, vel, damage, size, material, false);
+    spawn_enemy_bullet_ex(
+        commands, pool, assets, pos, vel, damage, size, material, false,
+    );
 }
 
 /// Enemy projectile; set `parryable` for fist-deflectable heavy bolts.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_enemy_bullet_ex(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     vel: Vec3,
@@ -52,9 +117,11 @@ pub fn spawn_enemy_bullet_ex(
     material: Handle<StandardMaterial>,
     parryable: bool,
 ) {
-    commands.spawn((
-        Mesh3d(assets.sphere.clone()),
-        MeshMaterial3d(material),
+    place_projectile(
+        commands,
+        pool,
+        assets.sphere.clone(),
+        material,
         Transform::from_translation(pos).with_scale(Vec3::splat(size * 2.0)),
         Projectile {
             vel,
@@ -66,24 +133,26 @@ pub fn spawn_enemy_bullet_ex(
             size,
             parryable,
             parried: false,
+            trail: 0.0,
         },
-        LevelEntity,
-    ));
+    );
 }
 
 pub fn spawn_rocket(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
 ) {
-    spawn_player_rocket(commands, assets, pos, dir, damage, 42.0, 0.25, false);
+    spawn_player_rocket(commands, pool, assets, pos, dir, damage, 42.0, 0.25, false);
 }
 
 /// Lobbed core / UGL grenade — slower, arcing slightly via reduced speed.
 pub fn spawn_grenade(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     dir: Vec3,
@@ -92,22 +161,24 @@ pub fn spawn_grenade(
     let mut d = dir.normalize_or_zero();
     d.y = (d.y + 0.22).clamp(-0.4, 0.65);
     d = d.normalize_or_zero();
-    spawn_player_rocket(commands, assets, pos, d, damage, 22.0, 0.2, false);
+    spawn_player_rocket(commands, pool, assets, pos, d, damage, 22.0, 0.2, false);
 }
 
 pub fn spawn_micro_rocket(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
 ) {
-    spawn_player_rocket(commands, assets, pos, dir, damage, 36.0, 0.14, false);
+    spawn_player_rocket(commands, pool, assets, pos, dir, damage, 36.0, 0.14, false);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_player_rocket(
     commands: &mut Commands,
+    pool: &mut ProjectilePool,
     assets: &GameAssets,
     pos: Vec3,
     dir: Vec3,
@@ -123,17 +194,19 @@ fn spawn_player_rocket(
         } else {
             Vec3::new(size * 0.7, size * 0.7, size * 2.2)
         });
-    commands.spawn((
-        Mesh3d(if bfg {
+    place_projectile(
+        commands,
+        pool,
+        if bfg {
             assets.sphere.clone()
         } else {
             assets.cube.clone()
-        }),
-        MeshMaterial3d(if bfg {
+        },
+        if bfg {
             assets.green.clone()
         } else {
             assets.gold.clone()
-        }),
+        },
         transform,
         Projectile {
             vel: dir * speed,
@@ -145,9 +218,9 @@ fn spawn_player_rocket(
             size,
             parryable: false,
             parried: false,
+            trail: 0.0,
         },
-        LevelEntity,
-    ));
+    );
 }
 
 pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: Vec3, damage: f32) {
@@ -175,6 +248,7 @@ pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: V
             size: 0.55,
             parryable: false,
             parried: false,
+            trail: 0.0,
         },
         LevelEntity,
     ));
@@ -188,27 +262,79 @@ pub fn cylinder_contains(center: Vec3, radius: f32, height: f32, p: Vec3, pad: f
         && p.y < center.y + height + pad
 }
 
+#[derive(Default)]
+struct ProjScratch {
+    bodies: Vec<(Entity, Vec3, f32, f32)>,
+    points: Vec<(Vec3, f32)>,
+    grid: crate::spatial::SpatialGrid,
+}
+
+fn retire_projectile(
+    commands: &mut Commands,
+    pool: &mut ProjectilePool,
+    entity: Entity,
+    proj: &mut Projectile,
+    pooled: bool,
+) {
+    if pooled {
+        *proj = Projectile::dormant();
+        commands.entity(entity).insert(Visibility::Hidden);
+        pool.free.push(entity);
+    } else {
+        commands.entity(entity).despawn();
+    }
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn projectile_update(
     mut commands: Commands,
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
+    mut pool: ResMut<ProjectilePool>,
+    mut fx_pool: ResMut<fx::FxPool>,
     mut gore: ResMut<GoreBudget>,
     mut explosions: EventWriter<Explode>,
     mut hits: EventWriter<Hit>,
     mut player_hits: EventWriter<PlayerHit>,
-    mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
+    mut projectiles: Query<(
+        Entity,
+        &mut Transform,
+        &mut Projectile,
+        Option<&PooledProjectile>,
+    )>,
     player: Query<&Transform, (With<Player>, Without<Projectile>)>,
     enemies: Query<(Entity, &Transform, &Enemy), Without<Projectile>>,
     props: Query<(Entity, &Transform, &Prop), (Without<Projectile>, Without<Enemy>)>,
+    mut scratch: Local<ProjScratch>,
 ) {
     let dt = time.delta_secs();
     let ptf = player.single().ok();
-    for (entity, mut tf, mut proj) in &mut projectiles {
+    scratch.bodies.clear();
+    scratch.points.clear();
+    for (e, tf, en) in &enemies {
+        scratch
+            .bodies
+            .push((e, tf.translation, en.radius, en.height));
+        scratch.points.push((tf.translation, en.radius));
+    }
+    {
+        let ProjScratch { points, grid, .. } = &mut *scratch;
+        grid.build(points);
+    }
+    for (entity, mut tf, mut proj, pooled) in &mut projectiles {
+        if proj.life <= 0.0 {
+            continue;
+        }
         proj.life -= dt;
         if proj.life <= 0.0 {
-            commands.entity(entity).despawn();
+            retire_projectile(
+                &mut commands,
+                &mut pool,
+                entity,
+                &mut proj,
+                pooled.is_some(),
+            );
             continue;
         }
         let steps = 3;
@@ -226,12 +352,23 @@ fn projectile_update(
             }
             tf.translation = next;
             if proj.from_player {
-                for (e, etf, en) in &enemies {
-                    if cylinder_contains(etf.translation, en.radius, en.height, next, 0.2) {
-                        impact = true;
-                        hit_enemy = Some((e, etf.translation + Vec3::Y * en.height * 0.5));
-                        break;
-                    }
+                let found = {
+                    let ProjScratch { bodies, grid, .. } = &mut *scratch;
+                    let mut found = None;
+                    grid.for_neighbors(next, 2, |i, pos, radius| {
+                        if found.is_some() {
+                            return;
+                        }
+                        let (_, _, _, height) = bodies[i];
+                        if cylinder_contains(pos, radius, height, next, 0.2) {
+                            found = Some((bodies[i].0, pos + Vec3::Y * height * 0.5));
+                        }
+                    });
+                    found
+                };
+                if let Some(hit) = found {
+                    impact = true;
+                    hit_enemy = Some(hit);
                 }
                 if hit_enemy.is_none() {
                     for (e, ptf, p) in &props {
@@ -255,7 +392,13 @@ fn projectile_update(
                         from: tf.translation - step * 3.0,
                         knock: 0.0,
                     });
-                    commands.entity(entity).despawn();
+                    retire_projectile(
+                        &mut commands,
+                        &mut pool,
+                        entity,
+                        &mut proj,
+                        pooled.is_some(),
+                    );
                     impact = false;
                     break;
                 }
@@ -265,8 +408,13 @@ fn projectile_update(
             }
         }
         if proj.rocket {
+            proj.trail -= dt;
+        }
+        if proj.rocket && proj.life > 0.0 && proj.trail <= 0.0 {
+            proj.trail = 0.05;
             fx::burst(
                 &mut commands,
+                &mut fx_pool,
                 &assets,
                 &assets.smoke,
                 tf.translation,
@@ -280,6 +428,7 @@ fn projectile_update(
             );
             fx::burst(
                 &mut commands,
+                &mut fx_pool,
                 &assets,
                 &assets.fire,
                 tf.translation,
@@ -307,6 +456,7 @@ fn projectile_update(
                 if world_hit {
                     fx::spawn_impact_decal(
                         &mut commands,
+                        &mut fx_pool,
                         &assets,
                         &level,
                         &mut gore,
@@ -332,6 +482,7 @@ fn projectile_update(
                 });
                 fx::burst(
                     &mut commands,
+                    &mut fx_pool,
                     &assets,
                     &assets.red,
                     point,
@@ -360,6 +511,7 @@ fn projectile_update(
             } else if world_hit {
                 fx::spawn_impact_decal(
                     &mut commands,
+                    &mut fx_pool,
                     &assets,
                     &level,
                     &mut gore,
@@ -369,6 +521,7 @@ fn projectile_update(
                 );
                 fx::burst(
                     &mut commands,
+                    &mut fx_pool,
                     &assets,
                     &assets.debris,
                     tf.translation,
@@ -381,7 +534,13 @@ fn projectile_update(
                     false,
                 );
             }
-            commands.entity(entity).despawn();
+            retire_projectile(
+                &mut commands,
+                &mut pool,
+                entity,
+                &mut proj,
+                pooled.is_some(),
+            );
         }
     }
 }
@@ -498,11 +657,58 @@ fn resolve_explosions(
     }
 }
 
+fn maintain_projectiles(
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    mut pool: ResMut<ProjectilePool>,
+    mut slots: Query<(&mut Visibility, &mut Projectile, &mut Transform), With<PooledProjectile>>,
+) {
+    if !pool.ready {
+        for _ in 0..POOL_PROJECTILES {
+            let entity = commands
+                .spawn((
+                    PooledProjectile,
+                    Mesh3d(assets.sphere.clone()),
+                    MeshMaterial3d(assets.red.clone()),
+                    Transform::from_xyz(0.0, -40.0, 0.0),
+                    Visibility::Hidden,
+                    Projectile::dormant(),
+                ))
+                .id();
+            pool.all.push(entity);
+            pool.free.push(entity);
+        }
+        pool.ready = true;
+        pool.pending_recycle = false;
+        return;
+    }
+    if !pool.pending_recycle {
+        return;
+    }
+    pool.pending_recycle = false;
+    for &entity in &pool.all {
+        if let Ok((mut vis, mut proj, mut tf)) = slots.get_mut(entity) {
+            *vis = Visibility::Hidden;
+            *proj = Projectile::dormant();
+            tf.translation.y = -40.0;
+        }
+    }
+    let all = pool.all.clone();
+    pool.free = all;
+}
+
+fn recycle_projectiles_on_exit(mut pool: ResMut<ProjectilePool>) {
+    pool.pending_recycle = true;
+}
+
 pub struct ProjectilePlugin;
 
 impl Plugin for ProjectilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, projectile_update.in_set(Sim::Combat))
+        app.init_resource::<ProjectilePool>()
+            .add_systems(Update, maintain_projectiles.in_set(Boot::Recycle))
+            .add_systems(OnExit(AppState::Run), recycle_projectiles_on_exit)
+            .add_systems(Update, projectile_update.in_set(Sim::Combat))
             .add_systems(Update, resolve_explosions.in_set(Sim::Resolve));
     }
 }

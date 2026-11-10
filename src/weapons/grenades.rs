@@ -229,6 +229,7 @@ pub(super) struct ThrownGrenade {
     /// Cluster bomblet — no further submunitions.
     bomblet: bool,
     size: f32,
+    trail: f32,
 }
 
 pub(super) fn grenade_handling(
@@ -368,6 +369,7 @@ fn spawn_thrown_grenade(
             stuck: false,
             bomblet,
             size,
+            trail: 0.0,
         },
         LevelEntity,
     ));
@@ -396,6 +398,7 @@ mod tests {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn grenade_update(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
@@ -427,6 +430,7 @@ pub(super) fn grenade_update(
         if nade.stuck {
             fx::burst(
                 &mut commands,
+                &mut fx,
                 &assets,
                 &assets.spark,
                 tf.translation,
@@ -526,19 +530,24 @@ pub(super) fn grenade_update(
             }
         }
 
-        fx::burst(
-            &mut commands,
-            &assets,
-            &assets.smoke,
-            tf.translation,
-            -nade.vel.normalize_or_zero(),
-            1,
-            1.2,
-            0.12,
-            0.35,
-            -0.2,
-            false,
-        );
+        nade.trail -= dt;
+        if nade.vel.length_squared() > 0.8 && nade.trail <= 0.0 {
+            nade.trail = 0.06;
+            fx::burst(
+                &mut commands,
+                &mut fx,
+                &assets,
+                &assets.smoke,
+                tf.translation,
+                -nade.vel.normalize_or_zero(),
+                1,
+                1.2,
+                0.12,
+                0.35,
+                -0.2,
+                false,
+            );
+        }
     }
 
     for (entity, pos, kind, damage, radius, force, spawn_cluster) in detonate {
@@ -552,6 +561,7 @@ pub(super) fn grenade_update(
         });
         fx::spawn_impact_decal(
             &mut commands,
+            &mut fx,
             &assets,
             &level,
             &mut gore,

@@ -11,6 +11,8 @@ pub use spawn::spawn_enemy;
 pub use spec::kind_name;
 pub use sprite::EnemySprites;
 
+use std::collections::VecDeque;
+
 use bevy::prelude::*;
 
 use crate::core::{EnemyKind, Sim};
@@ -68,6 +70,7 @@ pub struct PlayerField {
     pub data: Vec<u16>,
     pub cell: (i32, i32),
     pub timer: f32,
+    pub queue: VecDeque<(i32, i32)>,
 }
 
 pub struct EnemyPlugin;

@@ -43,6 +43,13 @@ pub enum Sim {
     Camera,
 }
 
+/// Floor build, then pool recycle, both before the playing simulation.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Boot {
+    Generate,
+    Recycle,
+}
+
 pub fn playing(phase: Option<Res<State<Phase>>>, level: Option<Res<crate::level::Level>>) -> bool {
     level.is_some() && phase.is_some_and(|p| *p.get() == Phase::Playing)
 }

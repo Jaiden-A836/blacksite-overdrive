@@ -81,6 +81,7 @@ pub fn spawn_door(
 #[allow(clippy::too_many_arguments)]
 fn door_hits(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     mut level: ResMut<Level>,
     mut hits: EventReader<Hit>,
@@ -98,6 +99,7 @@ fn door_hits(
         door.hp -= hit.damage;
         fx::burst(
             &mut commands,
+            &mut fx,
             &assets,
             &assets.spark,
             hit.point,
@@ -123,6 +125,7 @@ fn door_hits(
         sfx.write(PlaySfx::at(Sfx::Explosion, pos));
         fx::burst(
             &mut commands,
+            &mut fx,
             &assets,
             &assets.debris,
             pos,

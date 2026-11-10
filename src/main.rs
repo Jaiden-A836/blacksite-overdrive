@@ -16,6 +16,7 @@ mod projectile;
 mod props;
 mod render;
 mod shop;
+mod spatial;
 mod ui;
 mod weapons;
 
@@ -28,8 +29,8 @@ use bevy::render::RenderPlugin as BevyRenderPlugin;
 use bevy::window::PresentMode;
 
 use crate::core::{
-    playing, AppState, BotMode, CameraFx, Explode, GameCamera, Hit, Kill, Noise, Phase, PlaySfx,
-    PlayerHit, RunStats, Settings, Sim, Vitals,
+    playing, AppState, Boot, BotMode, CameraFx, Explode, GameCamera, Hit, Kill, Noise, Phase,
+    PlaySfx, PlayerHit, RunStats, Settings, Sim, Vitals,
 };
 use crate::render::Ps2PostSettings;
 
@@ -100,6 +101,8 @@ fn main() {
     .add_event::<Kill>()
     .add_event::<PlaySfx>()
     .add_event::<Noise>()
+    .configure_sets(Update, Boot::Generate.before(Boot::Recycle))
+    .configure_sets(Update, Boot::Recycle.before(Sim::Input))
     .configure_sets(
         Update,
         (

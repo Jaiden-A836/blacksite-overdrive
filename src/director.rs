@@ -13,13 +13,13 @@ use rand::{Rng, SeedableRng};
 use crate::assets::{glow, matte, GameAssets};
 use crate::audio::{self, Music, Sfx, SoundBank};
 use crate::core::{
-    AppState, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunStats,
+    AppState, Boot, CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunStats,
     Settings, Sim, CELL,
 };
 use crate::doors::spawn_door;
 use crate::enemy::{spawn_enemy, Enemy, EnemySprites, PlayerField};
 use crate::fx::GoreBudget;
-use crate::level::{self, cell_center, Level, RoomKind, THEMES};
+use crate::level::{self, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
@@ -75,6 +75,9 @@ struct GenEnv<'w> {
     up: Res<'w, Upgrades>,
     wallet: ResMut<'w, Wallet>,
     sprites: Res<'w, EnemySprites>,
+    gore: ResMut<'w, GoreBudget>,
+    fx_pool: ResMut<'w, crate::fx::FxPool>,
+    proj_pool: ResMut<'w, crate::projectile::ProjectilePool>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -86,7 +89,6 @@ fn generate_floor(
     mut stats: ResMut<RunStats>,
     progress: Res<Progress>,
     mut floor_state: ResMut<FloorState>,
-    mut gore: ResMut<GoreBudget>,
     mut env: GenEnv,
     mut camera: Query<&mut DistanceFog, With<GameCamera>>,
     mut player: Query<(&mut Transform, &mut Player)>,
@@ -103,7 +105,9 @@ fn generate_floor(
     for e in &old {
         commands.entity(e).despawn();
     }
-    gore.decals.clear();
+    env.gore.decals.clear();
+    env.fx_pool.pending_recycle = true;
+    env.proj_pool.pending_recycle = true;
     stats.floor += 1;
     let floor = stats.floor;
     stats.floor_kills = 0;
@@ -139,39 +143,6 @@ fn generate_floor(
     let ceil_mat = crate::render::retro_textured(ceil_tex, 0.2, 0.85);
     let lamp_color = Color::srgb(theme.lamp[0], theme.lamp[1], theme.lamp[2]);
     let lamp_mat = glow(&mut env.materials, lamp_color);
-    for (mesh, mat) in [
-        (built.walls, wall_mat),
-        (built.floor, floor_mat),
-        (built.ceiling, ceil_mat),
-    ] {
-        commands.spawn((
-            Mesh3d(env.meshes.add(mesh)),
-            MeshMaterial3d(env.retro.add(mat)),
-            Transform::default(),
-            LevelEntity,
-        ));
-    }
-    commands.spawn((
-        Mesh3d(env.meshes.add(built.lamps)),
-        MeshMaterial3d(lamp_mat),
-        Transform::default(),
-        LevelEntity,
-    ));
-
-    let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
-    env.clear.0 = fog;
-    env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
-    // High ambient floor — Ultrakill arenas never collapse to pitch black.
-    env.ambient.brightness = 1_050.0;
-    if let Ok(mut f) = camera.single_mut() {
-        f.color = fog;
-        f.falloff = FogFalloff::Linear {
-            start: 48.0,
-            end: theme.fog_end,
-        };
-    }
-
-    // Cover crates and raised parkour platforms.
     let cover_mat = matte(
         &mut env.materials,
         Color::srgb(theme.cover[0], theme.cover[1], theme.cover[2]),
@@ -188,51 +159,47 @@ fn generate_floor(
         &mut env.materials,
         Color::srgb(theme.trim[0], theme.trim[1], theme.trim[2]),
     );
-    for z in 0..level.h {
-        for x in 0..level.w {
-            let tile = level.tile(x, z);
-            if tile == level::Tile::Cover {
-                let c = cell_center(x, z);
-                commands
-                    .spawn((
-                        Mesh3d(assets.cube.clone()),
-                        MeshMaterial3d(cover_mat.clone()),
-                        Transform::from_xyz(c.x, crate::core::COVER_H * 0.5, c.z)
-                            .with_scale(Vec3::new(CELL - 0.4, crate::core::COVER_H, CELL - 0.4)),
-                        LevelEntity,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(trim_mat.clone()),
-                            Transform::from_xyz(0.0, 0.5, 0.0)
-                                .with_scale(Vec3::new(1.02, 0.06, 1.02)),
-                        ));
-                    });
-            } else if tile == level::Tile::Platform {
-                let c = cell_center(x, z);
-                let h = crate::core::PLATFORM_H;
-                commands
-                    .spawn((
-                        Mesh3d(assets.cube.clone()),
-                        MeshMaterial3d(platform_mat.clone()),
-                        Transform::from_xyz(c.x, h * 0.5, c.z).with_scale(Vec3::new(
-                            CELL - 0.15,
-                            h,
-                            CELL - 0.15,
-                        )),
-                        LevelEntity,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(trim_mat.clone()),
-                            Transform::from_xyz(0.0, 0.48, 0.0)
-                                .with_scale(Vec3::new(1.04, 0.05, 1.04)),
-                        ));
-                    });
-            }
+    for chunk in built.chunks {
+        for (mesh, mat) in [
+            (chunk.walls, wall_mat.clone()),
+            (chunk.floor, floor_mat.clone()),
+            (chunk.ceiling, ceil_mat.clone()),
+        ] {
+            let Some(mesh) = mesh else { continue };
+            commands.spawn((
+                Mesh3d(env.meshes.add(mesh)),
+                MeshMaterial3d(env.retro.add(mat)),
+                Transform::default(),
+                LevelEntity,
+            ));
         }
+        for (mesh, mat) in [
+            (chunk.lamps, lamp_mat.clone()),
+            (chunk.cover, cover_mat.clone()),
+            (chunk.platform, platform_mat.clone()),
+            (chunk.trim, trim_mat.clone()),
+        ] {
+            let Some(mesh) = mesh else { continue };
+            commands.spawn((
+                Mesh3d(env.meshes.add(mesh)),
+                MeshMaterial3d(mat),
+                Transform::default(),
+                LevelEntity,
+            ));
+        }
+    }
+
+    let fog = Color::srgb(theme.fog[0], theme.fog[1], theme.fog[2]);
+    env.clear.0 = fog;
+    env.ambient.color = Color::srgb(theme.ambient[0], theme.ambient[1], theme.ambient[2]);
+    // High ambient floor — Ultrakill arenas never collapse to pitch black.
+    env.ambient.brightness = 1_050.0;
+    if let Ok(mut f) = camera.single_mut() {
+        f.color = fog;
+        f.falloff = FogFalloff::Linear {
+            start: 48.0,
+            end: theme.fog_end,
+        };
     }
 
     lighting::spawn_level_lights(&mut commands, &level, theme);
@@ -565,6 +532,7 @@ fn generate_floor(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn floor_logic(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
@@ -621,6 +589,7 @@ fn floor_logic(
                 cam_fx.say("AMBUSH!");
                 encounters::spawn_arena_wave(
                     &mut commands,
+                    &mut fx,
                     &assets,
                     &sprites,
                     &mut materials,
@@ -641,6 +610,7 @@ fn floor_logic(
                     cam_fx.say("REINFORCEMENTS!");
                     encounters::spawn_arena_wave(
                         &mut commands,
+                        &mut fx,
                         &assets,
                         &sprites,
                         &mut materials,
@@ -687,7 +657,12 @@ impl Plugin for DirectorPlugin {
             .add_systems(OnEnter(AppState::Run), lifecycle::reset_run)
             .add_systems(OnExit(AppState::Run), lifecycle::cleanup_run)
             .add_systems(OnEnter(AppState::Restart), lifecycle::to_restart)
-            .add_systems(Update, generate_floor.run_if(in_state(AppState::Run)))
+            .add_systems(
+                Update,
+                generate_floor
+                    .run_if(in_state(AppState::Run))
+                    .in_set(Boot::Generate),
+            )
             .add_systems(Update, floor_logic.in_set(Sim::Resolve))
             .add_systems(
                 Update,

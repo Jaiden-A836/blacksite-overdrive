@@ -137,14 +137,18 @@ fn spawn_shop_root(commands: &mut Commands, coins: u32) {
 }
 
 pub fn shop_wallet_text(wallet: Res<Wallet>, mut q: Query<&mut Text, With<ShopWalletText>>) {
+    let next = format!("WALLET  {}c", wallet.coins);
     for mut t in &mut q {
-        t.0 = format!("WALLET  {}c", wallet.coins);
+        if t.0 != next {
+            t.0 = next.clone();
+        }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn shop_ui_buy(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     mut upgrades: ResMut<Upgrades>,
     mut wallet: ResMut<Wallet>,
@@ -172,6 +176,7 @@ pub fn shop_ui_buy(
         let entity = btn.0;
         buy_good(
             &mut commands,
+            &mut fx,
             &assets,
             entity,
             &good_copy,

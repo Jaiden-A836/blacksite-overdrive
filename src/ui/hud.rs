@@ -303,8 +303,29 @@ pub fn spawn_hud(mut commands: Commands) {
         });
 }
 
-fn set_bar(node: &mut Node, ratio: f32) {
-    node.width = Val::Percent((ratio.clamp(0.0, 1.0) * 100.0).round());
+fn set_bar(node: &mut Mut<Node>, ratio: f32) {
+    let width = Val::Percent((ratio.clamp(0.0, 1.0) * 100.0).round());
+    if node.width != width {
+        node.width = width;
+    }
+}
+
+fn write_text(text: &mut Mut<Text>, next: String) {
+    if text.0 != next {
+        text.0 = next;
+    }
+}
+
+fn write_text_color(color: &mut Mut<TextColor>, next: Color) {
+    if color.0 != next {
+        color.0 = next;
+    }
+}
+
+fn write_bg(color: &mut Mut<BackgroundColor>, next: Color) {
+    if color.0 != next {
+        color.0 = next;
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -328,19 +349,26 @@ pub fn hud_update(
     let Ok((ptf, pl)) = player.single() else {
         return;
     };
-    let alive = enemies.iter().count() as u32;
     let needed = (floor.total as f32 * 0.65).ceil() as u32;
-    let dead = floor.total.saturating_sub(alive);
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
     let def = kind.def();
     let slot = gear.arsenal.slots[kind.index()];
     let family = kind.family();
 
-    let nearest = enemies
-        .iter()
-        .map(|(t, e)| (horizontal(t.translation - ptf.translation), e.kind))
-        .min_by(|a, b| a.0.length().total_cmp(&b.0.length()));
+    let mut alive = 0u32;
+    let mut nearest: Option<(Vec3, crate::core::EnemyKind)> = None;
+    let mut nearest_d = f32::MAX;
+    for (t, e) in &enemies {
+        alive += 1;
+        let d = horizontal(t.translation - ptf.translation);
+        let len = d.length_squared();
+        if len < nearest_d {
+            nearest_d = len;
+            nearest = Some((d, e.kind));
+        }
+    }
+    let dead = floor.total.saturating_sub(alive);
     let near_good = goods
         .iter()
         .find(|(tf, _)| horizontal(tf.translation - ptf.translation).length() < 3.5);
@@ -433,34 +461,45 @@ pub fn hud_update(
 
     for (hud, mut text, mut color) in &mut texts {
         match *hud {
-            HudText::Sector => text.0 = format!("SECTOR {:02} // {theme}", stats.floor),
+            HudText::Sector => {
+                write_text(&mut text, format!("SECTOR {:02} // {theme}", stats.floor))
+            }
             HudText::Objective => {
                 if floor.is_shop {
-                    text.0 = format!("BLACK MARKET  ·  {}c wallet", wallet.coins);
-                    color.0 = AMBER;
+                    write_text(
+                        &mut text,
+                        format!("BLACK MARKET  ·  {}c wallet", wallet.coins),
+                    );
+                    write_text_color(&mut color, AMBER);
                 } else if floor.exit_open {
-                    text.0 = format!("EXIT OPEN  ·  hostiles left {alive}");
-                    color.0 = GREEN;
+                    write_text(&mut text, format!("EXIT OPEN  ·  hostiles left {alive}"));
+                    write_text_color(&mut color, GREEN);
                 } else {
-                    text.0 = format!("NEUTRALIZE  {dead}/{needed}  ·  remain {alive}");
-                    color.0 = AMBER;
+                    write_text(
+                        &mut text,
+                        format!("NEUTRALIZE  {dead}/{needed}  ·  remain {alive}"),
+                    );
+                    write_text_color(&mut color, AMBER);
                 }
             }
             HudText::Score => {
-                text.0 = format!("{:08}", stats.score);
-                color.0 = if combo.count > 4 { AMBER } else { GREEN };
+                write_text(&mut text, format!("{:08}", stats.score));
+                write_text_color(&mut color, if combo.count > 4 { AMBER } else { GREEN });
             }
             HudText::Combo => {
-                text.0 = if combo.count > 1 {
-                    format!("COMBO x{:.1}  ({})", combo.multiplier(), combo.count)
-                } else {
-                    "COMBO IDLE".to_string()
-                };
+                write_text(
+                    &mut text,
+                    if combo.count > 1 {
+                        format!("COMBO x{:.1}  ({})", combo.multiplier(), combo.count)
+                    } else {
+                        "COMBO IDLE".to_string()
+                    },
+                );
             }
-            HudText::Kills => text.0 = format!("KILLS   {}", stats.kills),
-            HudText::Time => text.0 = format!("TIME    {mins:02}:{secs:02}"),
-            HudText::Level => text.0 = format!("LEVEL   {}", progress.level),
-            HudText::Coins => text.0 = format!("COINS   {}", wallet.coins),
+            HudText::Kills => write_text(&mut text, format!("KILLS   {}", stats.kills)),
+            HudText::Time => write_text(&mut text, format!("TIME    {mins:02}:{secs:02}")),
+            HudText::Level => write_text(&mut text, format!("LEVEL   {}", progress.level)),
+            HudText::Coins => write_text(&mut text, format!("COINS   {}", wallet.coins)),
             HudText::WeaponName => {
                 let nade = gear.nades.kind();
                 let nade_count = gear.nades.slots[nade.index()].count;
@@ -471,42 +510,54 @@ pub fn hud_update(
                 } else {
                     "FIST"
                 };
-                text.0 = format!(
-                    "{}  [{}]\n{}  ·  {} x{}  holdG",
-                    def.name,
-                    family.name(),
-                    punch,
-                    nade.name(),
-                    nade_count
+                write_text(
+                    &mut text,
+                    format!(
+                        "{}  [{}]\n{}  ·  {} x{}  holdG",
+                        def.name,
+                        family.name(),
+                        punch,
+                        nade.name(),
+                        nade_count
+                    ),
                 );
             }
             HudText::Ammo => {
-                text.0 = ammo_line.clone();
-                color.0 = if slot.mag == 0 { RED } else { GREEN };
+                write_text(&mut text, ammo_line.clone());
+                write_text_color(&mut color, if slot.mag == 0 { RED } else { GREEN });
             }
-            HudText::Alt => text.0 = alt_line.clone(),
-            HudText::Dash => text.0 = dash.clone(),
+            HudText::Alt => write_text(&mut text, alt_line.clone()),
+            HudText::Dash => write_text(&mut text, dash.clone()),
             HudText::Banner => {
-                text.0 = cam_fx.banner.clone();
-                color.0 = AMBER.with_alpha((cam_fx.banner_t * 2.0).clamp(0.0, 1.0));
+                write_text(&mut text, cam_fx.banner.clone());
+                write_text_color(
+                    &mut color,
+                    AMBER.with_alpha((cam_fx.banner_t * 2.0).clamp(0.0, 1.0)),
+                );
             }
-            HudText::Arrow => text.0 = arrow.clone(),
-            HudText::Boosts => text.0 = boosts.clone(),
+            HudText::Arrow => write_text(&mut text, arrow.clone()),
+            HudText::Boosts => write_text(&mut text, boosts.clone()),
             HudText::Hint => {
-                text.0 = if floor.is_shop {
-                    "SHOP MODE  ·  click catalog to buy".to_string()
-                } else {
-                    "tap G cycle nade  ·  hold G throw  ·  tap F punch/parry  ·  hold F heavy"
-                        .to_string()
-                };
+                write_text(
+                    &mut text,
+                    if floor.is_shop {
+                        "SHOP MODE  ·  click catalog to buy".to_string()
+                    } else {
+                        "tap G cycle nade  ·  hold G throw  ·  tap F punch/parry  ·  hold F heavy"
+                            .to_string()
+                    },
+                );
             }
             HudText::Hitmarker => {
-                color.0 = if cam_fx.hitmarker_head {
-                    RED
-                } else {
-                    Color::WHITE
-                }
-                .with_alpha(cam_fx.hitmarker.clamp(0.0, 1.0));
+                write_text_color(
+                    &mut color,
+                    if cam_fx.hitmarker_head {
+                        RED
+                    } else {
+                        Color::WHITE
+                    }
+                    .with_alpha(cam_fx.hitmarker.clamp(0.0, 1.0)),
+                );
             }
         }
     }
@@ -515,17 +566,20 @@ pub fn hud_update(
         match *bar {
             HudBar::Hp => {
                 set_bar(&mut node, vitals.hp / vitals.max_hp.max(1.0));
-                bg.0 = if vitals.hp < vitals.max_hp * 0.3 {
-                    RED
-                } else {
-                    GREEN
-                };
+                write_bg(
+                    &mut bg,
+                    if vitals.hp < vitals.max_hp * 0.3 {
+                        RED
+                    } else {
+                        GREEN
+                    },
+                );
             }
             HudBar::Armor => set_bar(&mut node, vitals.armor / vitals.max_armor.max(1.0)),
             HudBar::Xp => set_bar(&mut node, progress.xp / progress.next.max(1.0)),
             HudBar::Ammo => {
                 set_bar(&mut node, mag_ratio);
-                bg.0 = if mag_ratio < 0.25 { RED } else { AMBER };
+                write_bg(&mut bg, if mag_ratio < 0.25 { RED } else { AMBER });
             }
             HudBar::Alt => set_bar(
                 &mut node,
@@ -547,13 +601,16 @@ pub fn hud_update(
         } else {
             0.0
         };
-        bg.0 = if cam_fx.kill_flash > 0.0 {
+        let next = if cam_fx.kill_flash > 0.0 {
             Color::srgba(1.0, 0.75, 0.25, cam_fx.kill_flash * 0.32)
         } else if cam_fx.heal > 0.0 {
             Color::srgba(0.1, 1.0, 0.3, cam_fx.heal * 0.18)
         } else {
             Color::srgba(1.0, 0.0, 0.0, cam_fx.hurt * 0.4 + low)
         };
+        if bg.0 != next {
+            bg.0 = next;
+        }
     }
 }
 

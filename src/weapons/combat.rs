@@ -156,6 +156,7 @@ fn damage_mult(kind: WeaponKind, up: &Upgrades, vitals: &Vitals) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn fire_hitscan(
     commands: &mut Commands,
+    fx: &mut crate::fx::FxPool,
     assets: &GameAssets,
     level: &Level,
     up: &Upgrades,
@@ -242,13 +243,23 @@ fn fire_hitscan(
                 WeaponKind::HandCannon | WeaponKind::Revolver => (0.045, &assets.gold),
                 _ => (0.032, &assets.spark),
             };
-            fx::spawn_tracer(commands, assets, muzzle, end, width, mat);
+            fx::spawn_tracer(commands, fx, assets, muzzle, end, width, mat);
         }
         if end_t >= wall_t - 0.01 && wall_t < def.range {
             let flame = def.mode == FireMode::Flame;
-            fx::spawn_impact_decal(commands, assets, level, gore, end, dir, flame || explosive);
+            fx::spawn_impact_decal(
+                commands,
+                fx,
+                assets,
+                level,
+                gore,
+                end,
+                dir,
+                flame || explosive,
+            );
             fx::burst(
                 commands,
+                fx,
                 assets,
                 if flame { &assets.fire } else { &assets.spark },
                 end,
@@ -312,6 +323,8 @@ fn punch_feedback(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn weapon_fire(
     mut commands: Commands,
+    mut fx: ResMut<crate::fx::FxPool>,
+    mut bullets: ResMut<crate::projectile::ProjectilePool>,
     time: Res<Time>,
     input: Res<PlayerInput>,
     mut arsenal: ResMut<Arsenal>,
@@ -339,7 +352,6 @@ pub(super) fn weapon_fire(
     let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
     let forward = rot * Vec3::NEG_Z;
     let muzzle = origin + rot * Vec3::new(0.22, -0.18, -0.9);
-    let targets = collect_targets(&world.enemies, &world.props, &world.doors);
 
     // Charge management for piercer / plasma ball.
     let charging = matches!(sec.kind, SecondaryKind::ChargePierce)
@@ -366,6 +378,12 @@ pub(super) fn weapon_fire(
         | SecondaryKind::Overdrive
         | SecondaryKind::HeatBlast
         | SecondaryKind::Cluster => input.secondary_pressed,
+    };
+
+    let targets = if want_alt || input.fire_held || input.fire_pressed {
+        collect_targets(&world.enemies, &world.props, &world.doors)
+    } else {
+        Vec::new()
     };
 
     if want_alt
@@ -400,6 +418,7 @@ pub(super) fn weapon_fire(
                     let dir = (Quat::from_rotation_y(yaw_j) * forward).normalize();
                     fire_hitscan(
                         &mut commands,
+                        &mut fx,
                         &assets,
                         &level,
                         &up,
@@ -427,6 +446,7 @@ pub(super) fn weapon_fire(
                 let pierce = def.pierce + 2 + (charge * 3.0) as u32;
                 fire_hitscan(
                     &mut commands,
+                    &mut fx,
                     &assets,
                     &level,
                     &up,
@@ -451,6 +471,7 @@ pub(super) fn weapon_fire(
             SecondaryKind::ExplosiveShot => {
                 fire_hitscan(
                     &mut commands,
+                    &mut fx,
                     &assets,
                     &level,
                     &up,
@@ -474,7 +495,7 @@ pub(super) fn weapon_fire(
             }
             SecondaryKind::CoreEject => {
                 let dmg = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
-                spawn_grenade(&mut commands, &assets, muzzle, forward, dmg);
+                spawn_grenade(&mut commands, &mut bullets, &assets, muzzle, forward, dmg);
             }
             SecondaryKind::Cluster => {
                 let base = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
@@ -482,7 +503,7 @@ pub(super) fn weapon_fire(
                     let a = (i as f32 / 5.0) * std::f32::consts::TAU;
                     let offset = rot * Vec3::new(a.cos() * 0.12, a.sin() * 0.08, 0.0);
                     let dir = (forward + offset).normalize();
-                    spawn_micro_rocket(&mut commands, &assets, muzzle, dir, base);
+                    spawn_micro_rocket(&mut commands, &mut bullets, &assets, muzzle, dir, base);
                 }
             }
             SecondaryKind::Overdrive => {
@@ -551,6 +572,7 @@ pub(super) fn weapon_fire(
                 }
                 fx::burst(
                     &mut commands,
+                    &mut fx,
                     &assets,
                     &assets.fire,
                     muzzle + forward * 1.2,
@@ -619,6 +641,7 @@ pub(super) fn weapon_fire(
         FireMode::Rocket => {
             spawn_rocket(
                 &mut commands,
+                &mut bullets,
                 &assets,
                 muzzle,
                 forward,
@@ -657,6 +680,7 @@ pub(super) fn weapon_fire(
     };
     fire_hitscan(
         &mut commands,
+        &mut fx,
         &assets,
         &level,
         &up,
@@ -885,10 +909,7 @@ pub(super) fn parry_projectiles(
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     player: Query<(&Transform, &Player)>,
-    mut projectiles: Query<
-        (&mut Transform, &mut crate::projectile::Projectile),
-        Without<Player>,
-    >,
+    mut projectiles: Query<(&mut Transform, &mut crate::projectile::Projectile), Without<Player>>,
 ) {
     if !melee.parrying() {
         return;
@@ -899,7 +920,7 @@ pub(super) fn parry_projectiles(
     let origin = pl.eye_pos(ptf.translation);
     let forward = pl.look_dir();
     for (mut tf, mut proj) in &mut projectiles {
-        if proj.from_player || !proj.parryable {
+        if proj.life <= 0.0 || proj.from_player || !proj.parryable {
             continue;
         }
         let to = tf.translation - origin;
