@@ -112,7 +112,6 @@ pub fn roll_stock(
         ShopOffer::SpeedBoost,
         ShopOffer::MaxHp,
         ShopOffer::SawFuel,
-        ShopOffer::SawFuel,
     ];
     if vitals.lives < vitals.max_lives {
         pool.push(ShopOffer::ExtraLife);

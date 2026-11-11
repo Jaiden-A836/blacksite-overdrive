@@ -73,7 +73,7 @@ You start with the M9. New weapons come from caches, secret rooms and the shop. 
 
 ### Chainsaw
 
-Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charge: standard enemies die instantly, bosses (Warden, Goliath) take a large chunk. Chainsaw kills refill ammo. You start with three charges; refill them from boss drops, occasional floor drops and the shop.
+Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charge: standard enemies die instantly, bosses (Warden, Goliath) take a large chunk. Chainsaw kills refill ammo. You start with three charges; refill them from boss drops (always one, sometimes two), rare non-boss drops (~1.5%), and the shop.
 
 ### Grenades
 

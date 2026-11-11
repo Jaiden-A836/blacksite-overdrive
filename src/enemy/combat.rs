@@ -214,14 +214,16 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Armor);
         }
         if en.kind.is_boss() {
-            // Bosses always drop saw fuel; sometimes an extra life.
+            // Bosses drop one saw fuel; a second charge is uncommon.
             drops.push(PickupKind::SawFuel);
-            drops.push(PickupKind::SawFuel);
+            if rng.gen_bool(0.35) {
+                drops.push(PickupKind::SawFuel);
+            }
             if rng.gen_bool(0.28) {
                 drops.push(PickupKind::Life);
             }
-        } else if rng.gen_bool(0.07) {
-            // Occasional floor fuel.
+        } else if rng.gen_bool(0.015) {
+            // Rare non-boss fuel so the saw stays a limited resource.
             drops.push(PickupKind::SawFuel);
         }
         if hit.kind == HitKind::Finisher {
