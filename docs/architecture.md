@@ -96,7 +96,7 @@ A few custom `SystemParam` types bundle the resources that always travel togethe
 | --- | --- | --- |
 | `Fx` | `fx` | Every world-space effect: `burst`, `tracer`, `gore_burst`, `kill_burst`, decals, flashes |
 | `Projectiles` | `projectile` | Pooled spawning of enemy bolts, rockets, grenades and the BFG orb |
-| `EnemySpawner` | `enemy` | Enemy construction scaled to the current difficulty |
+| `EnemySpawner` | `enemy` | Enemy construction scaled to the current difficulty (bosses also get a rolled `BossKit`) |
 | `Checkout` | `shop` | A purchase or stock reroll from the CRT catalog UI |
 
 Each of these holds mutable access to its own resources. A system must not also request those resources directly (for example `Fx` together with `ResMut<FxPool>`); Bevy rejects the conflict at startup.
@@ -106,7 +106,7 @@ Each of these holds mutable access to its own resources. A system must not also 
 - **Entity lifetimes** — tag floor contents with `LevelEntity` and run-long entities with `RunEntity`. They are despawned when the floor or run ends, so nothing needs manual cleanup.
 - **Pooling** — particles, tracers, decals and projectiles are fixed pools of hidden entities that are reused. Emit through `Fx` and `Projectiles`; do not spawn these directly.
 - **Procedural art** — sprites are painted onto a `sprite::Canvas` and wrapped with `sprite::cutout_material`. A root entity with `sprite::Billboard` stays upright and turns to face the camera.
-- **Static data** — weapons (`weapons/defs.rs`), the single grenade plus upgrade-driven mods (`weapons/grenades.rs` + `Upgrades`), enemy archetypes (`enemy/spec.rs`) and themes (`level/theme.rs`) are plain tables. Balance changes belong there. Family ammo lives on `Arsenal.family_ammo`.
+- **Static data** — weapons (`weapons/defs.rs`), the single grenade plus upgrade-driven mods (`weapons/grenades.rs` + `Upgrades`), enemy archetypes (`enemy/spec.rs`), boss kit mutators (`enemy/boss.rs`) and themes (`level/theme.rs`) are plain tables. Balance changes belong there. Family ammo lives on `Arsenal.family_ammo`.
 - **Collision** — the world is a tile grid. Use the `Level` queries (`solid_at`, `slide_move`, `ray`, `los`, `flow_step`); there is no physics engine.
 
 ## Adding content
@@ -124,4 +124,4 @@ cargo clippy --all-targets
 cargo test
 ```
 
-Unit tests cover level generation invariants (connectivity, door placement, raycasts), audio synthesis, the grenade loadout and cursor rules. Rendering and gameplay are checked with the bot and smoke runs described in the [README](../README.md#automated-runs).
+Unit tests cover level generation invariants (connectivity, door placement, raycasts), audio synthesis, the grenade loadout, boss kit scaling, and cursor rules. Rendering and gameplay are checked with the bot and smoke runs described in the [README](../README.md#automated-runs).

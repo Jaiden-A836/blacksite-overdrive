@@ -8,8 +8,8 @@ A run is an endless sequence of procedurally generated sectors. Each sector is a
 
 - **Objective** — kill 55% of the sector's enemies to unlock the exit portal (it turns green), then walk into it. Arena reinforcements count toward the total.
 - **Sector clear** — moving on awards a score and a modest coin bounty (`12 + sector×2`), restores 40% health, 20 armor, 40% ammo and some grenades.
-- **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, and elite variants.
-- **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. Extra lives almost never drop in normal combat, show up uncommonly in secrets (~14%), and bosses drop 0–2 (often none, commonly one, rarely two). The shop can sell one for a very high price. The best score is saved.
+- **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, elite variants, and harder procedural boss kits.
+- **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. Extra lives almost never drop in normal combat, show up uncommonly in secrets (~14%), and bosses drop 0–2 (higher-tier kits lean toward more). The shop can sell one for a very high price. The best score is saved.
 
 ### Room types
 
@@ -93,7 +93,7 @@ Twenty-one enemy types appear as difficulty rises.
 | Heavy | Berserker (enrages below half health), Shield (resists frontal bullets), Cannon, Bruiser, Heavy |
 | Boss | Warden, Goliath — ground slams, and deeper kits can add bolts, twin pulses, enrage, etc. |
 
-**Bosses** unlock around mid-run and keep returning with **procedural kits** rolled from sector difficulty (armored, frenzy, quake, siege, rage, twin, hunt, …). Stats, slam timing, ranges, bolt loadouts and tint shift per spawn; elite rooms and late arenas bias toward tougher kits. Waking a boss flashes its epithet on the banner.
+**Bosses** unlock around mid-run and keep returning with **procedural kits** rolled from sector difficulty (IRON, FRENZY, QUAKE, SIEGE, RAGE, TWIN, VOLT, HUNT, …). Stats, slam timing, ranges, bolt loadouts and tint shift per spawn; mid/late arenas and elite rooms bias toward tougher kits. Waking a boss flashes its epithet on the banner. High-tier kills lean toward a second saw fuel and sometimes a heavier ammo/damage cache.
 
 **Elites** are larger, gold-tinted variants with 2.4× health and more damage. They pay triple coins and score and drop extra pickups.
 
