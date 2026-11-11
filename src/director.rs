@@ -57,7 +57,7 @@ pub struct FloorState {
 pub struct ExitPortal;
 
 #[derive(Component)]
-struct PortalRing;
+pub(crate) struct PortalRing;
 
 #[derive(SystemParam)]
 struct GenEnv<'w> {

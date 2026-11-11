@@ -27,6 +27,12 @@ pub struct Minimap {
     floor_idx: u32,
 }
 
+impl Minimap {
+    pub fn reveal_all(&mut self) {
+        self.revealed.fill(true);
+    }
+}
+
 #[derive(Component)]
 pub struct MinimapImage;
 

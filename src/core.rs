@@ -367,6 +367,13 @@ pub struct BotMode {
     pub god: bool,
 }
 
+/// In-run debug console (` key). Cursor unlocks while `open`.
+#[derive(Resource, Default)]
+pub struct DebugCheats {
+    pub open: bool,
+    pub god: bool,
+}
+
 pub fn horizontal(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
 }

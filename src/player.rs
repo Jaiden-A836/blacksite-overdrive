@@ -5,8 +5,9 @@ use bevy::prelude::*;
 
 use crate::audio::Sfx;
 use crate::core::{
-    horizontal, BotMode, CameraFx, GameCamera, Hit, HitKind, Phase, PlaySfx, Player, PlayerHit,
-    PlayerInput, Settings, Sim, Vitals, AIR_JUMPS, COVER_H, EYE_H, GRAVITY, PLAYER_RADIUS, WALL_H,
+    horizontal, BotMode, CameraFx, DebugCheats, GameCamera, Hit, HitKind, Phase, PlaySfx, Player,
+    PlayerHit, PlayerInput, Settings, Sim, Vitals, AIR_JUMPS, COVER_H, EYE_H, GRAVITY,
+    PLAYER_RADIUS, WALL_H,
 };
 use crate::enemy::Enemy;
 use crate::level::Level;
@@ -24,6 +25,7 @@ fn gather_input(
     cam_fx: Res<CameraFx>,
     phase: Option<Res<State<Phase>>>,
     catalog: Option<Res<crate::shop::ShopCatalogOpen>>,
+    debug: Res<DebugCheats>,
     bot: Option<Res<BotMode>>,
     mut input: ResMut<PlayerInput>,
 ) {
@@ -57,6 +59,7 @@ fn gather_input(
         &keys,
         phase.as_deref(),
         catalog.as_ref().is_some_and(|c| c.0),
+        debug.open,
     );
     let look = if pointer {
         Vec2::ZERO
@@ -494,13 +497,15 @@ fn player_damage(
     mut sfx: EventWriter<PlaySfx>,
     mut next_phase: ResMut<NextState<Phase>>,
     bot: Option<Res<BotMode>>,
+    debug: Res<DebugCheats>,
     mut player: Query<(&Transform, &mut Player)>,
 ) {
     let Ok((tf, mut pl)) = player.single_mut() else {
         return;
     };
+    let god = debug.god || bot.as_ref().is_some_and(|b| b.god);
     for ev in events.read() {
-        if vitals.invuln > 0.0 {
+        if god || vitals.invuln > 0.0 {
             continue;
         }
         let absorbed = vitals.armor.min(ev.damage * 0.6);
@@ -517,13 +522,9 @@ fn player_damage(
             pl.vel += away * ev.knock + Vec3::Y * 1.5;
         }
         if vitals.hp <= 0.0 {
-            if bot.as_ref().is_some_and(|b| b.god) {
-                vitals.hp = vitals.max_hp;
-            } else {
-                vitals.hp = 0.0;
-                next_phase.set(Phase::Dead);
-                return;
-            }
+            vitals.hp = 0.0;
+            next_phase.set(Phase::Dead);
+            return;
         }
     }
 }

@@ -23,6 +23,7 @@ pub(super) struct ShopBuyBtn(Entity);
 #[derive(Component)]
 pub(super) struct ShopWalletText;
 
+#[allow(clippy::too_many_arguments)]
 pub fn shop_ui_sync(
     mut commands: Commands,
     floor: Res<FloorState>,

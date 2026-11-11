@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::audio::Sfx;
-use crate::core::{AppState, BotMode, Phase, PlaySfx, RunStats, Vitals};
+use crate::core::{AppState, BotMode, DebugCheats, Phase, PlaySfx, RunStats, Vitals};
 use crate::director::FloorState;
 use crate::level::THEMES;
 use crate::progression::{
@@ -137,7 +137,15 @@ pub fn pause_input(
     }
 }
 
-pub fn pause_toggle(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<Phase>>) {
+pub fn pause_toggle(
+    keys: Res<ButtonInput<KeyCode>>,
+    debug: Res<DebugCheats>,
+    mut next: ResMut<NextState<Phase>>,
+) {
+    // Debug console owns Esc / backtick while open.
+    if debug.open {
+        return;
+    }
     if keys.just_pressed(KeyCode::Escape) {
         next.set(Phase::Paused);
     }

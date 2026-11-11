@@ -16,6 +16,23 @@ Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Eac
 
 The HUD includes a fog-of-war minimap (top-right). Explored tiles stay revealed; the compass arrow in Mission Uplink remains for exit/hostile bearing.
 
+## Debug console
+
+Press `` ` `` (backtick) during a run to open a mouse-driven debug panel (cursor unlocks). Esc or `` ` `` closes it.
+
+| Action | Effect |
+| --- | --- |
+| Toggle God Mode | Ignore player damage |
+| Full Heal + Armor | Restore HP/armor |
+| +500 Coins | Wallet bump |
+| Unlock All Weapons | Own every gun/nade at max ammo |
+| Kill All Enemies | Finish every living hostile |
+| Open Exit | Unlock the sector portal |
+| Reveal Minimap | Clear fog of war |
+| Warp To Exit / Start | Teleport |
+| Skip Floor | Force sector transition |
+| Force Level Up | Open upgrade pick |
+
 ## Black Market (shop floors)
 
 Shop floors are safe Ultrakill-style vendor rooms.

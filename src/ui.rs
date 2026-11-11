@@ -1,5 +1,6 @@
 //! Menus, HUD, and overlays — retro chrome, mouse-first navigation.
 
+mod debug;
 mod hud;
 mod menu;
 mod minimap;
@@ -12,11 +13,12 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::{CursorGrabMode, PrimaryWindow};
 
-use crate::core::{AppState, BotMode, Phase, Player};
+use crate::core::{AppState, BotMode, DebugCheats, Phase, Player};
 use crate::director::{FloorState, GenRequest};
 use crate::doors::Door;
 use crate::shop::{ShopCatalogOpen, ShopTerminal};
 
+use debug::DebugUi;
 use hud::{spawn_hud, HudRoot};
 use menu::{menu_actions, spawn_menu, MenuUi};
 use overlays::{DeadUi, LevelUpUi, PauseUi, TransitionUi};
@@ -49,6 +51,7 @@ pub fn pointer_ui_active(
     keys: &ButtonInput<KeyCode>,
     phase: Option<&State<Phase>>,
     catalog_open: bool,
+    debug_open: bool,
 ) -> bool {
     let overlay = phase.is_some_and(|p| {
         matches!(
@@ -57,7 +60,7 @@ pub fn pointer_ui_active(
         )
     });
     // Tab is an intentional free-cursor peek; hold only (not a sticky unlock).
-    overlay || catalog_open || keys.pressed(KeyCode::Tab)
+    overlay || catalog_open || debug_open || keys.pressed(KeyCode::Tab)
 }
 
 fn cursor_control(
@@ -66,6 +69,7 @@ fn cursor_control(
     phase: Option<Res<State<Phase>>>,
     keys: Res<ButtonInput<KeyCode>>,
     catalog: Option<Res<ShopCatalogOpen>>,
+    debug: Res<DebugCheats>,
     bot: Option<Res<BotMode>>,
 ) {
     let Ok(mut window) = windows.single_mut() else {
@@ -75,6 +79,7 @@ fn cursor_control(
         &keys,
         phase.as_deref(),
         catalog.as_ref().is_some_and(|c| c.0),
+        debug.open,
     );
     let want_lock = bot.is_none()
         && *state.get() == AppState::Run
@@ -271,10 +276,19 @@ pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HighScore>()
+            .init_resource::<DebugCheats>()
             .add_systems(Startup, (load_highscore, minimap::setup_minimap))
             .add_systems(
                 Update,
-                (cursor_control, button_visuals, shop_smoke, door_smoke),
+                (
+                    debug::debug_toggle.run_if(in_state(AppState::Run)),
+                    cursor_control,
+                    button_visuals,
+                    shop_smoke,
+                    door_smoke,
+                    debug::debug_smoke,
+                )
+                    .chain(),
             )
             .add_systems(OnEnter(AppState::Menu), spawn_menu)
             .add_systems(OnExit(AppState::Menu), despawn_all::<MenuUi>)
@@ -289,6 +303,8 @@ impl Plugin for UiPlugin {
                     despawn_all::<DeadUi>,
                     despawn_all::<TransitionUi>,
                     despawn_all::<ShopUiRoot>,
+                    despawn_all::<DebugUi>,
+                    debug::reset_debug_on_exit,
                 ),
             )
             .add_systems(
@@ -314,6 +330,11 @@ impl Plugin for UiPlugin {
                 overlays::pause_input.run_if(in_state(Phase::Paused)),
             )
             .add_systems(Update, overlays::pause_toggle.run_if(crate::core::playing))
+            .add_systems(
+                Update,
+                debug::debug_actions
+                    .run_if(in_state(AppState::Run).and(resource_exists::<FloorState>)),
+            )
             .init_resource::<overlays::LevelUpPick>()
             .add_systems(OnEnter(Phase::LevelUp), overlays::enter_levelup)
             .add_systems(OnExit(Phase::LevelUp), despawn_all::<LevelUpUi>)
@@ -342,17 +363,21 @@ mod tests {
     fn shop_keeps_mouse_locked_until_terminal() {
         let keys = ButtonInput::<KeyCode>::default();
         assert!(
-            !pointer_ui_active(&keys, None, false),
+            !pointer_ui_active(&keys, None, false, false),
             "shop floor alone must not unlock the cursor"
         );
         assert!(
-            pointer_ui_active(&keys, None, true),
+            pointer_ui_active(&keys, None, true, false),
             "CRT terminal catalog should free the cursor"
+        );
+        assert!(
+            pointer_ui_active(&keys, None, false, true),
+            "debug console should free the cursor"
         );
         let mut held = ButtonInput::<KeyCode>::default();
         held.press(KeyCode::Tab);
         assert!(
-            pointer_ui_active(&held, None, false),
+            pointer_ui_active(&held, None, false, false),
             "Tab should still free the cursor"
         );
     }
