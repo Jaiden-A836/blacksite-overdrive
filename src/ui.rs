@@ -6,17 +6,16 @@ mod menu;
 mod minimap;
 mod overlays;
 mod shop_ui;
+mod smoke;
 mod style;
 
-use bevy::app::AppExit;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::{CursorGrabMode, PrimaryWindow};
 
-use crate::core::{AppState, BotMode, DebugCheats, Phase, Player};
-use crate::director::{FloorState, GenRequest};
-use crate::doors::Door;
-use crate::shop::{ShopCatalogOpen, ShopTerminal};
+use crate::core::{AppState, BotMode, DebugCheats, Phase};
+use crate::director::FloorState;
+use crate::level::Level;
+use crate::shop::ShopCatalogOpen;
 
 use debug::DebugUi;
 use hud::{spawn_hud, HudRoot};
@@ -28,7 +27,8 @@ use style::button_visuals;
 #[derive(Resource, Default)]
 pub struct HighScore(pub u64);
 
-const SCORE_FILE: &str = "highscore.txt";
+/// Best score is kept as plain text beside the working directory.
+pub(crate) const SCORE_FILE: &str = "highscore.txt";
 
 fn load_highscore(mut commands: Commands) {
     let score = std::fs::read_to_string(SCORE_FILE)
@@ -101,176 +101,6 @@ fn cursor_control(
     }
 }
 
-/// Auto-enter a shop floor and capture proof shots when `BLACKSITE_SHOP=1`.
-#[allow(clippy::too_many_arguments)]
-fn shop_smoke(
-    mut commands: Commands,
-    time: Res<Time>,
-    state: Res<State<AppState>>,
-    floor: Option<Res<FloorState>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    terminals: Query<&Transform, (With<ShopTerminal>, Without<Player>)>,
-    mut player: Query<(&mut Transform, &mut Player), Without<ShopTerminal>>,
-    bot: Option<Res<BotMode>>,
-    mut next: ResMut<NextState<AppState>>,
-    mut exit: EventWriter<AppExit>,
-    mut armed: Local<bool>,
-    mut shots: Local<usize>,
-    mut logged: Local<bool>,
-    mut faced: Local<bool>,
-) {
-    if std::env::var("BLACKSITE_SHOP").is_err() {
-        return;
-    }
-    // Bot already drives the menu; this path is for mouse-lock verification without BotMode.
-    if bot.is_none() && *state.get() == AppState::Menu && time.elapsed_secs() > 1.2 {
-        next.set(AppState::Run);
-    }
-    let Some(floor) = floor else {
-        return;
-    };
-    if !floor.is_shop {
-        return;
-    }
-    if !*faced {
-        if let (Ok((mut ptf, mut pl)), Ok(term)) = (player.single_mut(), terminals.single()) {
-            // Stand beyond the stock row so CRT + pedestals share the view.
-            let stand = term.translation + Vec3::new(0.0, 0.0, 8.5);
-            ptf.translation.x = stand.x;
-            ptf.translation.z = stand.z;
-            let d = term.translation - ptf.translation;
-            pl.yaw = (-d.x).atan2(-d.z);
-            pl.pitch = 0.08;
-            *faced = true;
-        }
-    }
-    if !*logged {
-        if let Ok(window) = windows.single() {
-            println!(
-                "[SHOP] cursor grab={:?} visible={} terminals={}",
-                window.cursor_options.grab_mode,
-                window.cursor_options.visible,
-                terminals.iter().count()
-            );
-            *logged = true;
-        }
-    }
-    if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
-        let marks = [0.8, 1.4, 2.0, 2.6];
-        if *shots < marks.len() && time.elapsed_secs() > marks[*shots] + 3.0 {
-            let path = format!("{dir}/shop_{:02}.png", *shots);
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(path));
-            *shots += 1;
-        }
-    }
-    let limit: f32 = std::env::var("BLACKSITE_SECS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(10.0);
-    if !*armed && floor.is_shop {
-        *armed = true;
-    }
-    if *armed && time.elapsed_secs() > limit && bot.is_none() {
-        println!("[SHOP] smoke finished");
-        exit.write(AppExit::Success);
-    }
-}
-
-/// Face a smashable door and capture proof shots when `BLACKSITE_DOOR=1`.
-#[allow(clippy::too_many_arguments)]
-fn door_smoke(
-    mut commands: Commands,
-    time: Res<Time>,
-    state: Res<State<AppState>>,
-    level: Option<Res<crate::level::Level>>,
-    doors: Query<(&Transform, &Door)>,
-    mut player: Query<(&mut Transform, &mut Player), Without<Door>>,
-    bot: Option<Res<BotMode>>,
-    mut next: ResMut<NextState<AppState>>,
-    mut exit: EventWriter<AppExit>,
-    mut faced: Local<bool>,
-    mut shots: Local<usize>,
-) {
-    if std::env::var("BLACKSITE_DOOR").is_err() {
-        return;
-    }
-    if bot.is_none() && *state.get() == AppState::Menu && time.elapsed_secs() > 1.0 {
-        next.set(AppState::Run);
-    }
-    if !*faced {
-        let Some(level) = level.as_ref() else {
-            return;
-        };
-        // Prefer multi-cell corridor seals so width + height are both visible.
-        let mut best: Option<(&Transform, &Door)> = None;
-        for (tf, door) in &doors {
-            if best
-                .as_ref()
-                .is_none_or(|(_, d)| door.cells.len() > d.cells.len())
-            {
-                best = Some((tf, door));
-            }
-        }
-        let Some((dtf, door)) = best else {
-            return;
-        };
-        if let Ok((mut ptf, mut pl)) = player.single_mut() {
-            let (cx, cz) = door.cells[0];
-            let mut stand = None;
-            for (dx, dz) in [
-                (0, 2),
-                (0, -2),
-                (2, 0),
-                (-2, 0),
-                (0, 3),
-                (0, -3),
-                (3, 0),
-                (-3, 0),
-            ] {
-                let (nx, nz) = (cx + dx, cz + dz);
-                if level.walkable(nx, nz) {
-                    stand = Some(crate::level::cell_center(nx, nz));
-                    break;
-                }
-            }
-            let Some(stand) = stand else {
-                return;
-            };
-            ptf.translation = stand;
-            let d = dtf.translation - ptf.translation;
-            pl.yaw = (-d.x).atan2(-d.z);
-            pl.pitch = 0.18;
-            println!(
-                "[DOOR] cells={} height={:.2} secret={}",
-                door.cells.len(),
-                door.height,
-                door.secret
-            );
-            *faced = true;
-        }
-    }
-    if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
-        let marks = [1.0, 1.8, 2.6];
-        if *shots < marks.len() && time.elapsed_secs() > marks[*shots] + 2.5 {
-            let path = format!("{dir}/door_{:02}.png", *shots);
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(path));
-            *shots += 1;
-        }
-    }
-    let limit: f32 = std::env::var("BLACKSITE_SECS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(8.0);
-    if *faced && time.elapsed_secs() > limit && bot.is_none() {
-        println!("[DOOR] smoke finished");
-        exit.write(AppExit::Success);
-    }
-}
-
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
@@ -284,9 +114,9 @@ impl Plugin for UiPlugin {
                     debug::debug_toggle.run_if(in_state(AppState::Run)),
                     cursor_control,
                     button_visuals,
-                    shop_smoke,
-                    door_smoke,
-                    debug::debug_smoke,
+                    smoke::shop_smoke,
+                    smoke::door_smoke,
+                    smoke::debug_smoke,
                 )
                     .chain(),
             )
@@ -310,12 +140,9 @@ impl Plugin for UiPlugin {
             .add_systems(
                 Update,
                 (
-                    hud::hud_update.run_if(
-                        in_state(AppState::Run).and(resource_exists::<crate::level::Level>),
-                    ),
-                    minimap::minimap_update.run_if(
-                        in_state(AppState::Run).and(resource_exists::<crate::level::Level>),
-                    ),
+                    hud::hud_update.run_if(in_state(AppState::Run).and(resource_exists::<Level>)),
+                    minimap::minimap_update
+                        .run_if(in_state(AppState::Run).and(resource_exists::<Level>)),
                     hud::hud_family_clicks.run_if(in_state(AppState::Run)),
                     shop_ui::shop_ui_sync
                         .run_if(in_state(AppState::Run).and(resource_exists::<FloorState>)),
@@ -351,7 +178,6 @@ impl Plugin for UiPlugin {
                 Update,
                 overlays::transition_text.run_if(in_state(Phase::Transition)),
             );
-        let _ = GenRequest::default;
     }
 }
 

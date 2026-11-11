@@ -71,7 +71,7 @@ fn build_main(commands: &mut Commands, high: u64) {
                 ));
                 p.spawn((
                     label(
-                        "WASD move  ·  mouse aim  ·  LMB fire  ·  RMB alt  ·  1-4 weapons  ·  ESC pause",
+                        "WASD move  |  mouse aim  |  LMB fire  |  RMB alt  |  1-4 weapons  |  ESC pause",
                         13.0,
                         MUTED,
                     ),

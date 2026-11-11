@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{CameraFx, Hit, LevelEntity, PlaySfx, Sim, CELL, WALL_H};
-use crate::fx;
+use crate::fx::Fx;
 use crate::level::{cell_center, Level, Tile};
 
 #[derive(Component)]
@@ -215,7 +215,7 @@ pub fn spawn_door(
 #[allow(clippy::too_many_arguments)]
 fn door_hits(
     mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut fx: Fx,
     assets: Res<GameAssets>,
     mut level: ResMut<Level>,
     mut hits: EventReader<Hit>,
@@ -231,10 +231,7 @@ fn door_hits(
             continue;
         }
         door.hp -= hit.damage;
-        fx::burst(
-            &mut commands,
-            &mut fx,
-            &assets,
+        fx.burst(
             &assets.spark,
             hit.point,
             -hit.dir,
@@ -254,24 +251,9 @@ fn door_hits(
         for &(cx, cz) in &door.cells {
             level.set_tile(cx, cz, Tile::Floor);
         }
-        if let Ok(mut e) = commands.get_entity(hit.target) {
-            e.despawn();
-        }
+        commands.entity(hit.target).try_despawn();
         sfx.write(PlaySfx::at(Sfx::Explosion, pos));
-        fx::burst(
-            &mut commands,
-            &mut fx,
-            &assets,
-            &assets.debris,
-            pos,
-            Vec3::Y,
-            18,
-            9.0,
-            0.22,
-            1.6,
-            22.0,
-            true,
-        );
+        fx.burst(&assets.debris, pos, Vec3::Y, 18, 9.0, 0.22, 1.6, 22.0, true);
         cam_fx.shake(0.45);
         cam_fx.fov_kick = cam_fx.fov_kick.max(4.0);
         if secret {

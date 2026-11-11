@@ -1,4 +1,4 @@
-//! Throwable grenade variants — cycle with 5, throw with G.
+//! Throwable grenade variants — tap G to cycle, hold and release G to throw.
 
 use bevy::prelude::*;
 
@@ -7,11 +7,12 @@ use crate::audio::Sfx;
 use crate::core::{Explode, LevelEntity, PlaySfx, Player, PlayerInput, GRAVITY};
 use crate::doors::Door;
 use crate::enemy::Enemy;
-use crate::fx::{self, GoreBudget};
+use crate::fx::Fx;
 use crate::level::Level;
 use crate::progression::Upgrades;
-use crate::projectile::{ProjectileBillboard, ProjectileSprites};
+use crate::projectile::{cylinder_contains, Bolt, ProjectileSprites};
 use crate::props::Prop;
+use crate::sprite::Billboard;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum GrenadeKind {
@@ -177,7 +178,7 @@ impl GrenadeLoadout {
         }
     }
 
-    /// Ultrakill-style: press 5 to select / cycle owned grenade variants.
+    /// Step to the next owned grenade variant. Returns whether the selection changed.
     pub fn select_cycle(&mut self) -> bool {
         let owned: Vec<GrenadeKind> = GrenadeKind::ALL
             .iter()
@@ -341,24 +342,19 @@ fn spawn_thrown_grenade(
     bomblet: bool,
 ) {
     let size = if bomblet { 0.14 } else { 0.22 };
-    let tint = match kind {
-        GrenadeKind::Frag => assets.gold.clone(),
-        GrenadeKind::Sticky => assets.magenta.clone(),
-        GrenadeKind::Cluster => assets.fire.clone(),
-        GrenadeKind::Concussion => assets.cyan.clone(),
+    let (bolt, glow) = match kind {
+        GrenadeKind::Frag => (Bolt::Gold, Color::srgb(1.0, 0.75, 0.2)),
+        GrenadeKind::Sticky => (Bolt::Magenta, Color::srgb(1.0, 0.2, 0.85)),
+        GrenadeKind::Cluster => (Bolt::Fire, Color::srgb(1.0, 0.4, 0.05)),
+        GrenadeKind::Concussion => (Bolt::Cyan, Color::srgb(0.3, 0.9, 1.0)),
     };
     let s = size * 2.4;
     commands.spawn((
         Mesh3d(assets.quad.clone()),
-        MeshMaterial3d(sprites.bolt_for(assets, &tint)),
+        MeshMaterial3d(sprites.bolt(bolt)),
         Transform::from_translation(pos).with_scale(Vec3::new(s, s, 1.0)),
         PointLight {
-            color: match kind {
-                GrenadeKind::Frag => Color::srgb(1.0, 0.75, 0.2),
-                GrenadeKind::Sticky => Color::srgb(1.0, 0.2, 0.85),
-                GrenadeKind::Cluster => Color::srgb(1.0, 0.4, 0.05),
-                GrenadeKind::Concussion => Color::srgb(0.3, 0.9, 1.0),
-            },
+            color: glow,
             intensity: if bomblet { 40_000.0 } else { 90_000.0 },
             range: 3.5,
             shadows_enabled: false,
@@ -377,40 +373,19 @@ fn spawn_thrown_grenade(
             size,
             trail: 0.0,
         },
-        ProjectileBillboard,
+        Billboard,
         LevelEntity,
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cycle_and_consume_owned_frags() {
-        let mut nades = GrenadeLoadout::default();
-        assert_eq!(nades.kind(), GrenadeKind::Frag);
-        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 4);
-        assert!(nades.try_consume().is_some());
-        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 3);
-        // Sticky not owned yet — cycling stays on Frag.
-        assert!(!nades.select_cycle());
-        nades.give(GrenadeKind::Sticky);
-        assert_eq!(nades.kind(), GrenadeKind::Sticky);
-        assert!(nades.select_cycle());
-        assert_eq!(nades.kind(), GrenadeKind::Frag);
-    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn grenade_update(
     mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut fx: Fx,
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
     sprites: Res<ProjectileSprites>,
-    mut gore: ResMut<GoreBudget>,
     mut explosions: EventWriter<Explode>,
     mut nades: Query<(Entity, &mut Transform, &mut ThrownGrenade)>,
     enemies: Query<(&Transform, &Enemy), Without<ThrownGrenade>>,
@@ -436,10 +411,7 @@ pub(super) fn grenade_update(
         }
 
         if nade.stuck {
-            fx::burst(
-                &mut commands,
-                &mut fx,
-                &assets,
+            fx.burst(
                 &assets.spark,
                 tf.translation,
                 Vec3::Y,
@@ -483,16 +455,10 @@ pub(super) fn grenade_update(
                 break;
             }
             let enemy_hit = enemies.iter().any(|(etf, e)| {
-                crate::projectile::cylinder_contains(
-                    etf.translation,
-                    e.radius,
-                    e.height,
-                    next,
-                    nade.size,
-                )
+                cylinder_contains(etf.translation, e.radius, e.height, next, nade.size)
             });
             let prop_hit = props.iter().any(|(ptf, p)| {
-                crate::projectile::cylinder_contains(
+                cylinder_contains(
                     ptf.translation - Vec3::Y * p.height * 0.5,
                     p.radius,
                     p.height,
@@ -501,7 +467,7 @@ pub(super) fn grenade_update(
                 )
             });
             let door_hit = doors.iter().any(|(dtf, d)| {
-                crate::projectile::cylinder_contains(
+                cylinder_contains(
                     dtf.translation - Vec3::Y * d.height * 0.5,
                     d.radius,
                     d.height,
@@ -541,10 +507,7 @@ pub(super) fn grenade_update(
         nade.trail -= dt;
         if nade.vel.length_squared() > 0.8 && nade.trail <= 0.0 {
             nade.trail = 0.06;
-            fx::burst(
-                &mut commands,
-                &mut fx,
-                &assets,
+            fx.burst(
                 &assets.smoke,
                 tf.translation,
                 -nade.vel.normalize_or_zero(),
@@ -567,16 +530,7 @@ pub(super) fn grenade_update(
             by_player: true,
             force,
         });
-        fx::spawn_impact_decal(
-            &mut commands,
-            &mut fx,
-            &assets,
-            &level,
-            &mut gore,
-            pos,
-            Vec3::Y,
-            true,
-        );
+        fx.impact_decal(&level, pos, Vec3::Y, true);
         if spawn_cluster {
             for i in 0..5 {
                 let ang = i as f32 * std::f32::consts::TAU / 5.0 + 0.4;
@@ -597,5 +551,25 @@ pub(super) fn grenade_update(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_and_consume_owned_frags() {
+        let mut nades = GrenadeLoadout::default();
+        assert_eq!(nades.kind(), GrenadeKind::Frag);
+        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 4);
+        assert!(nades.try_consume().is_some());
+        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 3);
+        // Sticky not owned yet — cycling stays on Frag.
+        assert!(!nades.select_cycle());
+        nades.give(GrenadeKind::Sticky);
+        assert_eq!(nades.kind(), GrenadeKind::Sticky);
+        assert!(nades.select_cycle());
+        assert_eq!(nades.kind(), GrenadeKind::Frag);
     }
 }

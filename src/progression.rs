@@ -135,8 +135,6 @@ impl UpgradeId {
 pub struct Upgrades {
     pub damage: f32,
     pub speed: f32,
-    /// Chainsaw upgrade rank (extra charge capacity scaling hint).
-    pub chainsaw: f32,
     pub fire_rate: f32,
     pub crit: f32,
     pub explosive: f32,
@@ -162,7 +160,6 @@ impl Default for Upgrades {
         Self {
             damage: 1.0,
             speed: 1.0,
-            chainsaw: 1.0,
             fire_rate: 1.0,
             crit: 0.05,
             explosive: 1.0,
@@ -204,10 +201,7 @@ pub fn apply_upgrade(
     match id {
         UpgradeId::Damage => up.damage += 0.15,
         UpgradeId::Speed => up.speed += 0.08,
-        UpgradeId::Chainsaw => {
-            up.chainsaw += 0.2;
-            saw.grow_max(1, 1);
-        }
+        UpgradeId::Chainsaw => saw.grow_max(1, 1),
         UpgradeId::MaxHp => {
             vitals.max_hp += 25.0;
             vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
@@ -362,7 +356,6 @@ fn process_kills(
         stats.streak += 1;
         stats.best_streak = stats.best_streak.max(stats.streak);
         stats.kills += 1;
-        stats.floor_kills += 1;
 
         let mut bonus = 0;
         if kill.headshot {
@@ -470,7 +463,6 @@ fn process_kills(
         progress.level += 1;
         progress.pending += 1;
         progress.next = xp_needed(progress.level);
-        stats.max_level = progress.level;
     }
     if progress.pending > 0 {
         choices.0 = roll_choices(&up, &arsenal);

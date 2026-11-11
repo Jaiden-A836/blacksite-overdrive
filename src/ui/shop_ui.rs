@@ -2,12 +2,9 @@
 
 use bevy::prelude::*;
 
-use crate::assets::GameAssets;
-use crate::core::{CameraFx, PlaySfx, Vitals};
 use crate::director::FloorState;
-use crate::progression::{Upgrades, Wallet};
-use crate::shop::{buy_good, ShopCatalogOpen, ShopGood};
-use crate::weapons::{Arsenal, GrenadeLoadout};
+use crate::progression::Wallet;
+use crate::shop::{Checkout, ShopCatalogOpen, ShopGood};
 
 use super::style::{button_chrome, just_clicked, label, BtnTone, AMBER, CYAN, GREEN, MUTED};
 
@@ -131,7 +128,7 @@ fn spawn_shop_root(commands: &mut Commands, coins: u32) {
                 label(format!("WALLET  {coins}c"), 13.0, CYAN),
                 ShopWalletText,
             ));
-            p.spawn(label("click an item · Esc closes terminal", 11.0, MUTED));
+            p.spawn(label("click an item | Esc closes terminal", 11.0, MUTED));
             p.spawn((
                 Node {
                     width: Val::Percent(100.0),
@@ -154,19 +151,8 @@ pub fn shop_wallet_text(wallet: Res<Wallet>, mut q: Query<&mut Text, With<ShopWa
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn shop_ui_buy(
-    mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
-    assets: Res<GameAssets>,
-    mut upgrades: ResMut<Upgrades>,
-    mut wallet: ResMut<Wallet>,
-    mut vitals: ResMut<Vitals>,
-    mut arsenal: ResMut<Arsenal>,
-    mut saw: ResMut<crate::weapons::Chainsaw>,
-    mut nades: ResMut<GrenadeLoadout>,
-    mut cam_fx: ResMut<CameraFx>,
-    mut sfx: EventWriter<PlaySfx>,
+    mut checkout: Checkout,
     buttons: Query<(&Interaction, &ShopBuyBtn), Changed<Interaction>>,
     goods: Query<(&ShopGood, &Transform)>,
 ) {
@@ -174,31 +160,8 @@ pub fn shop_ui_buy(
         if !just_clicked(interaction) {
             continue;
         }
-        let Ok((good, tf)) = goods.get(btn.0) else {
-            continue;
-        };
-        // Copy needed fields before mutable borrows via buy_good.
-        let good_copy = ShopGood {
-            offer: good.offer,
-            cost: good.cost,
-        };
-        let pos = tf.translation;
-        let entity = btn.0;
-        buy_good(
-            &mut commands,
-            &mut fx,
-            &assets,
-            entity,
-            &good_copy,
-            pos,
-            &mut upgrades,
-            &mut wallet,
-            &mut vitals,
-            &mut arsenal,
-            &mut saw,
-            &mut nades,
-            &mut cam_fx,
-            &mut sfx,
-        );
+        if let Ok((good, tf)) = goods.get(btn.0) {
+            checkout.buy(btn.0, *good, tf.translation);
+        }
     }
 }

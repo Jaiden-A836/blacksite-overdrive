@@ -5,8 +5,10 @@ use rand::Rng;
 
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
-use crate::core::{Explode, Hit, LevelEntity, PlaySfx, Player, Sim, GRAVITY, PLAYER_RADIUS};
-use crate::fx;
+use crate::core::{
+    horizontal, Explode, Hit, LevelEntity, PlaySfx, Player, Sim, GRAVITY, PLAYER_RADIUS,
+};
+use crate::fx::Fx;
 use crate::item_sprites::ItemSprites;
 use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
@@ -76,7 +78,7 @@ pub fn spawn_barrel(
 fn prop_physics(
     time: Res<Time>,
     level: Res<Level>,
-    player: Query<(&Transform, &crate::core::Player), Without<Prop>>,
+    player: Query<(&Transform, &Player), Without<Prop>>,
     mut props: Query<(&mut Transform, &mut Prop)>,
 ) {
     let dt = time.delta_secs();
@@ -84,11 +86,7 @@ fn prop_physics(
     for (mut tf, mut prop) in &mut props {
         // Pushed by the player's body and momentum.
         if let Some((ptf, pl)) = player {
-            let d = Vec3::new(
-                tf.translation.x - ptf.translation.x,
-                0.0,
-                tf.translation.z - ptf.translation.z,
-            );
+            let d = horizontal(tf.translation - ptf.translation);
             let reach = prop.radius + PLAYER_RADIUS;
             if d.length() < reach && ptf.translation.y < tf.translation.y + prop.height {
                 let n = d.normalize_or_zero();
@@ -99,12 +97,9 @@ fn prop_physics(
         }
         let radius = prop.radius * 0.8;
         prop.vel.y -= GRAVITY * dt;
-        let horizontal = Vec3::new(prop.vel.x, 0.0, prop.vel.z) * dt;
-        let (moved, blocked) = level.slide_move(
-            tf.translation - Vec3::Y * (prop.height * 0.5),
-            horizontal,
-            radius,
-        );
+        let step = horizontal(prop.vel) * dt;
+        let (moved, blocked) =
+            level.slide_move(tf.translation - Vec3::Y * (prop.height * 0.5), step, radius);
         if blocked {
             prop.vel.x *= -0.3;
             prop.vel.z *= -0.3;
@@ -124,7 +119,7 @@ fn prop_physics(
             prop.vel.x *= drag;
             prop.vel.z *= drag;
         }
-        let speed = Vec3::new(prop.vel.x, 0.0, prop.vel.z).length();
+        let speed = horizontal(prop.vel).length();
         if speed > 0.3 {
             tf.rotate_y(speed * dt * 0.8);
         }
@@ -134,14 +129,13 @@ fn prop_physics(
 #[allow(clippy::too_many_arguments)]
 fn prop_hits(
     mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut fx: Fx,
     assets: Res<GameAssets>,
     items: Res<ItemSprites>,
     mut hits: EventReader<Hit>,
     mut explosions: EventWriter<Explode>,
     mut sfx: EventWriter<PlaySfx>,
     mut props: Query<(&Transform, &mut Prop)>,
-    _player: Query<&Player>,
 ) {
     let mut rng = rand::thread_rng();
     for hit in hits.read() {
@@ -153,10 +147,7 @@ fn prop_hits(
         }
         prop.hp -= hit.damage;
         prop.vel += hit.dir * hit.knockback * 0.35 + Vec3::Y * 1.5;
-        fx::burst(
-            &mut commands,
-            &mut fx,
-            &assets,
+        fx.burst(
             &assets.spark,
             hit.point,
             -hit.dir,
@@ -171,7 +162,7 @@ fn prop_hits(
             continue;
         }
         let pos = tf.translation;
-        commands.entity_or_ignore_despawn(hit.target);
+        commands.entity(hit.target).try_despawn();
         if prop.explosive {
             explosions.write(Explode {
                 pos,
@@ -182,20 +173,7 @@ fn prop_hits(
             });
         } else {
             sfx.write(PlaySfx::at(Sfx::Impact, pos));
-            fx::burst(
-                &mut commands,
-                &mut fx,
-                &assets,
-                &assets.debris,
-                pos,
-                Vec3::Y,
-                12,
-                7.0,
-                0.2,
-                1.4,
-                20.0,
-                true,
-            );
+            fx.burst(&assets.debris, pos, Vec3::Y, 12, 7.0, 0.2, 1.4, 20.0, true);
             let roll: f32 = rng.gen();
             let drop = if roll < 0.25 {
                 Some(PickupKind::Health)
@@ -215,18 +193,6 @@ fn prop_hits(
                     Vec3::new(pos.x, 0.0, pos.z),
                 );
             }
-        }
-    }
-}
-
-trait SafeDespawn {
-    fn entity_or_ignore_despawn(&mut self, entity: Entity);
-}
-
-impl SafeDespawn for Commands<'_, '_> {
-    fn entity_or_ignore_despawn(&mut self, entity: Entity) {
-        if let Ok(mut e) = self.get_entity(entity) {
-            e.despawn();
         }
     }
 }

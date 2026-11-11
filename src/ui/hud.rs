@@ -1,4 +1,4 @@
-//! Icon-first retro in-run HUD — readable vitals / arsenal docks.
+//! Icon-first retro in-run HUD: vitals and arsenal docks, mission readout, crosshair.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -8,15 +8,15 @@ use crate::core::{horizontal, CameraFx, PlaySfx, Player, RunStats, Vitals};
 use crate::director::FloorState;
 use crate::enemy::{kind_name, Enemy};
 use crate::item_sprites::{ItemIcon, ItemSprites};
-use crate::level::THEMES;
-use crate::progression::{Combo, Progress, Wallet};
+use crate::level::{Level, THEMES};
+use crate::progression::{Combo, Progress, Upgrades, Wallet};
 use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, MeleeState, WeaponFamily};
 
-use super::minimap::{spawn_minimap_panel, Minimap};
-use super::style::{
-    button_chrome, glow_label, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN,
-    GREEN, HUD_PANEL, METER_TRACK, MUTED, RED,
-};
+use super::style::{just_clicked, AMBER, CYAN, DIM_GREEN, GREEN, HUD_PANEL, MUTED, RED};
+
+mod layout;
+
+pub(super) use layout::spawn_hud;
 
 #[derive(Component)]
 pub struct HudRoot;
@@ -85,6 +85,7 @@ pub(super) struct HudGear<'w> {
     melee: Res<'w, MeleeState>,
     saw: Res<'w, Chainsaw>,
     nades: Res<'w, GrenadeLoadout>,
+    up: Res<'w, Upgrades>,
 }
 
 #[derive(SystemParam)]
@@ -97,514 +98,6 @@ pub(super) struct HudRun<'w> {
     cam_fx: Res<'w, CameraFx>,
     floor: Res<'w, FloorState>,
     sprites: Res<'w, ItemSprites>,
-}
-
-fn frame(left: Option<f32>, right: Option<f32>, top: Option<f32>, bottom: Option<f32>) -> Node {
-    let px = |v: Option<f32>| v.map_or(Val::Auto, Val::Px);
-    Node {
-        position_type: PositionType::Absolute,
-        left: px(left),
-        right: px(right),
-        top: px(top),
-        bottom: px(bottom),
-        flex_direction: FlexDirection::Column,
-        padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
-        row_gap: Val::Px(6.0),
-        border: UiRect::all(Val::Px(3.0)),
-        ..default()
-    }
-}
-
-fn icon_node(size: f32, handle: Handle<Image>) -> impl Bundle {
-    (
-        ImageNode {
-            image: handle,
-            color: Color::WHITE,
-            ..default()
-        },
-        Node {
-            width: Val::Px(size),
-            height: Val::Px(size),
-            flex_shrink: 0.0,
-            ..default()
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn icon_stat_row(
-    parent: &mut ChildSpawnerCommands,
-    sprites: &ItemSprites,
-    icon: ItemIcon,
-    icon_size: f32,
-    value: HudText,
-    value_size: f32,
-    value_color: Color,
-    bar: Option<(Color, HudBar)>,
-) {
-    parent
-        .spawn(Node {
-            width: Val::Percent(100.0),
-            flex_direction: FlexDirection::Row,
-            align_items: AlignItems::Center,
-            column_gap: Val::Px(8.0),
-            ..default()
-        })
-        .with_children(|row| {
-            row.spawn(icon_node(icon_size, sprites.image(icon)));
-            row.spawn((
-                label("0", value_size, value_color),
-                value,
-                Node {
-                    min_width: Val::Px(52.0),
-                    ..default()
-                },
-            ));
-            if let Some((color, kind)) = bar {
-                row.spawn((
-                    Node {
-                        flex_grow: 1.0,
-                        height: Val::Px(14.0),
-                        border: UiRect::all(Val::Px(1.0)),
-                        padding: UiRect::all(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BackgroundColor(METER_TRACK),
-                    BorderColor(DIM_GREEN),
-                ))
-                .with_children(|track| {
-                    track.spawn((
-                        Node {
-                            width: Val::Percent(100.0),
-                            height: Val::Percent(100.0),
-                            ..default()
-                        },
-                        BackgroundColor(color),
-                        kind,
-                    ));
-                });
-            }
-        });
-}
-
-fn thin_meter(parent: &mut ChildSpawnerCommands, color: Color, bar: HudBar) {
-    parent
-        .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Px(10.0),
-                border: UiRect::all(Val::Px(1.0)),
-                padding: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BackgroundColor(METER_TRACK),
-            BorderColor(DIM_GREEN),
-        ))
-        .with_children(|track| {
-            track.spawn((
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-                bar,
-            ));
-        });
-}
-
-fn chip(
-    parent: &mut ChildSpawnerCommands,
-    sprites: &ItemSprites,
-    icon: ItemIcon,
-    value: HudText,
-    tint: Color,
-) {
-    parent
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(4.0),
-                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.02, 0.06, 0.04, 0.72)),
-            BorderColor(DIM_GREEN),
-            BorderRadius::ZERO,
-        ))
-        .with_children(|c| {
-            c.spawn(icon_node(22.0, sprites.image(icon)));
-            c.spawn((label("0", 14.0, tint), value));
-        });
-}
-
-pub fn spawn_hud(mut commands: Commands, map: Res<Minimap>, sprites: Res<ItemSprites>) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-            HudRoot,
-        ))
-        .with_children(|root| {
-            spawn_minimap_panel(root, &map);
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(1.0, 0.0, 0.0, 0.0)),
-                HurtOverlay,
-            ));
-
-            // Top-left: mission
-            root.spawn(hud_panel(Node {
-                width: Val::Px(300.0),
-                max_width: Val::Percent(38.0),
-                ..frame(Some(12.0), None, Some(10.0), None)
-            }))
-            .with_children(|p| {
-                p.spawn((label("", 15.0, GREEN), HudText::Sector));
-                p.spawn((label("", 13.0, AMBER), HudText::Objective));
-                p.spawn((label("", 12.0, CYAN), HudText::Arrow));
-            });
-
-            // Top-center: score
-            root.spawn((Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(8.0),
-                width: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },))
-                .with_children(|wrap| {
-                    wrap.spawn(hud_panel(Node {
-                        width: Val::Px(220.0),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                        row_gap: Val::Px(3.0),
-                        border: UiRect::all(Val::Px(3.0)),
-                        ..default()
-                    }))
-                    .with_children(|p| {
-                        p.spawn((
-                            glow_label("00000000", 26.0, GREEN),
-                            HudText::Score,
-                            TextLayout::new_with_justify(JustifyText::Center),
-                        ));
-                        p.spawn((label("", 12.0, AMBER), HudText::Combo));
-                        thin_meter(p, AMBER, HudBar::Combo);
-                    });
-                });
-
-            // Top-right: ops chips (minimap sits below)
-            root.spawn(hud_panel(Node {
-                width: Val::Px(178.0),
-                ..frame(None, Some(12.0), Some(10.0), None)
-            }))
-            .with_children(|p| {
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    flex_wrap: FlexWrap::Wrap,
-                    column_gap: Val::Px(6.0),
-                    row_gap: Val::Px(6.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    chip(row, &sprites, ItemIcon::Skull, HudText::Kills, GREEN);
-                    chip(row, &sprites, ItemIcon::Clock, HudText::Time, GREEN);
-                    chip(row, &sprites, ItemIcon::Xp, HudText::Level, CYAN);
-                    chip(row, &sprites, ItemIcon::Coin, HudText::Coins, AMBER);
-                });
-            });
-
-            // Bottom-left: vitals dock
-            root.spawn(hud_panel(Node {
-                width: Val::Px(320.0),
-                max_width: Val::Percent(44.0),
-                ..frame(Some(12.0), None, None, Some(12.0))
-            }))
-            .with_children(|p| {
-                icon_stat_row(
-                    p,
-                    &sprites,
-                    ItemIcon::Medkit,
-                    40.0,
-                    HudText::Hp,
-                    30.0,
-                    GREEN,
-                    Some((GREEN, HudBar::Hp)),
-                );
-                icon_stat_row(
-                    p,
-                    &sprites,
-                    ItemIcon::Armor,
-                    32.0,
-                    HudText::Armor,
-                    22.0,
-                    CYAN,
-                    Some((CYAN, HudBar::Armor)),
-                );
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn(icon_node(22.0, sprites.image(ItemIcon::Xp)));
-                    row.spawn((
-                        Node {
-                            flex_grow: 1.0,
-                            height: Val::Px(10.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            padding: UiRect::all(Val::Px(1.0)),
-                            ..default()
-                        },
-                        BackgroundColor(METER_TRACK),
-                        BorderColor(DIM_GREEN),
-                    ))
-                    .with_children(|track| {
-                        track.spawn((
-                            Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(100.0),
-                                ..default()
-                            },
-                            BackgroundColor(AMBER),
-                            HudBar::Xp,
-                        ));
-                    });
-                });
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.0),
-                    min_height: Val::Px(22.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn((
-                        icon_node(20.0, sprites.image(ItemIcon::Damage)),
-                        HudBoostDmg,
-                        Visibility::Hidden,
-                    ));
-                    row.spawn((
-                        icon_node(20.0, sprites.image(ItemIcon::Speed)),
-                        HudBoostSpd,
-                        Visibility::Hidden,
-                    ));
-                    row.spawn((label("", 12.0, CYAN), HudText::Boosts));
-                });
-            });
-
-            // Bottom-right: arsenal dock
-            root.spawn((
-                hud_panel(Node {
-                    width: Val::Px(340.0),
-                    max_width: Val::Percent(46.0),
-                    ..frame(None, Some(12.0), None, Some(12.0))
-                }),
-                HudArsenalPanel,
-            ))
-            .with_children(|p| {
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(10.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn((
-                        icon_node(44.0, sprites.image(ItemIcon::Sidearm)),
-                        HudWeaponIcon,
-                    ));
-                    row.spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(2.0),
-                        flex_grow: 1.0,
-                        ..default()
-                    })
-                    .with_children(|col| {
-                        col.spawn((label("", 18.0, AMBER), HudText::WeaponName));
-                        col.spawn((label("", 12.0, MUTED), HudText::Punch));
-                    });
-                });
-
-                icon_stat_row(
-                    p,
-                    &sprites,
-                    ItemIcon::Ammo,
-                    32.0,
-                    HudText::Ammo,
-                    26.0,
-                    GREEN,
-                    Some((AMBER, HudBar::Ammo)),
-                );
-
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(3.0),
-                    ..default()
-                })
-                .with_children(|col| {
-                    col.spawn((label("", 12.0, CYAN), HudText::Alt));
-                    thin_meter(col, CYAN, HudBar::Alt);
-                });
-
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(10.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn(icon_node(24.0, sprites.image(ItemIcon::Chainsaw)));
-                    row.spawn((
-                        label("100", 14.0, GREEN),
-                        HudText::Fuel,
-                        Node {
-                            min_width: Val::Px(36.0),
-                            ..default()
-                        },
-                    ));
-                    row.spawn((
-                        Node {
-                            flex_grow: 1.0,
-                            height: Val::Px(10.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            padding: UiRect::all(Val::Px(1.0)),
-                            ..default()
-                        },
-                        BackgroundColor(METER_TRACK),
-                        BorderColor(DIM_GREEN),
-                    ))
-                    .with_children(|track| {
-                        track.spawn((
-                            Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(100.0),
-                                ..default()
-                            },
-                            BackgroundColor(GREEN),
-                            HudBar::Fuel,
-                        ));
-                    });
-
-                    row.spawn((
-                        icon_node(22.0, sprites.image(ItemIcon::NadeFrag)),
-                        HudNadeIcon,
-                    ));
-                    row.spawn((label("0", 14.0, AMBER), HudText::Nades));
-
-                    row.spawn(icon_node(20.0, sprites.image(ItemIcon::Dash)));
-                    row.spawn((label("", 12.0, CYAN), HudText::Dash));
-                });
-
-                p.spawn(Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Row,
-                    column_gap: Val::Px(6.0),
-                    margin: UiRect::top(Val::Px(2.0)),
-                    ..default()
-                })
-                .with_children(|row| {
-                    for family in WeaponFamily::ALL {
-                        row.spawn((
-                            button_chrome(BtnTone::Primary),
-                            HudFamilyBtn(family),
-                            Node {
-                                flex_grow: 1.0,
-                                height: Val::Px(40.0),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                border: UiRect::all(Val::Px(2.0)),
-                                column_gap: Val::Px(4.0),
-                                flex_direction: FlexDirection::Row,
-                                ..default()
-                            },
-                        ))
-                        .with_children(|b| {
-                            b.spawn(icon_node(
-                                22.0,
-                                sprites.image(ItemIcon::from_family(family)),
-                            ));
-                            b.spawn(label(format!("{}", family.key() + 1), 12.0, GREEN));
-                        });
-                    }
-                });
-                p.spawn((
-                    label(
-                        "TAB pointer  ·  R saw  ·  F stun/glory  ·  hold F blast  ·  G nade",
-                        10.0,
-                        MUTED,
-                    ),
-                    HudText::Hint,
-                ));
-            });
-
-            // Banner
-            root.spawn((
-                label("", 34.0, AMBER),
-                HudText::Banner,
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: Val::Percent(20.0),
-                    width: Val::Percent(100.0),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-                TextLayout::new_with_justify(JustifyText::Center),
-            ));
-
-            // Crosshair
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            })
-            .with_children(|c| {
-                c.spawn((
-                    Node {
-                        width: Val::Px(18.0),
-                        height: Val::Px(18.0),
-                        border: UiRect::all(Val::Px(1.0)),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                    BorderColor(Color::srgba(0.4, 1.0, 0.5, 0.55)),
-                ))
-                .with_children(|box_| {
-                    box_.spawn(label("+", 16.0, Color::srgba(0.45, 1.0, 0.55, 0.95)));
-                });
-                c.spawn((
-                    label("X", 30.0, Color::srgba(1.0, 1.0, 1.0, 0.0)),
-                    HudText::Hitmarker,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        ..default()
-                    },
-                ));
-            });
-        });
 }
 
 fn set_bar(node: &mut Mut<Node>, ratio: f32) {
@@ -647,7 +140,7 @@ fn set_vis(vis: &mut Visibility, show: bool) {
 pub fn hud_update(
     run: HudRun,
     gear: HudGear,
-    level: Option<Res<crate::level::Level>>,
+    level: Option<Res<Level>>,
     player: Query<(&Transform, &Player)>,
     enemies: Query<(&Transform, &Enemy)>,
     goods: Query<(&Transform, &crate::shop::ShopGood)>,
@@ -687,7 +180,7 @@ pub fn hud_update(
             *vis = arsenal_vis;
         }
     }
-    let needed = (run.floor.total as f32 * 0.55).ceil() as u32;
+    let needed = run.floor.kills_needed();
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
     let def = kind.def();
@@ -783,7 +276,7 @@ pub fn hud_update(
         s
     };
 
-    let ammo_cap = Arsenal::cap(kind, 1.0);
+    let ammo_cap = Arsenal::cap(kind, gear.up.ammo);
     let ammo_line = if slot.ammo == 0 {
         "---".to_string()
     } else {
@@ -829,15 +322,15 @@ pub fn hud_update(
             }
             HudText::Objective => {
                 if run.floor.is_shop {
-                    write_text(&mut text, format!("MARKET  ·  {}c", run.wallet.coins));
+                    write_text(&mut text, format!("MARKET  |  {}c", run.wallet.coins));
                     write_text_color(&mut color, AMBER);
                 } else if run.floor.exit_open {
-                    write_text(&mut text, format!("EXIT OPEN  ·  {alive} left"));
+                    write_text(&mut text, format!("EXIT OPEN  |  {alive} left"));
                     write_text_color(&mut color, GREEN);
                 } else {
                     write_text(
                         &mut text,
-                        format!("CLEAR  {dead}/{needed}  ·  {alive} live"),
+                        format!("CLEAR  {dead}/{needed}  |  {alive} live"),
                     );
                     write_text_color(&mut color, AMBER);
                 }
@@ -912,9 +405,9 @@ pub fn hud_update(
                 write_text(
                     &mut text,
                     if run.floor.is_shop {
-                        "LMB terminal · aim + LMB buys".to_string()
+                        "LMB terminal | aim + LMB buys".to_string()
                     } else {
-                        "R saw · F stun/glory · hold F blast · G nade".to_string()
+                        "R saw | F stun/glory | hold F blast | G nade".to_string()
                     },
                 );
             }
@@ -999,34 +492,33 @@ pub fn hud_update(
     }
 }
 
+/// Family chips: restyle every frame, select a family on a fresh click.
 pub fn hud_family_clicks(
     mut arsenal: ResMut<Arsenal>,
     mut sfx: EventWriter<PlaySfx>,
-    mut q: Query<(
-        &Interaction,
+    mut buttons: Query<(
+        Ref<Interaction>,
         &HudFamilyBtn,
         &mut BorderColor,
         &mut BackgroundColor,
     )>,
 ) {
     let active = arsenal.kind().family();
-    for (interaction, btn, mut border, mut bg) in &mut q {
-        let owned = btn
-            .0
+    for (interaction, btn, mut border, mut bg) in &mut buttons {
+        let family = btn.0;
+        let owned = family
             .variants()
             .iter()
             .any(|k| arsenal.slots[k.index()].owned);
-        if !owned {
-            bg.0 = Color::srgb(0.03, 0.05, 0.04);
-            border.0 = MUTED;
-        } else if btn.0 == active {
-            bg.0 = Color::srgb(0.12, 0.28, 0.16);
-            border.0 = AMBER;
+        (bg.0, border.0) = if !owned {
+            (Color::srgb(0.03, 0.05, 0.04), MUTED)
+        } else if family == active {
+            (Color::srgb(0.12, 0.28, 0.16), AMBER)
         } else {
-            bg.0 = HUD_PANEL;
-            border.0 = DIM_GREEN;
-        }
-        if just_clicked(interaction) && arsenal.select_family(btn.0) {
+            (HUD_PANEL, DIM_GREEN)
+        };
+        // Only the press edge counts; a held button must not cycle every frame.
+        if interaction.is_changed() && just_clicked(&interaction) && arsenal.select_family(family) {
             sfx.write(PlaySfx::ui(Sfx::Switch));
         }
     }

@@ -10,13 +10,6 @@ pub const HEAVY_HOLD: f32 = 0.85;
 pub const HEAVY_AUTO_EXTRA: f32 = 0.35;
 const PARRY_WINDOW: f32 = 0.26;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum PunchKind {
-    #[default]
-    Quick,
-    Heavy,
-}
-
 #[derive(Resource, Default)]
 pub struct MeleeState {
     /// Seconds F has been held this press.
@@ -26,9 +19,7 @@ pub struct MeleeState {
     pub needs_release: bool,
     /// Active window where incoming parryable projectiles can be deflected.
     pub parry_t: f32,
-    /// Last punch flavor (drives viewmodel).
-    pub last: PunchKind,
-    /// Seconds remaining on the punch animation timer mirror.
+    /// Whether the punch animation in progress is the heavy blast.
     pub anim_heavy: bool,
 }
 

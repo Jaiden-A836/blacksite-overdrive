@@ -7,9 +7,8 @@ mod spawn;
 mod spec;
 mod sprite;
 
-pub use spawn::spawn_enemy;
+pub use spawn::EnemySpawner;
 pub use spec::kind_name;
-pub use sprite::EnemySprites;
 
 use std::collections::VecDeque;
 
@@ -69,7 +68,6 @@ pub(crate) struct Model;
 pub struct PlayerField {
     pub data: Vec<u16>,
     pub cell: (i32, i32),
-    pub timer: f32,
     pub queue: VecDeque<(i32, i32)>,
 }
 

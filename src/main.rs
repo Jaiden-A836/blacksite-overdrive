@@ -18,6 +18,7 @@ mod props;
 mod render;
 mod shop;
 mod spatial;
+mod sprite;
 mod ui;
 mod weapons;
 
@@ -122,13 +123,16 @@ fn main() {
         render::RenderPlugin,
         audio::AudioPlugin,
         fx::FxPlugin,
+        sprite::SpritePlugin,
+        item_sprites::ItemSpritePlugin,
+    ))
+    .add_plugins((
         player::PlayerPlugin,
         weapons::WeaponPlugin,
         enemy::EnemyPlugin,
         projectile::ProjectilePlugin,
         props::PropPlugin,
         doors::DoorPlugin,
-        item_sprites::ItemSpritePlugin,
         pickups::PickupPlugin,
         shop::ShopPlugin,
         progression::ProgressionPlugin,

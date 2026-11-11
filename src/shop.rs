@@ -1,5 +1,6 @@
 //! Shop floors: Ultrakill-style terminal + billboarded stock on pedestals.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -7,11 +8,12 @@ use rand::Rng;
 use crate::assets::{glow, matte, GameAssets};
 use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, PlayerInput, Sim, Vitals};
-use crate::fx;
-use crate::item_sprites::{attach_billboard, ItemBillboard, ItemIcon, ItemSprites};
+use crate::fx::Fx;
+use crate::item_sprites::{attach_billboard, ItemIcon, ItemSprites};
 use crate::level::{cell_center, Level};
 use crate::progression::{apply_upgrade, roll_choices, UpgradeId, Upgrades, Wallet};
-use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::sprite::Billboard;
+use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, Debug)]
 pub enum ShopOffer {
@@ -68,7 +70,7 @@ impl ShopOffer {
     }
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub struct ShopGood {
     pub offer: ShopOffer,
     pub cost: u32,
@@ -140,8 +142,7 @@ pub fn spawn_shop_terminal(
             LevelEntity,
         ))
         .with_children(|p| {
-            // Pedestal / desk
-            // Desk body
+            // Desk body and plinth
             p.spawn((
                 Mesh3d(assets.cube.clone()),
                 MeshMaterial3d(body.clone()),
@@ -180,7 +181,7 @@ pub fn spawn_shop_terminal(
         .spawn((
             Transform::from_translation(pos + Vec3::new(0.0, 1.05 + size.y * 0.5, 0.05)),
             Visibility::default(),
-            ItemBillboard,
+            Billboard,
             LevelEntity,
         ))
         .with_children(|p| {
@@ -221,7 +222,7 @@ pub fn spawn_shop_good(
                 base_y,
                 phase: pos.x * 1.3 + pos.z,
             },
-            ItemBillboard,
+            Billboard,
             LevelEntity,
         ))
         .with_children(|p| {
@@ -229,83 +230,75 @@ pub fn spawn_shop_good(
         });
 }
 
-/// Apply a shop purchase for `entity`. Returns false if the buy failed.
-#[allow(clippy::too_many_arguments)]
-pub fn buy_good(
-    commands: &mut Commands,
-    fx: &mut crate::fx::FxPool,
-    assets: &GameAssets,
-    entity: Entity,
-    good: &ShopGood,
-    pos: Vec3,
-    upgrades: &mut Upgrades,
-    wallet: &mut Wallet,
-    vitals: &mut Vitals,
-    arsenal: &mut Arsenal,
-    saw: &mut crate::weapons::Chainsaw,
-    nades: &mut GrenadeLoadout,
-    cam_fx: &mut CameraFx,
-    sfx: &mut EventWriter<PlaySfx>,
-) -> bool {
-    if wallet.coins < good.cost {
-        cam_fx.say(format!("NEED {} COINS", good.cost));
-        sfx.write(PlaySfx::ui(Sfx::Empty));
-        return false;
+/// Everything a purchase can touch, shared by world buys and the catalog UI.
+#[derive(SystemParam)]
+pub struct Checkout<'w, 's> {
+    commands: Commands<'w, 's>,
+    fx: Fx<'w, 's>,
+    assets: Res<'w, GameAssets>,
+    upgrades: ResMut<'w, Upgrades>,
+    wallet: ResMut<'w, Wallet>,
+    vitals: ResMut<'w, Vitals>,
+    arsenal: ResMut<'w, Arsenal>,
+    saw: ResMut<'w, Chainsaw>,
+    nades: ResMut<'w, GrenadeLoadout>,
+    cam_fx: ResMut<'w, CameraFx>,
+    sfx: EventWriter<'w, PlaySfx>,
+}
+
+impl Checkout<'_, '_> {
+    /// Buy the stock entity `entity` standing at `pos`. Returns false if the player cannot afford it.
+    pub fn buy(&mut self, entity: Entity, good: ShopGood, pos: Vec3) -> bool {
+        if self.wallet.coins < good.cost {
+            self.cam_fx.say(format!("NEED {} COINS", good.cost));
+            self.sfx.write(PlaySfx::ui(Sfx::Empty));
+            return false;
+        }
+        self.wallet.coins -= good.cost;
+        let vitals = &mut self.vitals;
+        match good.offer {
+            ShopOffer::Heal => {
+                vitals.hp = vitals.max_hp;
+                self.cam_fx.heal = 0.7;
+            }
+            ShopOffer::Armor => vitals.armor = vitals.max_armor,
+            ShopOffer::Ammo => {
+                self.arsenal.add_ammo_all(1.0, self.upgrades.ammo);
+                self.nades.add_ammo_all(1.0);
+            }
+            ShopOffer::DamageBoost => vitals.dmg_boost = 16.0,
+            ShopOffer::SpeedBoost => vitals.speed_boost = 14.0,
+            ShopOffer::Weapon(kind) => self.arsenal.give(kind, self.upgrades.ammo),
+            ShopOffer::Grenade(kind) => self.nades.give(kind),
+            ShopOffer::Upgrade(id) => apply_upgrade(
+                id,
+                &mut self.upgrades,
+                vitals,
+                &mut self.arsenal,
+                &mut self.saw,
+            ),
+            ShopOffer::MaxHp => {
+                vitals.max_hp += 25.0;
+                vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
+            }
+            ShopOffer::SawFuel => self.saw.add_charges(2),
+        }
+        self.cam_fx.say(format!("BOUGHT: {}", good.offer.label()));
+        self.sfx.write(PlaySfx::ui(Sfx::Pickup));
+        self.fx.burst(
+            &self.assets.gold,
+            pos,
+            Vec3::Y,
+            10,
+            5.0,
+            0.12,
+            0.5,
+            5.0,
+            false,
+        );
+        self.commands.entity(entity).despawn();
+        true
     }
-    wallet.coins -= good.cost;
-    match good.offer {
-        ShopOffer::Heal => {
-            vitals.hp = vitals.max_hp;
-            cam_fx.heal = 0.7;
-        }
-        ShopOffer::Armor => {
-            vitals.armor = vitals.max_armor;
-        }
-        ShopOffer::Ammo => {
-            arsenal.add_ammo_all(1.0, upgrades.ammo);
-            nades.add_ammo_all(1.0);
-        }
-        ShopOffer::DamageBoost => {
-            vitals.dmg_boost = 16.0;
-        }
-        ShopOffer::SpeedBoost => {
-            vitals.speed_boost = 14.0;
-        }
-        ShopOffer::Weapon(kind) => {
-            arsenal.give(kind, upgrades.ammo);
-        }
-        ShopOffer::Grenade(kind) => {
-            nades.give(kind);
-        }
-        ShopOffer::Upgrade(id) => {
-            apply_upgrade(id, upgrades, vitals, arsenal, saw);
-        }
-        ShopOffer::MaxHp => {
-            vitals.max_hp += 25.0;
-            vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
-        }
-        ShopOffer::SawFuel => {
-            saw.add_charges(2);
-        }
-    }
-    cam_fx.say(format!("BOUGHT: {}", good.offer.label()));
-    sfx.write(PlaySfx::ui(Sfx::Pickup));
-    fx::burst(
-        commands,
-        fx,
-        assets,
-        &assets.gold,
-        pos,
-        Vec3::Y,
-        10,
-        5.0,
-        0.12,
-        0.5,
-        5.0,
-        false,
-    );
-    commands.entity(entity).despawn();
-    true
 }
 
 fn aiming_near(eye: Vec3, dir: Vec3, target: Vec3, max_dist: f32, radius: f32) -> bool {
@@ -318,110 +311,60 @@ fn aiming_near(eye: Vec3, dir: Vec3, target: Vec3, max_dist: f32, radius: f32) -
     (eye + dir * t).distance(target) <= radius
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct ShopBuyEnv<'w> {
-    upgrades: ResMut<'w, Upgrades>,
-    wallet: ResMut<'w, Wallet>,
-    vitals: ResMut<'w, Vitals>,
-    arsenal: ResMut<'w, Arsenal>,
-    saw: ResMut<'w, crate::weapons::Chainsaw>,
-    nades: ResMut<'w, GrenadeLoadout>,
-    cam_fx: ResMut<'w, CameraFx>,
-    sfx: EventWriter<'w, PlaySfx>,
-}
-
-#[allow(clippy::too_many_arguments)]
 fn shop_interact(
-    mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
-    assets: Res<GameAssets>,
     input: Res<PlayerInput>,
     keys: Res<ButtonInput<KeyCode>>,
     mut open: ResMut<ShopCatalogOpen>,
-    mut env: ShopBuyEnv,
+    mut checkout: Checkout,
     player: Query<(&Transform, &Player)>,
     terminals: Query<&Transform, With<ShopTerminal>>,
     goods: Query<(Entity, &Transform, &ShopGood), Without<Player>>,
 ) {
     if keys.just_pressed(KeyCode::Escape) && open.0 {
         open.0 = false;
-        env.cam_fx.say("TERMINAL CLOSED");
+        checkout.cam_fx.say("TERMINAL CLOSED");
         return;
     }
-
     let Ok((ptf, pl)) = player.single() else {
         return;
     };
     let eye = pl.eye_pos(ptf.translation);
     let dir = pl.look_dir();
 
-    // Walk away from the booth → close catalog.
+    // Walking away from the booth closes the catalog.
     let near_booth = terminals
         .iter()
         .any(|tf| horizontal_dist(ptf.translation, tf.translation) < 5.5);
     if open.0 && !near_booth {
         open.0 = false;
     }
-
-    if open.0 {
-        // Catalog UI owns LMB while open.
-        return;
-    }
-
-    if !(input.fire_pressed || input.melee) {
+    // The catalog UI owns the mouse while it is open.
+    if open.0 || !(input.fire_pressed || input.melee) {
         return;
     }
 
     // Prefer world stock under the crosshair.
-    let mut best_good: Option<(Entity, Vec3, ShopGood, f32)> = None;
-    for (e, tf, good) in &goods {
-        let aim = tf.translation + Vec3::Y * 0.35;
-        if !aiming_near(eye, dir, aim, 4.5, 0.85) {
-            continue;
-        }
-        let d = eye.distance(aim);
-        if best_good.as_ref().is_none_or(|b| d < b.3) {
-            best_good = Some((
-                e,
-                tf.translation,
-                ShopGood {
-                    offer: good.offer,
-                    cost: good.cost,
-                },
-                d,
-            ));
-        }
-    }
-    if let Some((e, pos, good, _)) = best_good {
-        buy_good(
-            &mut commands,
-            &mut fx,
-            &assets,
-            e,
-            &good,
-            pos,
-            &mut env.upgrades,
-            &mut env.wallet,
-            &mut env.vitals,
-            &mut env.arsenal,
-            &mut env.saw,
-            &mut env.nades,
-            &mut env.cam_fx,
-            &mut env.sfx,
-        );
+    let aimed = goods
+        .iter()
+        .filter(|(_, tf, _)| aiming_near(eye, dir, tf.translation + Vec3::Y * 0.35, 4.5, 0.85))
+        .min_by(|a, b| {
+            let dist = |tf: &Transform| eye.distance_squared(tf.translation);
+            dist(a.1).total_cmp(&dist(b.1))
+        });
+    if let Some((entity, tf, good)) = aimed {
+        checkout.buy(entity, *good, tf.translation);
         return;
     }
 
-    // Use the CRT terminal to open the catalog.
+    // Otherwise LMB on the CRT terminal opens the catalog.
     let on_terminal = terminals.iter().any(|tf| {
-        let screen = tf.translation + Vec3::Y * 1.5;
-        aiming_near(eye, dir, screen, 5.0, 1.15)
+        aiming_near(eye, dir, tf.translation + Vec3::Y * 1.5, 5.0, 1.15)
             && horizontal_dist(ptf.translation, tf.translation) < 4.5
     });
     if on_terminal && input.fire_pressed {
         open.0 = true;
-        env.cam_fx.say("BLACK MARKET ONLINE");
-        env.sfx.write(PlaySfx::ui(Sfx::UiSelect));
+        checkout.cam_fx.say("BLACK MARKET ONLINE");
+        checkout.sfx.write(PlaySfx::ui(Sfx::UiSelect));
     }
 }
 

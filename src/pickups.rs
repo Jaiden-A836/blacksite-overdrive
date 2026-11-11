@@ -5,9 +5,10 @@ use bevy::prelude::*;
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, Sim, Vitals};
-use crate::fx;
-use crate::item_sprites::{attach_billboard, ItemBillboard, ItemIcon, ItemSprites};
+use crate::fx::Fx;
+use crate::item_sprites::{attach_billboard, ItemIcon, ItemSprites};
 use crate::progression::Upgrades;
+use crate::sprite::Billboard;
 use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,7 +51,7 @@ pub fn spawn_pickup(
                 age: 0.0,
                 base_y,
             },
-            ItemBillboard,
+            Billboard,
             LevelEntity,
         ))
         .with_children(|p| {
@@ -61,7 +62,7 @@ pub fn spawn_pickup(
 #[allow(clippy::too_many_arguments)]
 fn pickup_update(
     mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut fx: Fx,
     time: Res<Time>,
     assets: Res<GameAssets>,
     up: Res<Upgrades>,
@@ -84,6 +85,7 @@ fn pickup_update(
         let t = time.elapsed_secs();
         let to_player = center - tf.translation;
         let dist = to_player.length();
+        // Pickups that would be wasted stay on the floor for later.
         let usable = match pk.kind {
             PickupKind::Health => vitals.hp < vitals.max_hp,
             PickupKind::Armor => vitals.armor < vitals.max_armor,
@@ -102,81 +104,54 @@ fn pickup_update(
         } else {
             tf.translation.y = pk.base_y + (t * 2.5 + pk.phase).sin() * 0.12;
         }
-        if dist > 1.3 {
+        if dist > 1.3 || !usable {
             continue;
         }
-        let used = match pk.kind {
+        match pk.kind {
             PickupKind::Health => {
-                if vitals.hp >= vitals.max_hp {
-                    false
-                } else {
-                    vitals.hp = (vitals.hp + 30.0).min(vitals.max_hp);
-                    cam_fx.heal = 0.6;
-                    true
-                }
+                vitals.hp = (vitals.hp + 30.0).min(vitals.max_hp);
+                cam_fx.heal = 0.6;
             }
-            PickupKind::Armor => {
-                if vitals.armor >= vitals.max_armor {
-                    false
-                } else {
-                    vitals.armor = (vitals.armor + 40.0).min(vitals.max_armor);
-                    true
-                }
-            }
+            PickupKind::Armor => vitals.armor = (vitals.armor + 40.0).min(vitals.max_armor),
             PickupKind::Ammo => {
                 arsenal.add_ammo_all(0.45, up.ammo);
                 nades.add_ammo_all(0.4);
                 cam_fx.say("AMMO RESUPPLY");
-                true
             }
             PickupKind::DamageBoost => {
                 vitals.dmg_boost = 14.0;
                 cam_fx.say("DAMAGE BOOST");
-                true
             }
             PickupKind::SpeedBoost => {
                 vitals.speed_boost = 12.0;
                 cam_fx.say("SPEED BOOST");
-                true
             }
             PickupKind::Weapon(kind) => {
                 arsenal.give(kind, up.ammo);
                 cam_fx.say(format!("ACQUIRED: {}", kind.def().name));
-                true
             }
             PickupKind::Grenade(kind) => {
                 nades.give(kind);
                 cam_fx.say(format!("ACQUIRED: {} NADE", kind.name()));
-                true
             }
             PickupKind::SawFuel => {
-                if saw.charges >= saw.max_charges {
-                    false
-                } else {
-                    saw.add_charges(1);
-                    cam_fx.say("SAW FUEL +1");
-                    true
-                }
+                saw.add_charges(1);
+                cam_fx.say("SAW FUEL +1");
             }
-        };
-        if used {
-            sfx.write(PlaySfx::ui(Sfx::Pickup));
-            fx::burst(
-                &mut commands,
-                &mut fx,
-                &assets,
-                &assets.white,
-                tf.translation,
-                Vec3::Y,
-                8,
-                4.0,
-                0.12,
-                0.5,
-                4.0,
-                false,
-            );
-            commands.entity(e).despawn();
         }
+        sfx.write(PlaySfx::ui(Sfx::Pickup));
+        fx.burst(
+            &assets.white,
+            tf.translation,
+            Vec3::Y,
+            8,
+            4.0,
+            0.12,
+            0.5,
+            4.0,
+            false,
+        );
+        commands.entity(e).despawn();
     }
 }
 

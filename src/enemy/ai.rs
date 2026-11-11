@@ -9,12 +9,12 @@ use crate::audio::Sfx;
 use crate::core::{
     horizontal, EnemyKind, Explode, LevelEntity, Noise, PlaySfx, Player, PlayerHit, GRAVITY,
 };
-use crate::fx;
+use crate::fx::Fx;
 use crate::level::{cell_center, cell_of, Level};
-use crate::projectile::{spawn_enemy_bullet, spawn_enemy_bullet_ex, ProjectileSprites};
+use crate::projectile::{Bolt, Projectiles};
 
+/// Rebuild the flow field toward the player whenever they enter a new cell.
 pub(super) fn update_field(
-    time: Res<Time>,
     level: Res<Level>,
     mut field: ResMut<PlayerField>,
     player: Query<&Transform, With<Player>>,
@@ -22,20 +22,15 @@ pub(super) fn update_field(
     let Ok(ptf) = player.single() else {
         return;
     };
-    field.timer -= time.delta_secs();
     let cell = cell_of(ptf.translation);
-    if field.timer <= 0.0 || cell != field.cell || field.data.is_empty() {
-        field.timer = 0.55;
-        if cell != field.cell || field.data.is_empty() {
-            let PlayerField {
-                data,
-                queue,
-                cell: slot,
-                ..
-            } = &mut *field;
-            level.flow_field_into(cell, data, queue);
-            *slot = cell;
-        }
+    if cell != field.cell || field.data.is_empty() {
+        let PlayerField {
+            data,
+            queue,
+            cell: slot,
+        } = &mut *field;
+        level.flow_field_into(cell, data, queue);
+        *slot = cell;
     }
 }
 
@@ -58,6 +53,51 @@ fn nav_dir(level: &Level, field: &PlayerField, pos: Vec3, target: Vec3, direct: 
     }
 }
 
+/// A connecting melee blow: damage, knockback and the swing sound.
+fn melee_strike(
+    hits: &mut EventWriter<PlayerHit>,
+    sfx: &mut EventWriter<PlaySfx>,
+    from: Vec3,
+    damage: f32,
+    knock: f32,
+) {
+    hits.write(PlayerHit {
+        damage,
+        from,
+        knock,
+    });
+    sfx.write(PlaySfx::at(Sfx::Melee, from));
+}
+
+/// Thin telegraph beam shown while a ranged unit winds up.
+fn spawn_laser(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    material: &Handle<StandardMaterial>,
+    from: Vec3,
+    width: f32,
+) -> Entity {
+    commands
+        .spawn((
+            Mesh3d(assets.cube.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(from).with_scale(Vec3::new(width, width, 0.1)),
+            LevelEntity,
+        ))
+        .id()
+}
+
+fn aim_laser(commands: &mut Commands, laser: Entity, from: Vec3, to: Vec3, width: f32) {
+    let len = from.distance(to);
+    if len > 0.1 {
+        commands.entity(laser).insert(
+            Transform::from_translation((from + to) * 0.5)
+                .looking_at(to, Vec3::Y)
+                .with_scale(Vec3::new(width, width, len)),
+        );
+    }
+}
+
 fn near_wall(level: &Level, pos: Vec3, radius: f32) -> bool {
     let reach = radius + 0.7;
     for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
@@ -75,13 +115,12 @@ pub(super) fn enemy_ai(
     level: Res<Level>,
     field: Res<PlayerField>,
     assets: Res<GameAssets>,
-    sprites: Res<ProjectileSprites>,
     mut noise: EventReader<Noise>,
     mut player_hits: EventWriter<PlayerHit>,
     mut explosions: EventWriter<Explode>,
     mut sfx: EventWriter<PlaySfx>,
-    mut bullets: ResMut<crate::projectile::ProjectilePool>,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut bolts: Projectiles,
+    mut fx: Fx,
     player: Query<(&Transform, &Player), Without<Enemy>>,
     mut enemies: Query<(Entity, &mut Transform, &mut Enemy)>,
     mut noises: Local<Vec<(Vec3, f32)>>,
@@ -181,16 +220,13 @@ pub(super) fn enemy_ai(
                                 rng.gen_range(-0.05..0.05),
                             );
                             let d = (aim_point - muzzle).normalize_or_zero() + spread;
-                            spawn_enemy_bullet(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d.normalize_or_zero() * 21.0,
                                 7.0 * en.dmg_scale,
                                 0.13,
-                                assets.red.clone(),
+                                Bolt::Red,
+                                false,
                             );
                             sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
                             en.burst_left -= 1;
@@ -228,16 +264,17 @@ pub(super) fn enemy_ai(
                     } else {
                         0.75
                     };
-                    player_hits.write(PlayerHit {
-                        damage: if en.kind == EnemyKind::Swarm {
+                    melee_strike(
+                        &mut player_hits,
+                        &mut sfx,
+                        pos,
+                        if en.kind == EnemyKind::Swarm {
                             8.0
                         } else {
                             11.0
                         } * en.dmg_scale,
-                        from: pos,
-                        knock: 5.0,
-                    });
-                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                        5.0,
+                    );
                 }
             }
             EnemyKind::Heavy => {
@@ -249,16 +286,12 @@ pub(super) fn enemy_ai(
                         for i in 0..shots {
                             let a = (i as f32 - (shots - 1) as f32 * 0.5) * 0.11;
                             let d = Quat::from_rotation_y(a) * base;
-                            spawn_enemy_bullet_ex(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d * 14.5,
                                 8.0 * en.dmg_scale,
                                 0.22,
-                                assets.fire.clone(),
+                                Bolt::Fire,
                                 true,
                             );
                         }
@@ -281,17 +314,8 @@ pub(super) fn enemy_ai(
             EnemyKind::Marksman => {
                 if en.windup > 0.0 {
                     en.windup -= dt;
-                    if let Some(l) = en.laser {
-                        let a = eye;
-                        let b = p_eye;
-                        let len = a.distance(b);
-                        if len > 0.1 {
-                            commands.entity(l).insert(
-                                Transform::from_translation((a + b) * 0.5)
-                                    .looking_at(b, Vec3::Y)
-                                    .with_scale(Vec3::new(0.025, 0.025, len)),
-                            );
-                        }
+                    if let Some(laser) = en.laser {
+                        aim_laser(&mut commands, laser, eye, p_eye, 0.025);
                     }
                     if en.windup <= 0.0 {
                         if let Some(l) = en.laser.take() {
@@ -303,15 +327,7 @@ pub(super) fn enemy_ai(
                                 from: pos,
                                 knock: 2.5,
                             });
-                            fx::spawn_tracer(
-                                &mut commands,
-                                &mut fx,
-                                &assets,
-                                eye,
-                                p_eye,
-                                0.07,
-                                &assets.red,
-                            );
+                            fx.tracer(eye, p_eye, 0.07, &assets.red);
                         }
                         sfx.write(PlaySfx::at(Sfx::Sniper, pos));
                         en.attack_cd = 2.4;
@@ -326,16 +342,8 @@ pub(super) fn enemy_ai(
                     if en.attack_cd <= 0.0 && dist < 48.0 {
                         en.windup = 1.35;
                         sfx.write(PlaySfx::at(Sfx::Laser, pos));
-                        let laser = commands
-                            .spawn((
-                                Mesh3d(assets.cube.clone()),
-                                MeshMaterial3d(assets.red.clone()),
-                                Transform::from_translation(eye)
-                                    .with_scale(Vec3::new(0.025, 0.025, 0.1)),
-                                LevelEntity,
-                            ))
-                            .id();
-                        en.laser = Some(laser);
+                        en.laser =
+                            Some(spawn_laser(&mut commands, &assets, &assets.red, eye, 0.025));
                     }
                 }
             }
@@ -371,16 +379,13 @@ pub(super) fn enemy_ai(
                     };
                     if en.attack_cd <= 0.0 {
                         let arc = (aim_point - muzzle).normalize_or_zero() + Vec3::Y * 0.18;
-                        spawn_enemy_bullet(
-                            &mut commands,
-                            &mut bullets,
-                            &assets,
-                            &sprites,
+                        bolts.enemy_bolt(
                             muzzle,
                             arc.normalize_or_zero() * 13.5,
                             12.0 * en.dmg_scale,
                             0.22,
-                            assets.green.clone(),
+                            Bolt::Green,
+                            false,
                         );
                         sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
                         en.attack_cd = rng.gen_range(1.1..1.8);
@@ -395,12 +400,7 @@ pub(super) fn enemy_ai(
                     speed_mul = 1.35;
                     if dist < 1.9 && en.attack_cd <= 0.0 {
                         en.attack_cd = 0.85;
-                        player_hits.write(PlayerHit {
-                            damage: 16.0 * en.dmg_scale,
-                            from: pos,
-                            knock: 8.0,
-                        });
-                        sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                        melee_strike(&mut player_hits, &mut sfx, pos, 16.0 * en.dmg_scale, 8.0);
                     }
                 } else {
                     // Flank: approach from the side until close.
@@ -418,12 +418,7 @@ pub(super) fn enemy_ai(
                 }
                 if dist < 2.0 && en.attack_cd <= 0.0 {
                     en.attack_cd = 0.65;
-                    player_hits.write(PlayerHit {
-                        damage: 15.0 * en.dmg_scale,
-                        from: pos,
-                        knock: 9.0,
-                    });
-                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    melee_strike(&mut player_hits, &mut sfx, pos, 15.0 * en.dmg_scale, 9.0);
                 }
             }
             EnemyKind::Shield => {
@@ -437,16 +432,13 @@ pub(super) fn enemy_ai(
                         en.burst_t -= dt;
                         if en.burst_t <= 0.0 {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d * 22.0,
                                 6.0 * en.dmg_scale,
                                 0.14,
-                                assets.cyan.clone(),
+                                Bolt::Cyan,
+                                false,
                             );
                             sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
                             en.burst_left -= 1;
@@ -472,16 +464,13 @@ pub(super) fn enemy_ai(
                         };
                     if en.attack_cd <= 0.0 {
                         let d = (aim_point - muzzle).normalize_or_zero();
-                        spawn_enemy_bullet(
-                            &mut commands,
-                            &mut bullets,
-                            &assets,
-                            &sprites,
+                        bolts.enemy_bolt(
                             muzzle,
                             d * 28.0,
                             6.5 * en.dmg_scale,
                             0.1,
-                            assets.cyan.clone(),
+                            Bolt::Cyan,
+                            false,
                         );
                         sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
                         en.attack_cd = rng.gen_range(0.55..0.95);
@@ -501,12 +490,7 @@ pub(super) fn enemy_ai(
                 }
                 if dist < 2.4 && en.attack_cd <= 0.0 {
                     en.attack_cd = 1.0;
-                    player_hits.write(PlayerHit {
-                        damage: 18.0 * en.dmg_scale,
-                        from: pos,
-                        knock: 14.0,
-                    });
-                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    melee_strike(&mut player_hits, &mut sfx, pos, 18.0 * en.dmg_scale, 14.0);
                     sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
                 }
             }
@@ -521,16 +505,12 @@ pub(super) fn enemy_ai(
                         en.windup -= dt;
                         if en.windup <= 0.0 {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet_ex(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d * 12.0,
                                 16.0 * en.dmg_scale,
                                 0.38,
-                                assets.fire.clone(),
+                                Bolt::Fire,
                                 true,
                             );
                             sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
@@ -557,12 +537,7 @@ pub(super) fn enemy_ai(
                 }
                 if dist < 1.7 && en.attack_cd <= 0.0 {
                     en.attack_cd = 0.65;
-                    player_hits.write(PlayerHit {
-                        damage: 12.0 * en.dmg_scale,
-                        from: pos,
-                        knock: 8.0,
-                    });
-                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    melee_strike(&mut player_hits, &mut sfx, pos, 12.0 * en.dmg_scale, 8.0);
                 }
             }
             EnemyKind::Warden => {
@@ -608,12 +583,7 @@ pub(super) fn enemy_ai(
                     speed_mul = 1.35;
                     if dist < 1.9 && en.lunge_cd <= 0.0 {
                         en.lunge_cd = 0.7;
-                        player_hits.write(PlayerHit {
-                            damage: 10.0 * en.dmg_scale,
-                            from: pos,
-                            knock: 6.0,
-                        });
-                        sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                        melee_strike(&mut player_hits, &mut sfx, pos, 10.0 * en.dmg_scale, 6.0);
                     }
                 } else {
                     move_dir = nav_dir(&level, &field, pos, ppos, direct);
@@ -637,15 +607,7 @@ pub(super) fn enemy_ai(
                                 from: pos,
                                 knock: 4.0,
                             });
-                            fx::spawn_tracer(
-                                &mut commands,
-                                &mut fx,
-                                &assets,
-                                eye,
-                                p_eye,
-                                0.12,
-                                &assets.gold,
-                            );
+                            fx.tracer(eye, p_eye, 0.12, &assets.gold);
                             sfx.write(PlaySfx::at(Sfx::Sniper, pos));
                             en.attack_cd = rng.gen_range(2.2..3.2);
                         }
@@ -681,12 +643,7 @@ pub(super) fn enemy_ai(
                 }
                 if dist < 1.8 && en.attack_cd <= 0.0 {
                     en.attack_cd = 0.7;
-                    player_hits.write(PlayerHit {
-                        damage: 13.0 * en.dmg_scale,
-                        from: pos,
-                        knock: 7.0,
-                    });
-                    sfx.write(PlaySfx::at(Sfx::Melee, pos));
+                    melee_strike(&mut player_hits, &mut sfx, pos, 13.0 * en.dmg_scale, 7.0);
                 }
             }
             EnemyKind::Sentry => {
@@ -695,17 +652,8 @@ pub(super) fn enemy_ai(
                 speed_mul = 0.0;
                 if en.windup > 0.0 {
                     en.windup -= dt;
-                    if let Some(l) = en.laser {
-                        let a = eye;
-                        let b = p_eye;
-                        let len = a.distance(b);
-                        if len > 0.1 {
-                            commands.entity(l).insert(
-                                Transform::from_translation((a + b) * 0.5)
-                                    .looking_at(b, Vec3::Y)
-                                    .with_scale(Vec3::new(0.045, 0.045, len)),
-                            );
-                        }
+                    if let Some(laser) = en.laser {
+                        aim_laser(&mut commands, laser, eye, p_eye, 0.045);
                     }
                     if en.windup <= 0.0 {
                         if let Some(l) = en.laser.take() {
@@ -713,16 +661,12 @@ pub(super) fn enemy_ai(
                         }
                         if en.los {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet_ex(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d * 16.0,
                                 26.0 * en.dmg_scale,
                                 0.42,
-                                assets.magenta.clone(),
+                                Bolt::Magenta,
                                 true,
                             );
                             sfx.write(PlaySfx::at(Sfx::Launcher, pos));
@@ -732,16 +676,13 @@ pub(super) fn enemy_ai(
                 } else if en.attack_cd <= 0.0 && en.los && dist < 38.0 {
                     en.windup = 1.1;
                     sfx.write(PlaySfx::at(Sfx::Laser, pos));
-                    let laser = commands
-                        .spawn((
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(assets.magenta.clone()),
-                            Transform::from_translation(eye)
-                                .with_scale(Vec3::new(0.045, 0.045, 0.1)),
-                            LevelEntity,
-                        ))
-                        .id();
-                    en.laser = Some(laser);
+                    en.laser = Some(spawn_laser(
+                        &mut commands,
+                        &assets,
+                        &assets.magenta,
+                        eye,
+                        0.045,
+                    ));
                 }
             }
             EnemyKind::Flayer => {
@@ -767,16 +708,13 @@ pub(super) fn enemy_ai(
                         en.burst_t -= dt;
                         if en.burst_t <= 0.0 {
                             let d = (aim_point - muzzle).normalize_or_zero();
-                            spawn_enemy_bullet(
-                                &mut commands,
-                                &mut bullets,
-                                &assets,
-                                &sprites,
+                            bolts.enemy_bolt(
                                 muzzle,
                                 d * 24.0,
                                 7.0 * en.dmg_scale,
                                 0.12,
-                                assets.magenta.clone(),
+                                Bolt::Magenta,
+                                false,
                             );
                             sfx.write(PlaySfx::at(Sfx::EnemyShoot, pos));
                             en.burst_left -= 1;
@@ -799,16 +737,13 @@ pub(super) fn enemy_ai(
                 } else if en.los && dist < 28.0 && en.lunge_cd <= 0.0 && en.windup <= 0.0 {
                     en.lunge_cd = rng.gen_range(2.4..3.4);
                     let d = (aim_point - muzzle).normalize_or_zero();
-                    spawn_enemy_bullet(
-                        &mut commands,
-                        &mut bullets,
-                        &assets,
-                        &sprites,
+                    bolts.enemy_bolt(
                         muzzle,
                         d * 11.0,
                         14.0 * en.dmg_scale,
                         0.36,
-                        assets.fire.clone(),
+                        Bolt::Fire,
+                        false,
                     );
                     sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
                 }

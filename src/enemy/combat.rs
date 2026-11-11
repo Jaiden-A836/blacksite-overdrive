@@ -9,20 +9,20 @@ use crate::audio::Sfx;
 use crate::core::{
     horizontal, CameraFx, EnemyKind, Explode, Hit, HitKind, Kill, PlaySfx, Vitals, GRAVITY,
 };
-use crate::fx::{self, GoreBudget};
+use crate::fx::{Fx, KillFxKind};
 use crate::item_sprites::ItemSprites;
 use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
+use crate::weapons::GrenadeKind;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enemy_hits(
     mut commands: Commands,
-    mut fx: ResMut<crate::fx::FxPool>,
+    mut fx: Fx,
     assets: Res<GameAssets>,
     items: Res<ItemSprites>,
     level: Res<Level>,
     vitals: Res<Vitals>,
-    mut gore: ResMut<GoreBudget>,
     mut hits: EventReader<Hit>,
     mut kills: EventWriter<Kill>,
     mut explosions: EventWriter<Explode>,
@@ -65,6 +65,10 @@ pub(super) fn enemy_hits(
         en.awake = true;
         let resist = en.scale;
         en.vel += hit.dir * hit.knockback * resist + Vec3::Y * (hit.knockback * 0.12 * resist);
+        if matches!(hit.kind, HitKind::Slide | HitKind::Dash) {
+            // One hit per pass: without this a slide re-hits every frame of overlap.
+            en.slide_cd = 0.45;
+        }
         if hit.kind == HitKind::Melee {
             // Quick punch stuns long enough to set up a glory kill / parry follow-up.
             en.stagger = en.stagger.max(1.05);
@@ -86,10 +90,7 @@ pub(super) fn enemy_hits(
             },
             if hit.headshot { 1.25 } else { 1.05 },
         ));
-        fx::impact_sparks(
-            &mut commands,
-            &mut fx,
-            &assets,
+        fx.impact_sparks(
             hit.point,
             hit.dir,
             hit.headshot || hit.kind == HitKind::Finisher,
@@ -103,23 +104,10 @@ pub(super) fn enemy_hits(
         } else {
             10
         };
-        fx::gore_burst(
-            &mut commands,
-            &mut fx,
-            &assets,
-            &level,
-            &mut gore,
-            hit.point,
-            -hit.dir,
-            gore_n,
-        );
+        fx.gore_burst(&level, hit.point, -hit.dir, gore_n);
         if hit.headshot || hit.kind == HitKind::Finisher {
-            fx::arterial_spray(
-                &mut commands,
-                &mut fx,
-                &assets,
+            fx.arterial_spray(
                 &level,
-                &mut gore,
                 hit.point,
                 -hit.dir,
                 if hit.kind == HitKind::Finisher { 12 } else { 8 },
@@ -141,7 +129,7 @@ pub(super) fn enemy_hits(
         }
         let via = hit.kind;
         let headshot = hit.headshot || via == HitKind::Finisher;
-        let kill_kind = fx::kill_fx_kind(via, headshot);
+        let kill_kind = KillFxKind::of(via, headshot);
         cam_fx.kill_hit(kill_kind);
         sfx.write(PlaySfx {
             sfx: Sfx::EnemyDie,
@@ -150,20 +138,16 @@ pub(super) fn enemy_hits(
         });
         sfx.write(PlaySfx::loud(
             match kill_kind {
-                fx::KillFxKind::Finisher => Sfx::Finisher,
-                fx::KillFxKind::Explosive | fx::KillFxKind::Headshot => Sfx::Gib,
-                fx::KillFxKind::Normal => Sfx::KillConfirm,
+                KillFxKind::Finisher => Sfx::Finisher,
+                KillFxKind::Explosive | KillFxKind::Headshot => Sfx::Gib,
+                KillFxKind::Normal => Sfx::KillConfirm,
             },
             1.2,
         ));
-        if matches!(
-            kill_kind,
-            fx::KillFxKind::Finisher | fx::KillFxKind::Explosive
-        ) {
+        if matches!(kill_kind, KillFxKind::Finisher | KillFxKind::Explosive) {
             sfx.write(PlaySfx::loud(Sfx::Gib, 1.1));
         }
         kills.write(Kill {
-            pos,
             kind: en.kind,
             elite: en.elite,
             headshot,
@@ -175,13 +159,7 @@ pub(super) fn enemy_hits(
             || en.elite
             || rng.gen_bool(0.08)
         {
-            use crate::weapons::GrenadeKind;
-            let nade = [
-                GrenadeKind::Frag,
-                GrenadeKind::Sticky,
-                GrenadeKind::Cluster,
-                GrenadeKind::Concussion,
-            ][rng.gen_range(0..4)];
+            let nade = GrenadeKind::ALL[rng.gen_range(0..GrenadeKind::ALL.len())];
             spawn_pickup(
                 &mut commands,
                 &assets,
@@ -202,16 +180,7 @@ pub(super) fn enemy_hits(
         let launch = hit.dir * (hit.knockback * 1.05 + 6.0)
             + horizontal(en.vel) * 0.5
             + Vec3::Y * (3.5 + hit.knockback * 0.3);
-        fx::kill_burst(
-            &mut commands,
-            &mut fx,
-            &assets,
-            &level,
-            &mut gore,
-            pos,
-            hit.dir,
-            kill_kind,
-        );
+        fx.kill_burst(&level, pos, hit.dir, kill_kind);
         commands
             .entity(hit.target)
             .remove::<Enemy>()
@@ -244,7 +213,7 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Ammo);
             drops.push(PickupKind::Armor);
         }
-        if crate::weapons::chainsaw::is_boss_kind(en.kind) {
+        if en.kind.is_boss() {
             // Bosses always drop saw fuel.
             drops.push(PickupKind::SawFuel);
             drops.push(PickupKind::SawFuel);

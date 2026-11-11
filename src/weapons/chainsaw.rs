@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::audio::Sfx;
-use crate::core::{CameraFx, EnemyKind, Hit, HitKind, PlaySfx, Player, PlayerInput};
+use crate::core::{CameraFx, Hit, HitKind, PlaySfx, Player, PlayerInput};
 use crate::enemy::Enemy;
 use crate::progression::Upgrades;
 
@@ -59,10 +59,6 @@ pub const EXEC_FRAC: f32 = 0.38;
 
 pub fn is_executable(en: &Enemy) -> bool {
     en.hp > 0.0 && (en.hp / en.max_hp <= EXEC_FRAC || en.stagger > 0.15)
-}
-
-pub fn is_boss_kind(kind: EnemyKind) -> bool {
-    matches!(kind, EnemyKind::Warden | EnemyKind::Goliath)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -132,7 +128,7 @@ pub(super) fn chainsaw_attack(
                 entity,
                 center,
                 dist,
-                is_boss_kind(en.kind),
+                en.kind.is_boss(),
                 en.hp.max(en.max_hp),
             ));
         }

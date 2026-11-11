@@ -129,6 +129,15 @@ impl Player {
     pub fn look_dir(&self) -> Vec3 {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0) * Vec3::NEG_Z
     }
+
+    /// Kill all momentum and cancel movement abilities (used when leaving a floor).
+    pub fn halt(&mut self) {
+        self.vel = Vec3::ZERO;
+        self.dash_t = 0.0;
+        self.slide_t = 0.0;
+        self.slam_t = 0.0;
+        self.wall_run_t = 0.0;
+    }
 }
 
 #[derive(Resource, Default, Clone)]
@@ -213,11 +222,8 @@ pub struct RunStats {
     pub floor: u32,
     pub best_streak: u32,
     pub best_combo: u32,
-    pub max_level: u32,
     pub damage_taken: f32,
     pub executions: u32,
-    pub floor_kills: u32,
-    pub floor_total: u32,
     pub streak: u32,
 }
 
@@ -277,6 +283,37 @@ pub enum EnemyKind {
     Goliath,
 }
 
+impl EnemyKind {
+    pub const ALL: [EnemyKind; 21] = [
+        Self::Grunt,
+        Self::Rusher,
+        Self::Heavy,
+        Self::Marksman,
+        Self::Bomber,
+        Self::Swarm,
+        Self::Spitter,
+        Self::Stalker,
+        Self::Berserker,
+        Self::Shield,
+        Self::Drone,
+        Self::Bruiser,
+        Self::Cannon,
+        Self::Leaper,
+        Self::Warden,
+        Self::Phantom,
+        Self::Virt,
+        Self::Crawler,
+        Self::Sentry,
+        Self::Flayer,
+        Self::Goliath,
+    ];
+
+    /// Arena-tier enemies that resist instant kills and always drop saw fuel.
+    pub fn is_boss(self) -> bool {
+        matches!(self, Self::Warden | Self::Goliath)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HitKind {
     Bullet,
@@ -322,8 +359,6 @@ pub struct Explode {
 
 #[derive(Event)]
 pub struct Kill {
-    #[allow(dead_code)]
-    pub pos: Vec3,
     pub kind: EnemyKind,
     pub elite: bool,
     pub headshot: bool,

@@ -3,22 +3,13 @@
 use bevy::prelude::*;
 use rand::Rng;
 
-use crate::assets::GameAssets;
 use crate::core::{EnemyKind, RunStats};
-use crate::enemy::{spawn_enemy, EnemySprites};
-use crate::level::{self, Level, RoomKind};
+use crate::enemy::EnemySpawner;
+use crate::fx::Fx;
+use crate::level::{Level, RoomKind};
 use crate::progression::Progress;
 
-use super::FloorState;
-
-pub(crate) fn hp_scale(diff: f32) -> f32 {
-    1.0 + 0.028 * diff
-}
-
-pub(crate) fn dmg_scale(diff: f32) -> f32 {
-    (1.0 + 0.016 * diff).min(1.7)
-}
-
+/// Running difficulty score: grows with floor depth, player level, time and kills.
 pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
     stats.floor.saturating_sub(1) as f32 * 0.55
         + (progress.level.saturating_sub(1)) as f32 * 0.15
@@ -41,7 +32,7 @@ fn enemy_cost(k: EnemyKind) -> f32 {
 }
 
 /// Pick enemy kinds for a room encounter. Returns (kind, elite) entries.
-pub(crate) fn compose_encounter(
+pub(super) fn compose_encounter(
     rng: &mut impl Rng,
     diff: f32,
     budget: f32,
@@ -205,67 +196,42 @@ pub(crate) fn compose_encounter(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_arena_wave(
-    commands: &mut Commands,
-    fx: &mut crate::fx::FxPool,
-    assets: &GameAssets,
-    sprites: &EnemySprites,
-    materials: &mut Assets<StandardMaterial>,
+/// The two escalating waves of an arena fight.
+#[derive(Clone, Copy)]
+pub(super) enum Wave {
+    Ambush,
+    Reinforcements,
+}
+
+/// Teleport an awake squad into an arena, away from the player. Returns how many spawned.
+pub(super) fn spawn_arena_wave(
+    spawner: &mut EnemySpawner,
+    fx: &mut Fx,
     level: &Level,
-    room: &level::Room,
     room_idx: usize,
-    floor: &mut FloorState,
-    rng: &mut impl Rng,
-    diff: f32,
-    budget: f32,
+    difficulty: f32,
     player_pos: Vec3,
-    burst_mat: &Handle<StandardMaterial>,
-) {
-    let squad = compose_encounter(rng, diff, budget, RoomKind::Arena);
-    for (kind, elite) in squad {
-        let Some(p) = level.random_floor_in(room, rng, 1) else {
+    wave: Wave,
+) -> u32 {
+    let mut rng = rand::thread_rng();
+    let (budget, sparks) = match wave {
+        Wave::Ambush => (4.0 + difficulty * 0.85, spawner.assets.cyan.clone()),
+        Wave::Reinforcements => (3.4 + difficulty * 0.7, spawner.assets.magenta.clone()),
+    };
+    let room = &level.rooms[room_idx];
+    let mut spawned = 0;
+    for (kind, elite) in compose_encounter(&mut rng, difficulty, budget, RoomKind::Arena) {
+        let Some(pos) = level.random_floor_in(room, &mut rng, 1) else {
             continue;
         };
-        if p.distance(player_pos) < 7.5 {
+        if pos.distance(player_pos) < 7.5 {
             continue;
         }
-        spawn_enemy(
-            commands,
-            assets,
-            sprites,
-            materials,
-            kind,
-            elite,
-            p,
-            room_idx,
-            hp_scale(diff),
-            dmg_scale(diff),
-            true,
-        );
-        floor.total += 1;
-        floor.arena_alive[room_idx] += 1;
-        crate::fx::flash_light(
-            commands,
-            p + Vec3::Y,
-            Color::srgb(0.4, 0.8, 1.0),
-            450_000.0,
-            0.35,
-            7.0,
-        );
-        crate::fx::burst(
-            commands,
-            fx,
-            assets,
-            burst_mat,
-            p + Vec3::Y,
-            Vec3::Y,
-            5,
-            5.0,
-            0.12,
-            0.45,
-            3.0,
-            false,
-        );
+        spawner.spawn(kind, elite, pos, room_idx, difficulty, true);
+        spawned += 1;
+        let at = pos + Vec3::Y;
+        fx.flash_light(at, Color::srgb(0.4, 0.8, 1.0), 450_000.0, 0.35, 7.0);
+        fx.burst(&sparks, at, Vec3::Y, 5, 5.0, 0.12, 0.45, 3.0, false);
     }
+    spawned
 }

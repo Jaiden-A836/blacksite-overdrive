@@ -1,11 +1,13 @@
 //! Weapon definitions, ammo, firing, melee, chainsaw, grenades and the first-person viewmodel.
 
 mod arsenal;
-pub(crate) mod chainsaw;
-mod combat;
+mod chainsaw;
 mod defs;
+mod fire;
 mod grenades;
+mod hitscan;
 mod melee;
+mod punch;
 mod viewmodel;
 
 pub use arsenal::Arsenal;
@@ -32,10 +34,10 @@ impl Plugin for WeaponPlugin {
                     arsenal::weapon_handling,
                     grenades::grenade_handling,
                     grenades::grenade_throw,
-                    combat::weapon_fire,
-                    combat::melee_attack,
+                    fire::weapon_fire,
+                    punch::melee_attack,
                     chainsaw::chainsaw_attack,
-                    combat::parry_projectiles,
+                    punch::parry_projectiles,
                     grenades::grenade_update,
                 )
                     .chain()

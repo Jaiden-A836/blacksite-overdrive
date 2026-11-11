@@ -15,9 +15,7 @@ use super::style::{
     button_chrome, full_screen, glow_label, just_clicked, label, panel, BtnTone, AMBER, BUTTON_BG,
     BUTTON_HOVER, BUTTON_PRESS, DIM_GREEN, GREEN, MUTED, RED,
 };
-use super::HighScore;
-
-const SCORE_FILE: &str = "highscore.txt";
+use super::{HighScore, SCORE_FILE};
 
 #[derive(Component)]
 pub struct PauseUi;
@@ -224,7 +222,7 @@ fn spawn_levelup_ui(commands: &mut Commands, choices: &[UpgradeId], up: &Upgrade
             });
             root.spawn((
                 label(
-                    "click a card  ·  1 / 2 / 3 to select  ·  ENTER to confirm",
+                    "click a card  |  1 / 2 / 3 to select  |  ENTER to confirm",
                     14.0,
                     MUTED,
                 ),

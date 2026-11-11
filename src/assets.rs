@@ -1,9 +1,8 @@
 //! Shared meshes and materials used for props, particles, enemies and viewmodels.
 
-use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct GameAssets {
     pub cube: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
@@ -28,7 +27,6 @@ pub struct GameAssets {
     pub smoke: Handle<StandardMaterial>,
     pub white: Handle<StandardMaterial>,
     pub cyan: Handle<StandardMaterial>,
-    pub green: Handle<StandardMaterial>,
     pub red: Handle<StandardMaterial>,
     pub debris: Handle<StandardMaterial>,
     pub gold: Handle<StandardMaterial>,
@@ -60,22 +58,19 @@ pub fn setup_assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let render_only = |mut mesh: Mesh| {
-        mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
-        mesh
-    };
+    // These meshes stay readable in the main world on purpose: Bevy computes each
+    // entity's culling bounds from the mesh asset, and entities spawned after a
+    // render-only mesh has been uploaded get no bounds and are culled erratically.
     let assets = GameAssets {
-        cube: meshes.add(render_only(Cuboid::new(1.0, 1.0, 1.0).mesh().build())),
-        sphere: meshes.add(render_only(
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        sphere: meshes.add(
             Sphere::new(0.5)
                 .mesh()
                 .ico(0)
                 .unwrap_or_else(|_| Sphere::new(0.5).mesh().uv(6, 4)),
-        )),
-        cylinder: meshes.add(render_only(
-            Cylinder::new(0.5, 1.0).mesh().resolution(8).build(),
-        )),
-        quad: meshes.add(render_only(Rectangle::new(1.0, 1.0).mesh().build())),
+        ),
+        cylinder: meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(8)),
+        quad: meshes.add(Rectangle::new(1.0, 1.0)),
         spark: glow(&mut materials, Color::srgb(1.0, 0.9, 0.35)),
         fire: glow(&mut materials, Color::srgb(1.0, 0.45, 0.08)),
         blood: glow(&mut materials, Color::srgb(0.85, 0.04, 0.05)),
@@ -88,7 +83,6 @@ pub fn setup_assets(
         smoke: glow(&mut materials, Color::srgb(0.25, 0.25, 0.27)),
         white: glow(&mut materials, Color::srgb(1.0, 1.0, 1.0)),
         cyan: glow(&mut materials, Color::srgb(0.2, 0.9, 1.0)),
-        green: glow(&mut materials, Color::srgb(0.2, 1.0, 0.4)),
         red: glow(&mut materials, Color::srgb(1.0, 0.1, 0.1)),
         debris: matte(&mut materials, Color::srgb(0.3, 0.28, 0.25)),
         gold: glow(&mut materials, Color::srgb(1.0, 0.78, 0.15)),

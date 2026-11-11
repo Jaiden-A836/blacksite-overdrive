@@ -1,17 +1,12 @@
 //! Backtick-toggled mouse debug console for in-run cheats.
 
-use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot};
-use bevy::window::PrimaryWindow;
 
 use crate::assets::glow;
 use crate::audio::Sfx;
-use crate::core::{
-    AppState, CameraFx, DebugCheats, Hit, HitKind, Phase, PlaySfx, Player, RunStats, Vitals,
-};
-use crate::director::{FloorState, PortalRing};
+use crate::core::{CameraFx, DebugCheats, Hit, HitKind, Phase, PlaySfx, Player, Vitals};
+use crate::director::{FloorState, PortalRing, PORTAL_OPEN_COLOR};
 use crate::enemy::Enemy;
 use crate::level::{cell_center, Level};
 use crate::progression::{roll_choices, LevelUpChoices, Progress, Upgrades, Wallet};
@@ -68,7 +63,7 @@ pub fn debug_toggle(
     }
 }
 
-fn open_debug(commands: &mut Commands, debug: &DebugCheats) {
+pub(super) fn open_debug(commands: &mut Commands, debug: &DebugCheats) {
     commands
         .spawn((
             Node {
@@ -359,7 +354,7 @@ pub(super) fn debug_actions(
             }
             DebugAction::OpenExit => {
                 env.floor.exit_open = true;
-                let green = glow(&mut env.materials, Color::srgb(0.2, 1.0, 0.4));
+                let green = glow(&mut env.materials, PORTAL_OPEN_COLOR);
                 for mut mat in &mut world.rings {
                     mat.0 = green.clone();
                 }
@@ -391,11 +386,7 @@ pub(super) fn debug_actions(
             }
             DebugAction::SkipFloor => {
                 if let Ok((_, mut pl)) = world.player.single_mut() {
-                    pl.vel = Vec3::ZERO;
-                    pl.dash_t = 0.0;
-                    pl.slide_t = 0.0;
-                    pl.slam_t = 0.0;
-                    pl.wall_run_t = 0.0;
+                    pl.halt();
                 }
                 env.floor.exit_open = true;
                 env.floor.transition_t = 0.0;
@@ -421,68 +412,4 @@ pub fn reset_debug_on_exit(mut debug: ResMut<DebugCheats>) {
     debug.open = false;
     // Keep god sticky across floors inside a run; clear on full run exit.
     debug.god = false;
-}
-
-/// Auto-open debug console + capture proof shots when `BLACKSITE_DEBUG=1`.
-#[allow(clippy::too_many_arguments)]
-pub fn debug_smoke(
-    mut commands: Commands,
-    time: Res<Time>,
-    state: Res<State<AppState>>,
-    mut debug: ResMut<DebugCheats>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    existing: Query<Entity, With<DebugUi>>,
-    mut next: ResMut<NextState<AppState>>,
-    mut exit: EventWriter<AppExit>,
-    stats: Option<Res<RunStats>>,
-    mut opened: Local<bool>,
-    mut shots: Local<usize>,
-    mut logged: Local<bool>,
-) {
-    if std::env::var("BLACKSITE_DEBUG").is_err() {
-        return;
-    }
-    if *state.get() == AppState::Menu && time.elapsed_secs() > 1.0 {
-        next.set(AppState::Run);
-    }
-    let Some(stats) = stats else {
-        return;
-    };
-    if stats.floor == 0 {
-        return;
-    }
-    if !*opened && *state.get() == AppState::Run {
-        if existing.is_empty() {
-            open_debug(&mut commands, &debug);
-            debug.open = true;
-        }
-        *opened = true;
-    }
-    if !*logged && debug.open && time.elapsed_secs() > 2.5 {
-        if let Ok(window) = windows.single() {
-            println!(
-                "[DEBUG] open={} grab={:?} visible={}",
-                debug.open, window.cursor_options.grab_mode, window.cursor_options.visible
-            );
-            *logged = true;
-        }
-    }
-    if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
-        let marks = [1.2, 2.0, 2.8];
-        if *shots < marks.len() && time.elapsed_secs() > marks[*shots] + 2.5 {
-            let path = format!("{dir}/debug_{:02}.png", *shots);
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(path));
-            *shots += 1;
-        }
-    }
-    let limit: f32 = std::env::var("BLACKSITE_SECS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(8.0);
-    if *opened && time.elapsed_secs() > limit {
-        println!("[DEBUG] smoke finished");
-        exit.write(AppExit::Success);
-    }
 }
