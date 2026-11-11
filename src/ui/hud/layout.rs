@@ -10,7 +10,7 @@ use crate::item_sprites::{ItemIcon, ItemSprites};
 use crate::ui::minimap::{spawn_minimap_panel, Minimap};
 use crate::ui::style::{
     button_chrome, glow_label, hud_panel, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
-    METER_TRACK, MUTED,
+    METER_TRACK, MUTED, RED,
 };
 use crate::weapons::WeaponFamily;
 
@@ -249,6 +249,7 @@ pub(in crate::ui) fn spawn_hud(
                     chip(row, &sprites, ItemIcon::Clock, HudText::Time, GREEN);
                     chip(row, &sprites, ItemIcon::Xp, HudText::Level, CYAN);
                     chip(row, &sprites, ItemIcon::Coin, HudText::Coins, AMBER);
+                    chip(row, &sprites, ItemIcon::Life, HudText::Lives, RED);
                 });
             });
 

@@ -522,6 +522,13 @@ fn player_damage(
             pl.vel += away * ev.knock + Vec3::Y * 1.5;
         }
         if vitals.hp <= 0.0 {
+            if vitals.spend_life() {
+                cam_fx.say(format!("EXTRA LIFE  ×{}", vitals.lives));
+                cam_fx.heal = 0.8;
+                cam_fx.shake(0.45);
+                sfx.write(PlaySfx::ui(Sfx::Pickup));
+                continue;
+            }
             vitals.hp = 0.0;
             next_phase.set(Phase::Dead);
             return;

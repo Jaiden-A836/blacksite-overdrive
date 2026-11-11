@@ -214,9 +214,12 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Armor);
         }
         if en.kind.is_boss() {
-            // Bosses always drop saw fuel.
+            // Bosses always drop saw fuel; sometimes an extra life.
             drops.push(PickupKind::SawFuel);
             drops.push(PickupKind::SawFuel);
+            if rng.gen_bool(0.28) {
+                drops.push(PickupKind::Life);
+            }
         } else if rng.gen_bool(0.07) {
             // Occasional floor fuel.
             drops.push(PickupKind::SawFuel);

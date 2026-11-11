@@ -22,6 +22,8 @@ pub enum PickupKind {
     Grenade(GrenadeKind),
     /// +1 chainsaw fuel charge.
     SawFuel,
+    /// +1 extra life (up to max).
+    Life,
 }
 
 #[derive(Component)]
@@ -90,6 +92,7 @@ fn pickup_update(
             PickupKind::Health => vitals.hp < vitals.max_hp,
             PickupKind::Armor => vitals.armor < vitals.max_armor,
             PickupKind::SawFuel => saw.charges < saw.max_charges,
+            PickupKind::Life => vitals.lives < vitals.max_lives,
             _ => true,
         };
         let magnet = if matches!(pk.kind, PickupKind::Weapon(_)) {
@@ -137,6 +140,12 @@ fn pickup_update(
             PickupKind::SawFuel => {
                 saw.add_charges(1);
                 cam_fx.say("SAW FUEL +1");
+            }
+            PickupKind::Life => {
+                if vitals.add_life() {
+                    cam_fx.say(format!("EXTRA LIFE  ×{}", vitals.lives));
+                    cam_fx.heal = 0.5;
+                }
             }
         }
         sfx.write(PlaySfx::ui(Sfx::Pickup));

@@ -9,7 +9,7 @@ A run is an endless sequence of procedurally generated sectors. Each sector is a
 - **Objective** — kill 55% of the sector's enemies to unlock the exit portal (it turns green), then walk into it. Arena reinforcements count toward the total.
 - **Sector clear** — moving on awards a score and coin bounty, restores 40% health, 20 armor, 40% ammo and some grenades.
 - **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, and elite variants.
-- **Death** — ends the run and shows the results screen. The best score is saved.
+- **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. The best score is saved.
 
 ### Room types
 
@@ -121,19 +121,20 @@ Pickups are floating billboard icons that magnetize toward you when usable. Heal
 | Weapon | Unlocks the weapon, or adds ammo if already owned |
 | Grenade | Unlocks or restocks that grenade type |
 | Saw fuel | +1 chainsaw charge |
+| Extra life | +1 life (up to the cap of 3); bosses drop these sometimes |
 
 ## Black Market
 
 Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies, no crates or barrels, an open exit, and the normal HUD stays visible.
 
 - Aim at the **CRT terminal** and press left mouse to open the catalog. Click a stock row with left mouse to buy it. `Esc` or walking away closes it.
-- Stock is five random offers: full heal, armor, ammo, timed boosts, +25 max health, saw fuel, weapons, grenades and upgrade chips.
+- Stock is five random offers: full heal, armor, ammo, timed boosts, +25 max health, saw fuel, extra life (when under the cap), weapons, grenades and upgrade chips.
 
 ## HUD
 
 - **Top-left** — sector and theme, objective progress, and a compass arrow to the nearest enemy, the exit, or the shop terminal
 - **Top-center** — score and combo meter
-- **Top-right** — kills, time, level and coins, with the fog-of-war minimap below
+- **Top-right** — kills, time, level, coins and lives, with the fog-of-war minimap below
 - **Bottom-left** — health, armor, XP bar and active boost timers
 - **Bottom-right** — current weapon, ammo, secondary-fire status, saw fuel, grenades, dash cooldown and the four family buttons
 

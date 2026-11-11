@@ -28,6 +28,8 @@ pub enum ShopOffer {
     MaxHp,
     /// +2 chainsaw fuel charges.
     SawFuel,
+    /// +1 extra life (up to max).
+    ExtraLife,
 }
 
 impl ShopOffer {
@@ -43,6 +45,7 @@ impl ShopOffer {
             Self::Upgrade(u) => format!("CHIP: {}", u.name()),
             Self::MaxHp => "+25 MAX HP".into(),
             Self::SawFuel => "SAW FUEL +2".into(),
+            Self::ExtraLife => "EXTRA LIFE".into(),
         }
     }
 
@@ -66,6 +69,7 @@ impl ShopOffer {
             Self::Upgrade(_) => 95,
             Self::MaxHp => 75,
             Self::SawFuel => 55,
+            Self::ExtraLife => 120,
         }
     }
 }
@@ -96,6 +100,7 @@ pub fn price(offer: ShopOffer, up: &Upgrades) -> u32 {
 pub fn roll_stock(
     arsenal: &Arsenal,
     nades: &GrenadeLoadout,
+    vitals: &Vitals,
     up: &Upgrades,
     rng: &mut impl Rng,
 ) -> Vec<ShopListing> {
@@ -109,6 +114,9 @@ pub fn roll_stock(
         ShopOffer::SawFuel,
         ShopOffer::SawFuel,
     ];
+    if vitals.lives < vitals.max_lives {
+        pool.push(ShopOffer::ExtraLife);
+    }
     for kind in WeaponKind::ALL {
         if !arsenal.slots[kind.index()].owned || rng.gen_bool(0.35) {
             pool.push(ShopOffer::Weapon(kind));
@@ -267,6 +275,14 @@ impl Checkout<'_, '_> {
                 vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
             }
             ShopOffer::SawFuel => self.saw.add_charges(2),
+            ShopOffer::ExtraLife => {
+                if !vitals.add_life() {
+                    self.wallet.coins += listing.cost;
+                    self.cam_fx.say("LIVES FULL");
+                    self.sfx.write(PlaySfx::ui(Sfx::Empty));
+                    return false;
+                }
+            }
         }
         self.cam_fx
             .say(format!("BOUGHT: {}", listing.offer.label()));

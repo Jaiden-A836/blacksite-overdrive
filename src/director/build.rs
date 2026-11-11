@@ -10,7 +10,7 @@ use super::{encounters, lighting, ExitPortal, FloorState, GenRequest, PortalRing
 use crate::assets::{glow, matte, GameAssets};
 use crate::audio::{self, Music, Sfx, SoundBank};
 use crate::core::{
-    CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunStats, Settings,
+    CameraFx, EnemyKind, GameCamera, LevelEntity, Phase, PlaySfx, Player, RunStats, Settings, Vitals,
     AIR_JUMPS, CELL,
 };
 use crate::doors::{door_runs, spawn_door};
@@ -54,6 +54,7 @@ pub(super) struct GenEnv<'w, 's> {
     sfx: EventWriter<'w, PlaySfx>,
     arsenal: Res<'w, Arsenal>,
     nades: Res<'w, GrenadeLoadout>,
+    vitals: Res<'w, Vitals>,
     up: Res<'w, Upgrades>,
     wallet: ResMut<'w, Wallet>,
     items: Res<'w, ItemSprites>,
@@ -140,6 +141,7 @@ pub(super) fn generate_floor(
         commands.insert_resource(ShopStock(roll_stock(
             &env.arsenal,
             &env.nades,
+            &env.vitals,
             &env.up,
             &mut rng,
         )));

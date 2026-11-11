@@ -42,10 +42,11 @@ pub enum ItemIcon {
     Dash,
     Skull,
     Clock,
+    Life,
 }
 
 impl ItemIcon {
-    const ALL: [ItemIcon; 23] = [
+    const ALL: [ItemIcon; 24] = [
         Self::Medkit,
         Self::Armor,
         Self::Ammo,
@@ -69,6 +70,7 @@ impl ItemIcon {
         Self::Dash,
         Self::Skull,
         Self::Clock,
+        Self::Life,
     ];
 
     pub fn from_pickup(kind: PickupKind) -> Self {
@@ -81,6 +83,7 @@ impl ItemIcon {
             PickupKind::Weapon(w) => Self::from_family(w.family()),
             PickupKind::Grenade(g) => Self::from_nade(g),
             PickupKind::SawFuel => Self::Chainsaw,
+            PickupKind::Life => Self::Life,
         }
     }
 

@@ -86,7 +86,7 @@ Modules talk through events declared in `core.rs` rather than calling into each 
 | `PlaySfx` | Everything | `audio` |
 | `Noise` | Gunfire, explosions | Enemy AI, to wake sleeping enemies |
 
-Shared run state lives in resources: `Vitals`, `RunStats`, `CameraFx`, `Arsenal`, `Upgrades`, `FloorState` and `Level`.
+Shared run state lives in resources: `Vitals` (including extra lives), `RunStats`, `CameraFx`, `Arsenal`, `Upgrades`, `FloorState` and `Level`. Hitting 0 HP calls `Vitals::spend_life`; only a failed spend enters `Phase::Dead`.
 
 ## System parameters
 

@@ -188,12 +188,18 @@ impl Default for Settings {
     }
 }
 
+/// Default stock and cap for extra lives.
+pub const MAX_LIVES: u8 = 3;
+
 #[derive(Resource)]
 pub struct Vitals {
     pub hp: f32,
     pub max_hp: f32,
     pub armor: f32,
     pub max_armor: f32,
+    /// Extra lives: death spends one and revives unless this is already 0.
+    pub lives: u8,
+    pub max_lives: u8,
     pub dmg_boost: f32,
     pub speed_boost: f32,
     pub invuln: f32,
@@ -206,10 +212,35 @@ impl Default for Vitals {
             max_hp: 125.0,
             armor: 25.0,
             max_armor: 125.0,
+            lives: MAX_LIVES,
+            max_lives: MAX_LIVES,
             dmg_boost: 0.0,
             speed_boost: 0.0,
             invuln: 0.0,
         }
+    }
+}
+
+impl Vitals {
+    /// Add one life if under the cap. Returns whether a life was added.
+    pub fn add_life(&mut self) -> bool {
+        if self.lives >= self.max_lives {
+            return false;
+        }
+        self.lives += 1;
+        true
+    }
+
+    /// Spend a life and partially restore the operative. Returns false if none left.
+    pub fn spend_life(&mut self) -> bool {
+        if self.lives == 0 {
+            return false;
+        }
+        self.lives -= 1;
+        self.hp = (self.max_hp * 0.6).max(1.0);
+        self.armor = (self.armor + 20.0).min(self.max_armor);
+        self.invuln = self.invuln.max(1.5);
+        true
     }
 }
 

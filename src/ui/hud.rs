@@ -31,6 +31,7 @@ pub(super) enum HudText {
     Time,
     Level,
     Coins,
+    Lives,
     WeaponName,
     Ammo,
     Hp,
@@ -325,6 +326,7 @@ pub fn hud_update(
             HudText::Time => write_text(&mut text, format!("{mins:02}:{secs:02}")),
             HudText::Level => write_text(&mut text, format!("{}", run.progress.level)),
             HudText::Coins => write_text(&mut text, format!("{}", run.wallet.coins)),
+            HudText::Lives => write_text(&mut text, format!("{}", run.vitals.lives)),
             HudText::WeaponName => {
                 write_text(&mut text, format!("{}  [{}]", def.name, family.name()));
             }
