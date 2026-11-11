@@ -201,8 +201,8 @@ pub(super) fn weapon_fire(
     };
     let base_damage = def.damage * damage_mult(kind, up, vitals);
 
-    if want_alt && arsenal.alt_cd <= 0.0 && ready && arsenal.slots[kind.index()].ammo >= sec.ammo {
-        arsenal.slots[kind.index()].ammo -= sec.ammo;
+    if want_alt && arsenal.alt_cd <= 0.0 && ready && arsenal.ammo() >= sec.ammo {
+        *arsenal.ammo_mut() -= sec.ammo;
         arsenal.alt_cd = sec.cooldown * up.secondary_cd;
         let charge = std::mem::take(&mut arsenal.charge);
         shot_feedback(
@@ -298,16 +298,16 @@ pub(super) fn weapon_fire(
     if spins_up && arsenal.spin < 0.45 {
         return;
     }
-    let slot = &mut arsenal.slots[kind.index()];
-    if slot.ammo == 0 {
+    if arsenal.ammo() == 0 {
         if input.fire_pressed {
             events.sfx.write(PlaySfx::ui(Sfx::Empty));
         }
         return;
     }
-    slot.ammo -= 1;
+    *arsenal.ammo_mut() -= 1;
     let interval = def.interval * if overdrive { 0.55 } else { 1.0 };
-    arsenal.cooldown = interval / up.fire_rate;
+    let rapid = if vitals.rapid_boost > 0.0 { 1.45 } else { 1.0 };
+    arsenal.cooldown = interval / (up.fire_rate * rapid);
     shot_feedback(
         &mut pl,
         arsenal,

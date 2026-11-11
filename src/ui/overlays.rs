@@ -284,6 +284,7 @@ pub fn levelup_input(
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
     mut saw: ResMut<crate::weapons::Chainsaw>,
+    mut nades: ResMut<crate::weapons::GrenadeLoadout>,
     mut progress: ResMut<Progress>,
     mut next: ResMut<NextState<Phase>>,
     mut pick: ResMut<LevelUpPick>,
@@ -338,7 +339,7 @@ pub fn levelup_input(
     let Some(id) = choices.0.get(i).copied() else {
         return;
     };
-    apply_upgrade(id, &mut up, &mut vitals, &mut arsenal, &mut saw);
+    apply_upgrade(id, &mut up, &mut vitals, &mut arsenal, &mut saw, &mut nades);
     sfx.write(PlaySfx::ui(Sfx::UiSelect));
     progress.pending = progress.pending.saturating_sub(1);
     pick.0 = None;

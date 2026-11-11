@@ -13,7 +13,7 @@ use crate::item_sprites::{ItemIcon, ItemSprites};
 use crate::level::{cell_center, Level};
 use crate::progression::{apply_upgrade, roll_choices, UpgradeId, Upgrades, Wallet};
 use crate::sprite::Billboard;
-use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShopOffer {
@@ -22,17 +22,29 @@ pub enum ShopOffer {
     Ammo,
     DamageBoost,
     SpeedBoost,
+    RapidBoost,
+    ResistBoost,
+    MagnetBoost,
+    JumpBoost,
+    CoinBoost,
     Weapon(WeaponKind),
-    Grenade(GrenadeKind),
+    /// Restock grenades toward capacity.
+    GrenadePack,
+    /// Permanent sticky grenade behavior.
+    StickyKit,
+    /// Permanent cluster grenade behavior.
+    ClusterKit,
+    /// Permanent concussion knockback on grenades.
+    ConcussKit,
     Upgrade(UpgradeId),
     MaxHp,
     /// +2 chainsaw fuel charges.
     SawFuel,
-    /// +1 extra life (up to max).
+    /// +1 extra life (up to max) — intentionally very expensive.
     ExtraLife,
     /// +25 max armor and fill armor.
     MaxArmor,
-    /// Refill every owned grenade type to max.
+    /// Fill grenades to max.
     NadeCrate,
     /// Heal 50% max HP and grant brief invulnerability.
     StimPack,
@@ -46,8 +58,16 @@ impl ShopOffer {
             Self::Ammo => "AMMO DUMP".into(),
             Self::DamageBoost => "DAMAGE BOOST".into(),
             Self::SpeedBoost => "SPEED BOOST".into(),
+            Self::RapidBoost => "RAPID FIRE".into(),
+            Self::ResistBoost => "HARDENED".into(),
+            Self::MagnetBoost => "MAGNET FIELD".into(),
+            Self::JumpBoost => "SPRING LEGS".into(),
+            Self::CoinBoost => "GREED SURGE".into(),
             Self::Weapon(k) => format!("WEAPON: {}", k.def().name),
-            Self::Grenade(k) => format!("NADE: {}", k.name()),
+            Self::GrenadePack => "GRENADE PACK".into(),
+            Self::StickyKit => "STICKY MOD".into(),
+            Self::ClusterKit => "CLUSTER MOD".into(),
+            Self::ConcussKit => "CONCUSS MOD".into(),
             Self::Upgrade(u) => format!("CHIP: {}", u.name()),
             Self::MaxHp => "+25 MAX HP".into(),
             Self::SawFuel => "SAW FUEL +2".into(),
@@ -65,28 +85,33 @@ impl ShopOffer {
             Self::Ammo => 45,
             Self::DamageBoost => 30,
             Self::SpeedBoost => 28,
-            Self::Weapon(WeaponKind::Bfg) => 160,
+            Self::RapidBoost => 32,
+            Self::ResistBoost => 34,
+            Self::MagnetBoost => 30,
+            Self::JumpBoost => 28,
+            Self::CoinBoost => 36,
+            Self::Weapon(WeaponKind::Bfg) => 420,
             Self::Weapon(
                 WeaponKind::Minigun
                     | WeaponKind::Launcher
                     | WeaponKind::Sniper
                     | WeaponKind::ArcCaster,
-            ) => 120,
+            ) => 300,
             Self::Weapon(
                 WeaponKind::Revolver
                     | WeaponKind::SuperShotgun
                     | WeaponKind::Plasma
                     | WeaponKind::Nailgun,
-            ) => 90,
-            Self::Weapon(_) => 70,
-            Self::Grenade(GrenadeKind::Frag) => 35,
-            Self::Grenade(GrenadeKind::Sticky) => 50,
-            Self::Grenade(GrenadeKind::Cluster) => 55,
-            Self::Grenade(GrenadeKind::Concussion) => 45,
+            ) => 220,
+            Self::Weapon(_) => 170,
+            Self::GrenadePack => 40,
+            Self::StickyKit => 110,
+            Self::ClusterKit => 125,
+            Self::ConcussKit => 100,
             Self::Upgrade(_) => 95,
             Self::MaxHp => 75,
             Self::SawFuel => 55,
-            Self::ExtraLife => 120,
+            Self::ExtraLife => 360,
             Self::MaxArmor => 70,
             Self::NadeCrate => 60,
             Self::StimPack => 45,
@@ -143,26 +168,36 @@ pub fn roll_stock(
         ShopOffer::Ammo,
         ShopOffer::DamageBoost,
         ShopOffer::SpeedBoost,
+        ShopOffer::RapidBoost,
+        ShopOffer::ResistBoost,
+        ShopOffer::MagnetBoost,
+        ShopOffer::JumpBoost,
+        ShopOffer::CoinBoost,
         ShopOffer::MaxHp,
         ShopOffer::MaxArmor,
         ShopOffer::NadeCrate,
+        ShopOffer::GrenadePack,
         ShopOffer::StimPack,
         ShopOffer::SawFuel,
     ];
     if vitals.lives < vitals.max_lives {
         pool.push(ShopOffer::ExtraLife);
     }
+    if !up.nade_sticky {
+        pool.push(ShopOffer::StickyKit);
+    }
+    if !up.nade_cluster {
+        pool.push(ShopOffer::ClusterKit);
+    }
+    if up.nade_force < 1.5 {
+        pool.push(ShopOffer::ConcussKit);
+    }
     for kind in WeaponKind::ALL {
-        if !arsenal.slots[kind.index()].owned || rng.gen_bool(0.35) {
+        if !arsenal.slots[kind.index()].owned || rng.gen_bool(0.25) {
             pool.push(ShopOffer::Weapon(kind));
         }
     }
-    for kind in GrenadeKind::ALL {
-        let slot = nades.slots[kind.index()];
-        if !slot.owned || slot.count < kind.def().max_count || rng.gen_bool(0.3) {
-            pool.push(ShopOffer::Grenade(kind));
-        }
-    }
+    let _ = nades;
     for id in roll_choices(up, arsenal) {
         pool.push(ShopOffer::Upgrade(id));
     }
@@ -307,18 +342,27 @@ impl Checkout<'_, '_> {
             ShopOffer::Armor => vitals.armor = vitals.max_armor,
             ShopOffer::Ammo => {
                 self.arsenal.add_ammo_all(1.0, self.upgrades.ammo);
-                self.nades.add_ammo_all(1.0);
+                self.nades.add_ammo(1.0, &self.upgrades);
             }
             ShopOffer::DamageBoost => vitals.dmg_boost = 16.0,
             ShopOffer::SpeedBoost => vitals.speed_boost = 14.0,
+            ShopOffer::RapidBoost => vitals.rapid_boost = 12.0,
+            ShopOffer::ResistBoost => vitals.resist_boost = 14.0,
+            ShopOffer::MagnetBoost => vitals.magnet_boost = 18.0,
+            ShopOffer::JumpBoost => vitals.jump_boost = 16.0,
+            ShopOffer::CoinBoost => vitals.coin_boost = 22.0,
             ShopOffer::Weapon(kind) => self.arsenal.give(kind, self.upgrades.ammo),
-            ShopOffer::Grenade(kind) => self.nades.give(kind),
+            ShopOffer::GrenadePack => self.nades.give(&self.upgrades),
+            ShopOffer::StickyKit => self.upgrades.nade_sticky = true,
+            ShopOffer::ClusterKit => self.upgrades.nade_cluster = true,
+            ShopOffer::ConcussKit => self.upgrades.nade_force = (self.upgrades.nade_force + 0.55).min(2.2),
             ShopOffer::Upgrade(id) => apply_upgrade(
                 id,
                 &mut self.upgrades,
                 vitals,
                 &mut self.arsenal,
                 &mut self.saw,
+                &mut self.nades,
             ),
             ShopOffer::MaxHp => {
                 vitals.max_hp += 25.0;
@@ -337,7 +381,7 @@ impl Checkout<'_, '_> {
                 vitals.max_armor += 25.0;
                 vitals.armor = vitals.max_armor;
             }
-            ShopOffer::NadeCrate => self.nades.add_ammo_all(1.0),
+            ShopOffer::NadeCrate => self.nades.refill_full_up(&self.upgrades),
             ShopOffer::StimPack => {
                 vitals.hp = (vitals.hp + vitals.max_hp * 0.5).min(vitals.max_hp);
                 vitals.invuln = vitals.invuln.max(2.5);

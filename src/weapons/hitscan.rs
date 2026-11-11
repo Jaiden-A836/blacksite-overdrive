@@ -139,6 +139,14 @@ pub(super) fn in_cone(
 
 pub(super) fn damage_mult(kind: WeaponKind, up: &Upgrades, vitals: &Vitals) -> f32 {
     let mut m = up.damage * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
+    if up.last_stand && vitals.hp < vitals.max_hp * 0.35 {
+        m *= 1.25;
+    }
+    match kind.family() {
+        crate::weapons::WeaponFamily::Heavy => m *= up.heavy,
+        crate::weapons::WeaponFamily::Special => m *= up.special,
+        _ => {}
+    }
     match kind {
         WeaponKind::Shotgun | WeaponKind::SuperShotgun => m *= up.shotgun,
         WeaponKind::Smg | WeaponKind::Rifle | WeaponKind::Minigun | WeaponKind::Plasma => {
@@ -146,6 +154,7 @@ pub(super) fn damage_mult(kind: WeaponKind, up: &Upgrades, vitals: &Vitals) -> f
         }
         WeaponKind::Flamethrower => m *= 1.15 * up.suppressor,
         WeaponKind::Revolver | WeaponKind::HandCannon | WeaponKind::Pistol => m *= up.sidearm,
+        WeaponKind::Nailgun | WeaponKind::ArcCaster => m *= up.special,
         _ => {}
     }
     m

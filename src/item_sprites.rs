@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use crate::assets::GameAssets;
 use crate::pickups::PickupKind;
 use crate::sprite::cutout_material;
-use crate::weapons::{GrenadeKind, WeaponFamily, WeaponKind};
+use crate::weapons::{WeaponFamily, WeaponKind};
 
 /// Icons double as UI images, so they stay readable from the main world.
 const USAGE: RenderAssetUsages = RenderAssetUsages::all();
@@ -82,8 +82,13 @@ impl ItemIcon {
             PickupKind::Ammo => Self::Ammo,
             PickupKind::DamageBoost => Self::Damage,
             PickupKind::SpeedBoost => Self::Speed,
+            PickupKind::RapidBoost => Self::Ammo,
+            PickupKind::ResistBoost => Self::Armor,
+            PickupKind::MagnetBoost => Self::Xp,
+            PickupKind::JumpBoost => Self::Dash,
+            PickupKind::CoinBoost => Self::Coin,
             PickupKind::Weapon(w) => Self::from_family(w.family()),
-            PickupKind::Grenade(g) => Self::from_nade(g),
+            PickupKind::Grenade => Self::NadeFrag,
             PickupKind::SawFuel => Self::Chainsaw,
             PickupKind::Life => Self::Life,
         }
@@ -124,14 +129,6 @@ impl ItemIcon {
         }
     }
 
-    pub fn from_nade(kind: GrenadeKind) -> Self {
-        match kind {
-            GrenadeKind::Frag => Self::NadeFrag,
-            GrenadeKind::Sticky => Self::NadeSticky,
-            GrenadeKind::Cluster => Self::NadeCluster,
-            GrenadeKind::Concussion => Self::NadeConc,
-        }
-    }
 }
 
 #[derive(Resource)]

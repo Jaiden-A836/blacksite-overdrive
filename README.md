@@ -8,10 +8,10 @@ Fight through randomly built facility sectors, chain kills into combo multiplier
 
 - **Procedural floors** — compact room-and-corridor layouts across six facility themes, with arenas, sealed storage and elite rooms, weapon caches, and secret alcoves behind smashable doors.
 - **Fast movement** — sprint, slide, dash, double jump, wall-run, wall-jump, mantle, and an aerial ground slam.
-- **15 weapons in five families** — keys `1`–`5`, three guns each; every gun has its own secondary fire (burst, charged piercer, explosive tip, grenade launcher, overdrive, heat blast, cluster rockets, scope). Ammo is a single pool per weapon with no reloading.
+- **15 weapons in five families** — keys `1`–`5`, three guns each sharing a family ammo pool; every gun has its own secondary fire.
 - **Close combat** — stun punch, charged fist blast, projectile parry, glory kills on staggered enemies, and a charge-limited chainsaw.
 - **21 enemy types** — rushers, marksmen, bombers, shield bearers, flyers, wall-crawlers, turrets and bosses, each with distinct behavior, plus elite variants.
-- **Run progression** — XP levels with a pick-one-of-three upgrade draft (20 upgrades), combo scoring, style bonuses, three extra lives before true death, and a saved high score.
+- **Run progression** — XP levels with a pick-one-of-three upgrade draft (32 upgrades), combo scoring, style bonuses, three extra lives before true death, and a saved high score.
 - **Black Market floors** — safe shop sectors with a CRT terminal catalog (aim + LMB to open, click rows to buy, deals and paid stock rerolls).
 - **Retro presentation** — Doom-style billboard sprites, an icon-first HUD with a fog-of-war minimap, and a PS2/CRT post-processing stack.
 
@@ -51,7 +51,7 @@ cargo run
 | Mouse wheel | Cycle weapons |
 | `R` (hold) | Rev the chainsaw |
 | `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast |
-| `G` | Tap to cycle grenade type; hold and release to throw |
+| `G` | Hold and release to throw your grenade |
 | `Tab` (hold) | Free the mouse cursor |
 | `Esc` | Pause; close the shop terminal, full map, or debug console |
 | `M` | Full-screen sector map (pauses); from pause/game-over, return to menu |

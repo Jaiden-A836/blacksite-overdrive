@@ -204,6 +204,16 @@ pub struct Vitals {
     pub max_lives: u8,
     pub dmg_boost: f32,
     pub speed_boost: f32,
+    /// Temporary fire-rate multiplier timer.
+    pub rapid_boost: f32,
+    /// Temporary incoming damage reduction timer.
+    pub resist_boost: f32,
+    /// Temporary pickup magnet range timer.
+    pub magnet_boost: f32,
+    /// Temporary jump height timer.
+    pub jump_boost: f32,
+    /// Temporary coin multiplier timer.
+    pub coin_boost: f32,
     pub invuln: f32,
 }
 
@@ -218,6 +228,11 @@ impl Default for Vitals {
             max_lives: MAX_LIVES,
             dmg_boost: 0.0,
             speed_boost: 0.0,
+            rapid_boost: 0.0,
+            resist_boost: 0.0,
+            magnet_boost: 0.0,
+            jump_boost: 0.0,
+            coin_boost: 0.0,
             invuln: 0.0,
         }
     }

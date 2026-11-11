@@ -9,7 +9,7 @@ use crate::fx::Fx;
 use crate::item_sprites::{attach_billboard, ItemIcon, ItemSprites};
 use crate::progression::Upgrades;
 use crate::sprite::Billboard;
-use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickupKind {
@@ -18,8 +18,13 @@ pub enum PickupKind {
     Ammo,
     DamageBoost,
     SpeedBoost,
+    RapidBoost,
+    ResistBoost,
+    MagnetBoost,
+    JumpBoost,
+    CoinBoost,
     Weapon(WeaponKind),
-    Grenade(GrenadeKind),
+    Grenade,
     /// +1 chainsaw fuel charge.
     SawFuel,
     /// +1 extra life (up to max).
@@ -82,6 +87,8 @@ fn pickup_update(
     };
     let dt = time.delta_secs();
     let center = ptf.translation + Vec3::Y * 0.9;
+    let magnet_base =
+        (if vitals.magnet_boost > 0.0 { 10.0 } else { 6.0 }) * up.magnet;
     for (e, mut tf, mut pk) in &mut pickups {
         pk.age += dt;
         let t = time.elapsed_secs();
@@ -98,7 +105,7 @@ fn pickup_update(
         let magnet = if matches!(pk.kind, PickupKind::Weapon(_)) {
             3.0
         } else {
-            6.0
+            magnet_base
         };
         if usable && pk.age > 0.4 && dist < magnet {
             let pull = (1.0 - dist / magnet) * 26.0 + 4.0;
@@ -112,13 +119,14 @@ fn pickup_update(
         }
         match pk.kind {
             PickupKind::Health => {
-                vitals.hp = (vitals.hp + 30.0).min(vitals.max_hp);
+                let heal = 30.0 * up.med_boost;
+                vitals.hp = (vitals.hp + heal).min(vitals.max_hp);
                 cam_fx.heal = 0.6;
             }
             PickupKind::Armor => vitals.armor = (vitals.armor + 40.0).min(vitals.max_armor),
             PickupKind::Ammo => {
                 arsenal.add_ammo_all(0.45, up.ammo);
-                nades.add_ammo_all(0.4);
+                nades.add_ammo(0.4, &up);
                 cam_fx.say("AMMO RESUPPLY");
             }
             PickupKind::DamageBoost => {
@@ -129,13 +137,33 @@ fn pickup_update(
                 vitals.speed_boost = 12.0;
                 cam_fx.say("SPEED BOOST");
             }
+            PickupKind::RapidBoost => {
+                vitals.rapid_boost = 10.0;
+                cam_fx.say("RAPID FIRE");
+            }
+            PickupKind::ResistBoost => {
+                vitals.resist_boost = 12.0;
+                cam_fx.say("HARDENED");
+            }
+            PickupKind::MagnetBoost => {
+                vitals.magnet_boost = 16.0;
+                cam_fx.say("MAGNET FIELD");
+            }
+            PickupKind::JumpBoost => {
+                vitals.jump_boost = 14.0;
+                cam_fx.say("SPRING LEGS");
+            }
+            PickupKind::CoinBoost => {
+                vitals.coin_boost = 20.0;
+                cam_fx.say("GREED SURGE");
+            }
             PickupKind::Weapon(kind) => {
                 arsenal.give(kind, up.ammo);
                 cam_fx.say(format!("ACQUIRED: {}", kind.def().name));
             }
-            PickupKind::Grenade(kind) => {
-                nades.give(kind);
-                cam_fx.say(format!("ACQUIRED: {} NADE", kind.name()));
+            PickupKind::Grenade => {
+                nades.give(&up);
+                cam_fx.say("GRENADES +");
             }
             PickupKind::SawFuel => {
                 saw.add_charges(1);

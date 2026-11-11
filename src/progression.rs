@@ -5,7 +5,7 @@ use rand::seq::SliceRandom;
 
 use crate::audio::Sfx;
 use crate::core::{CameraFx, EnemyKind, HitKind, Kill, Phase, PlaySfx, RunStats, Sim, Vitals};
-use crate::weapons::{Arsenal, Chainsaw, WeaponKind};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, WeaponKind};
 
 #[derive(Resource, Default)]
 pub struct Wallet {
@@ -54,9 +54,21 @@ pub enum UpgradeId {
     Secondary,
     Greed,
     Revolver,
+    HeavyArms,
+    SpecialOps,
+    NadeSatchel,
+    StickyNades,
+    ClusterNades,
+    ConcussNades,
+    ShortFuse,
+    Magnet,
+    LastStand,
+    MedBoost,
+    Thorns,
+    JumpJets,
 }
 
-pub const ALL_UPGRADES: [UpgradeId; 20] = [
+pub const ALL_UPGRADES: [UpgradeId; 32] = [
     UpgradeId::Damage,
     UpgradeId::Speed,
     UpgradeId::Chainsaw,
@@ -77,6 +89,18 @@ pub const ALL_UPGRADES: [UpgradeId; 20] = [
     UpgradeId::Secondary,
     UpgradeId::Greed,
     UpgradeId::Revolver,
+    UpgradeId::HeavyArms,
+    UpgradeId::SpecialOps,
+    UpgradeId::NadeSatchel,
+    UpgradeId::StickyNades,
+    UpgradeId::ClusterNades,
+    UpgradeId::ConcussNades,
+    UpgradeId::ShortFuse,
+    UpgradeId::Magnet,
+    UpgradeId::LastStand,
+    UpgradeId::MedBoost,
+    UpgradeId::Thorns,
+    UpgradeId::JumpJets,
 ];
 
 impl UpgradeId {
@@ -102,6 +126,18 @@ impl UpgradeId {
             Self::Secondary => "ALT-FIRE CORE",
             Self::Greed => "GOLD FEVER",
             Self::Revolver => "CYLINDER WORKS",
+            Self::HeavyArms => "HEAVY ORDNANCE",
+            Self::SpecialOps => "SPECIAL OPS",
+            Self::NadeSatchel => "NADE SATCHEL",
+            Self::StickyNades => "STICKY COMPOUND",
+            Self::ClusterNades => "CLUSTER CORE",
+            Self::ConcussNades => "CONCUSSION WAVE",
+            Self::ShortFuse => "SHORT FUSE",
+            Self::Magnet => "LOOT MAGNET",
+            Self::LastStand => "LAST STAND",
+            Self::MedBoost => "FIELD MEDIC",
+            Self::Thorns => "RETALIATOR",
+            Self::JumpJets => "JUMP JETS",
         }
     }
 
@@ -127,6 +163,18 @@ impl UpgradeId {
             Self::Secondary => "-25% secondary fire cooldown",
             Self::Greed => "+35% coins from kills, shop discount 10%",
             Self::Revolver => "Revolver / Hand Cannon +20% damage",
+            Self::HeavyArms => "Heavy family +20% damage",
+            Self::SpecialOps => "Special family +20% damage",
+            Self::NadeSatchel => "+3 grenade capacity and restock 3",
+            Self::StickyNades => "Grenades stick to surfaces and enemies",
+            Self::ClusterNades => "Grenades split into bomblets",
+            Self::ConcussNades => "Grenades gain heavy knockback",
+            Self::ShortFuse => "Grenade fuse 20% faster",
+            Self::Magnet => "Pickups pull from farther away",
+            Self::LastStand => "+25% damage while under 35% HP",
+            Self::MedBoost => "Health pickups and glory heals +30%",
+            Self::Thorns => "Taking a hit damages nearby enemies",
+            Self::JumpJets => "+18% jump height",
         }
     }
 }
@@ -152,6 +200,19 @@ pub struct Upgrades {
     pub coin_mult: f32,
     pub shop_discount: f32,
     pub sidearm: f32,
+    pub heavy: f32,
+    pub special: f32,
+    pub nade_cap: u32,
+    pub nade_sticky: bool,
+    pub nade_cluster: bool,
+    pub nade_force: f32,
+    pub nade_fuse: f32,
+    pub nade_damage: f32,
+    pub magnet: f32,
+    pub last_stand: bool,
+    pub med_boost: f32,
+    pub thorns: f32,
+    pub jump: f32,
     pub taken: Vec<(UpgradeId, u32)>,
 }
 
@@ -177,6 +238,19 @@ impl Default for Upgrades {
             coin_mult: 1.0,
             shop_discount: 1.0,
             sidearm: 1.0,
+            heavy: 1.0,
+            special: 1.0,
+            nade_cap: 0,
+            nade_sticky: false,
+            nade_cluster: false,
+            nade_force: 1.0,
+            nade_fuse: 1.0,
+            nade_damage: 1.0,
+            magnet: 1.0,
+            last_stand: false,
+            med_boost: 1.0,
+            thorns: 0.0,
+            jump: 1.0,
             taken: Vec::new(),
         }
     }
@@ -197,6 +271,7 @@ pub fn apply_upgrade(
     vitals: &mut Vitals,
     arsenal: &mut Arsenal,
     saw: &mut Chainsaw,
+    nades: &mut GrenadeLoadout,
 ) {
     match id {
         UpgradeId::Damage => up.damage += 0.15,
@@ -234,6 +309,21 @@ pub fn apply_upgrade(
             up.shop_discount *= 0.9;
         }
         UpgradeId::Revolver => up.sidearm += 0.2,
+        UpgradeId::HeavyArms => up.heavy += 0.2,
+        UpgradeId::SpecialOps => up.special += 0.2,
+        UpgradeId::NadeSatchel => {
+            up.nade_cap += 3;
+            nades.count = (nades.count + 3).min(GrenadeLoadout::max_count(up));
+        }
+        UpgradeId::StickyNades => up.nade_sticky = true,
+        UpgradeId::ClusterNades => up.nade_cluster = true,
+        UpgradeId::ConcussNades => up.nade_force = (up.nade_force + 0.55).min(2.2),
+        UpgradeId::ShortFuse => up.nade_fuse = (up.nade_fuse * 0.8).max(0.55),
+        UpgradeId::Magnet => up.magnet += 0.35,
+        UpgradeId::LastStand => up.last_stand = true,
+        UpgradeId::MedBoost => up.med_boost += 0.3,
+        UpgradeId::Thorns => up.thorns += 18.0,
+        UpgradeId::JumpJets => up.jump += 0.18,
     }
     match up.taken.iter_mut().find(|(i, _)| *i == id) {
         Some((_, n)) => *n += 1,
@@ -293,11 +383,27 @@ pub fn roll_choices(up: &Upgrades, arsenal: &Arsenal) -> Vec<UpgradeId> {
                 arsenal.slots[WeaponKind::Revolver.index()].owned
                     || arsenal.slots[WeaponKind::HandCannon.index()].owned
             }
+            UpgradeId::HeavyArms => WeaponKind::ALL
+                .iter()
+                .any(|k| k.family() == crate::weapons::WeaponFamily::Heavy && arsenal.slots[k.index()].owned),
+            UpgradeId::SpecialOps => WeaponKind::ALL.iter().any(|k| {
+                k.family() == crate::weapons::WeaponFamily::Special && arsenal.slots[k.index()].owned
+            }),
+            UpgradeId::StickyNades => !up.nade_sticky,
+            UpgradeId::ClusterNades => !up.nade_cluster,
+            UpgradeId::LastStand => !up.last_stand,
             UpgradeId::Vampire => up.stacks(*id) < 5,
             UpgradeId::Crit => up.crit < 0.6,
             UpgradeId::DashCd => up.stacks(*id) < 4,
             UpgradeId::Secondary => up.stacks(*id) < 4,
             UpgradeId::Greed => up.stacks(*id) < 4,
+            UpgradeId::NadeSatchel => up.stacks(*id) < 4,
+            UpgradeId::ConcussNades => up.stacks(*id) < 3,
+            UpgradeId::ShortFuse => up.stacks(*id) < 3,
+            UpgradeId::Magnet => up.stacks(*id) < 3,
+            UpgradeId::MedBoost => up.stacks(*id) < 3,
+            UpgradeId::Thorns => up.stacks(*id) < 4,
+            UpgradeId::JumpJets => up.stacks(*id) < 3,
             _ => true,
         })
         .collect();
@@ -343,7 +449,8 @@ fn process_kills(
     let mut choices = choices;
     for kill in kills.read() {
         let (base_score, base_xp) = kill_value(kill.kind);
-        let coins = (coin_value(kill.kind, kill.elite) as f32 * up.coin_mult).round() as u32;
+        let coin_mult = up.coin_mult * if vitals.coin_boost > 0.0 { 2.0 } else { 1.0 };
+        let coins = (coin_value(kill.kind, kill.elite) as f32 * coin_mult).round() as u32;
         wallet.coins = wallet.coins.saturating_add(coins.max(1));
         let elite_mult = if kill.elite { 3 } else { 1 };
         combo.count = if combo.timer > 0.0 {
@@ -485,6 +592,11 @@ fn tick_timers(
     }
     vitals.dmg_boost = (vitals.dmg_boost - dt).max(0.0);
     vitals.speed_boost = (vitals.speed_boost - dt).max(0.0);
+    vitals.rapid_boost = (vitals.rapid_boost - dt).max(0.0);
+    vitals.resist_boost = (vitals.resist_boost - dt).max(0.0);
+    vitals.magnet_boost = (vitals.magnet_boost - dt).max(0.0);
+    vitals.jump_boost = (vitals.jump_boost - dt).max(0.0);
+    vitals.coin_boost = (vitals.coin_boost - dt).max(0.0);
     vitals.invuln = (vitals.invuln - dt).max(0.0);
 }
 

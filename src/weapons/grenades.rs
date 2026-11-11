@@ -1,4 +1,4 @@
-//! Throwable grenade variants — tap G to cycle, hold and release G to throw.
+//! Single throwable grenade — hold G to throw. Behavior upgrades via skills/shop.
 
 use bevy::prelude::*;
 
@@ -14,132 +14,30 @@ use crate::projectile::{cylinder_contains, Bolt, ProjectileSprites};
 use crate::props::Prop;
 use crate::sprite::Billboard;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum GrenadeKind {
-    Frag = 0,
-    Sticky = 1,
-    Cluster = 2,
-    Concussion = 3,
-}
+pub const BASE_MAX: u32 = 10;
+pub const BASE_START: u32 = 4;
+pub const BASE_DAMAGE: f32 = 160.0;
+pub const BASE_RADIUS: f32 = 5.5;
+pub const BASE_FORCE: f32 = 22.0;
+pub const BASE_FUSE: f32 = 2.1;
+pub const THROW_SPEED: f32 = 18.0;
 
-pub struct GrenadeDef {
-    pub name: &'static str,
-    pub damage: f32,
-    pub radius: f32,
-    pub force: f32,
-    pub fuse: f32,
-    pub throw_speed: f32,
-    pub start_count: u32,
-    pub max_count: u32,
-    pub sticky: bool,
-    pub cluster: bool,
-}
-
-const DEFS: [GrenadeDef; 4] = [
-    GrenadeDef {
-        name: "FRAG",
-        damage: 160.0,
-        radius: 5.5,
-        force: 22.0,
-        fuse: 2.1,
-        throw_speed: 18.0,
-        start_count: 4,
-        max_count: 10,
-        sticky: false,
-        cluster: false,
-    },
-    GrenadeDef {
-        name: "STICKY",
-        damage: 195.0,
-        radius: 4.8,
-        force: 18.0,
-        fuse: 1.35,
-        throw_speed: 16.5,
-        start_count: 3,
-        max_count: 8,
-        sticky: true,
-        cluster: false,
-    },
-    GrenadeDef {
-        name: "CLUSTER",
-        damage: 95.0,
-        radius: 3.6,
-        force: 14.0,
-        fuse: 1.7,
-        throw_speed: 17.0,
-        start_count: 3,
-        max_count: 8,
-        sticky: false,
-        cluster: true,
-    },
-    GrenadeDef {
-        name: "CONCUSSION",
-        damage: 70.0,
-        radius: 8.5,
-        force: 42.0,
-        fuse: 1.55,
-        throw_speed: 19.0,
-        start_count: 3,
-        max_count: 8,
-        sticky: false,
-        cluster: false,
-    },
-];
-
-impl GrenadeKind {
-    pub const ALL: [GrenadeKind; 4] = [
-        GrenadeKind::Frag,
-        GrenadeKind::Sticky,
-        GrenadeKind::Cluster,
-        GrenadeKind::Concussion,
-    ];
-
-    pub fn index(self) -> usize {
-        self as usize
-    }
-
-    pub fn def(self) -> &'static GrenadeDef {
-        &DEFS[self as usize]
-    }
-
-    pub fn name(self) -> &'static str {
-        self.def().name
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct GrenadeSlot {
-    pub owned: bool,
-    pub count: u32,
-}
-
-/// Tap G shorter than this to cycle; hold longer then release to throw.
+/// Hold longer than this then release to throw.
 pub const THROW_HOLD: f32 = 0.18;
 
 #[derive(Resource)]
 pub struct GrenadeLoadout {
-    pub slots: [GrenadeSlot; 4],
-    pub current: GrenadeKind,
+    pub count: u32,
     pub cooldown: f32,
-    pub swap_t: f32,
-    /// Seconds G has been held this press.
     pub hold_t: f32,
     pub holding: bool,
 }
 
 impl Default for GrenadeLoadout {
     fn default() -> Self {
-        let mut slots = [GrenadeSlot::default(); 4];
-        let frag = GrenadeKind::Frag;
-        slots[frag.index()] = GrenadeSlot {
-            owned: true,
-            count: frag.def().start_count,
-        };
         Self {
-            slots,
-            current: frag,
+            count: BASE_START,
             cooldown: 0.0,
-            swap_t: 0.0,
             hold_t: 0.0,
             holding: false,
         }
@@ -147,80 +45,41 @@ impl Default for GrenadeLoadout {
 }
 
 impl GrenadeLoadout {
-    pub fn kind(&self) -> GrenadeKind {
-        self.current
+    pub fn max_count(up: &Upgrades) -> u32 {
+        BASE_MAX + up.nade_cap
     }
 
-    pub fn give(&mut self, kind: GrenadeKind) {
-        let i = kind.index();
-        let def = kind.def();
-        if self.slots[i].owned {
-            self.slots[i].count = (self.slots[i].count + def.start_count).min(def.max_count);
-        } else {
-            self.slots[i] = GrenadeSlot {
-                owned: true,
-                count: def.start_count,
-            };
-        }
-        self.current = kind;
-        self.swap_t = 0.25;
+    pub fn give(&mut self, up: &Upgrades) {
+        let max = Self::max_count(up);
+        self.count = (self.count + BASE_START).min(max);
     }
 
-    pub fn add_ammo_all(&mut self, fraction: f32) {
-        for kind in GrenadeKind::ALL {
-            let slot = &mut self.slots[kind.index()];
-            if !slot.owned {
-                continue;
-            }
-            let def = kind.def();
-            let add = (def.max_count as f32 * fraction).ceil() as u32;
-            slot.count = (slot.count + add).min(def.max_count);
-        }
+    pub fn add_ammo(&mut self, fraction: f32, up: &Upgrades) {
+        let max = Self::max_count(up);
+        let add = (max as f32 * fraction).ceil() as u32;
+        self.count = (self.count + add).min(max);
     }
 
-    /// Step to the next owned grenade variant. Returns whether the selection changed.
-    pub fn select_cycle(&mut self) -> bool {
-        let owned: Vec<GrenadeKind> = GrenadeKind::ALL
-            .iter()
-            .copied()
-            .filter(|k| self.slots[k.index()].owned)
-            .collect();
-        if owned.is_empty() {
+    pub fn refill_full(&mut self) {
+        self.count = BASE_MAX;
+    }
+
+    pub fn refill_full_up(&mut self, up: &Upgrades) {
+        self.count = Self::max_count(up);
+    }
+
+    fn try_consume(&mut self) -> bool {
+        if self.count == 0 || self.cooldown > 0.0 {
             return false;
         }
-        if owned.len() == 1 {
-            if self.current != owned[0] {
-                self.current = owned[0];
-                self.swap_t = 0.2;
-                return true;
-            }
-            return false;
-        }
-        let pos = owned.iter().position(|k| *k == self.current).unwrap_or(0);
-        let next = owned[(pos + 1) % owned.len()];
-        if next == self.current {
-            return false;
-        }
-        self.current = next;
-        self.swap_t = 0.22;
-        true
-    }
-
-    fn try_consume(&mut self) -> Option<&'static GrenadeDef> {
-        let i = self.current.index();
-        let slot = &mut self.slots[i];
-        if !slot.owned || slot.count == 0 || self.cooldown > 0.0 {
-            return None;
-        }
-        slot.count -= 1;
+        self.count -= 1;
         self.cooldown = 0.55;
-        Some(self.current.def())
+        true
     }
 }
 
 #[derive(Component)]
 pub(super) struct ThrownGrenade {
-    kind: GrenadeKind,
     vel: Vec3,
     fuse: f32,
     damage: f32,
@@ -228,6 +87,7 @@ pub(super) struct ThrownGrenade {
     force: f32,
     sticky: bool,
     stuck: bool,
+    cluster: bool,
     /// Cluster bomblet — no further submunitions.
     bomblet: bool,
     size: f32,
@@ -242,7 +102,6 @@ pub(super) fn grenade_handling(
 ) {
     let dt = time.delta_secs();
     nades.cooldown = (nades.cooldown - dt).max(0.0);
-    nades.swap_t = (nades.swap_t - dt).max(0.0);
 
     if input.throw_grenade_held {
         if !nades.holding {
@@ -251,8 +110,7 @@ pub(super) fn grenade_handling(
         }
         nades.hold_t += dt;
         if nades.hold_t >= THROW_HOLD {
-            let count = nades.slots[nades.current.index()].count;
-            cam_fx.banner = format!("READY {} x{}", nades.current.name(), count);
+            cam_fx.banner = format!("READY GRENADE x{}", nades.count);
             cam_fx.banner_t = cam_fx.banner_t.max(0.12);
         }
     } else if !input.throw_grenade_released {
@@ -280,46 +138,43 @@ pub(super) fn grenade_throw(
     nades.holding = false;
     nades.hold_t = 0.0;
 
-    // Quick tap cycles owned grenade variants.
+    // Quick tap does nothing — hold to throw.
     if held < THROW_HOLD {
-        if nades.select_cycle() {
-            sfx.write(PlaySfx::ui(Sfx::Switch));
-            cam_fx.say(format!("NADE: {}", nades.current.name()));
-        }
         return;
     }
 
     let Ok((ptf, pl)) = player.single() else {
         return;
     };
-    let Some(def) = nades.try_consume() else {
-        let slot = nades.slots[nades.current.index()];
-        if slot.count == 0 {
-            cam_fx.say(format!("NO {} LEFT", nades.current.name()));
+    if !nades.try_consume() {
+        if nades.count == 0 {
+            cam_fx.say("NO GRENADES");
             sfx.write(PlaySfx::ui(Sfx::Empty));
         }
         return;
-    };
+    }
     let eye = pl.eye_pos(ptf.translation);
     let mut dir = pl.look_dir();
     dir.y = (dir.y + 0.28).clamp(-0.35, 0.75);
     dir = dir.normalize_or_zero();
     let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
-    // Leave the hand from lower-right of the view (not from eye center).
     let muzzle = eye + rot * Vec3::new(0.26, -0.28, -0.42);
-    let damage = def.damage * up.explosive;
+    let damage = BASE_DAMAGE * up.explosive * up.nade_damage;
+    let radius = BASE_RADIUS * (0.85 + 0.15 * up.explosive);
+    let force = BASE_FORCE * up.nade_force;
+    let fuse = (BASE_FUSE * up.nade_fuse).max(0.7);
     spawn_thrown_grenade(
         &mut commands,
         &assets,
         &sprites,
-        nades.current,
         muzzle,
-        dir * def.throw_speed + pl.vel * 0.35,
+        dir * THROW_SPEED + pl.vel * 0.35,
         damage,
-        def.radius,
-        def.force,
-        def.fuse,
-        def.sticky,
+        radius,
+        force,
+        fuse,
+        up.nade_sticky,
+        up.nade_cluster,
         false,
     );
     sfx.write(PlaySfx::at(Sfx::Launcher, muzzle));
@@ -331,7 +186,6 @@ fn spawn_thrown_grenade(
     commands: &mut Commands,
     assets: &GameAssets,
     sprites: &ProjectileSprites,
-    kind: GrenadeKind,
     pos: Vec3,
     vel: Vec3,
     damage: f32,
@@ -339,14 +193,18 @@ fn spawn_thrown_grenade(
     force: f32,
     fuse: f32,
     sticky: bool,
+    cluster: bool,
     bomblet: bool,
 ) {
     let size = if bomblet { 0.14 } else { 0.22 };
-    let (bolt, glow) = match kind {
-        GrenadeKind::Frag => (Bolt::Gold, Color::srgb(1.0, 0.75, 0.2)),
-        GrenadeKind::Sticky => (Bolt::Magenta, Color::srgb(1.0, 0.2, 0.85)),
-        GrenadeKind::Cluster => (Bolt::Fire, Color::srgb(1.0, 0.4, 0.05)),
-        GrenadeKind::Concussion => (Bolt::Cyan, Color::srgb(0.3, 0.9, 1.0)),
+    let (bolt, glow) = if sticky {
+        (Bolt::Magenta, Color::srgb(1.0, 0.2, 0.85))
+    } else if cluster && !bomblet {
+        (Bolt::Fire, Color::srgb(1.0, 0.4, 0.05))
+    } else if force > BASE_FORCE * 1.3 {
+        (Bolt::Cyan, Color::srgb(0.3, 0.9, 1.0))
+    } else {
+        (Bolt::Gold, Color::srgb(1.0, 0.75, 0.2))
     };
     let s = size * 2.4;
     commands.spawn((
@@ -361,7 +219,6 @@ fn spawn_thrown_grenade(
             ..default()
         },
         ThrownGrenade {
-            kind,
             vel,
             fuse,
             damage,
@@ -369,6 +226,7 @@ fn spawn_thrown_grenade(
             force,
             sticky,
             stuck: false,
+            cluster,
             bomblet,
             size,
             trail: 0.0,
@@ -393,7 +251,7 @@ pub(super) fn grenade_update(
     doors: Query<(&Transform, &Door), (Without<ThrownGrenade>, Without<Enemy>, Without<Prop>)>,
 ) {
     let dt = time.delta_secs();
-    let mut detonate: Vec<(Entity, Vec3, GrenadeKind, f32, f32, f32, bool)> = Vec::new();
+    let mut detonate: Vec<(Entity, Vec3, f32, f32, f32, bool)> = Vec::new();
 
     for (entity, mut tf, mut nade) in &mut nades {
         nade.fuse -= dt;
@@ -401,11 +259,10 @@ pub(super) fn grenade_update(
             detonate.push((
                 entity,
                 tf.translation,
-                nade.kind,
                 nade.damage,
                 nade.radius,
                 nade.force,
-                nade.kind.def().cluster && !nade.bomblet,
+                nade.cluster && !nade.bomblet,
             ));
             continue;
         }
@@ -433,7 +290,6 @@ pub(super) fn grenade_update(
         for _ in 0..steps {
             let next = tf.translation + step;
             if level.point_solid(next) {
-                // Push back slightly and bounce / stick.
                 let prev = tf.translation;
                 let try_x = Vec3::new(next.x, prev.y, prev.z);
                 let try_z = Vec3::new(prev.x, prev.y, next.z);
@@ -488,10 +344,8 @@ pub(super) fn grenade_update(
             if nade.sticky {
                 nade.stuck = true;
                 nade.vel = Vec3::ZERO;
-                // Arm a short stick fuse if still long.
                 nade.fuse = nade.fuse.min(1.1);
             } else {
-                // Bounce with damping.
                 let vn = nade.vel.dot(hit_normal);
                 if vn < 0.0 {
                     nade.vel -= hit_normal * (1.65 * vn);
@@ -499,7 +353,6 @@ pub(super) fn grenade_update(
                 nade.vel *= 0.55;
                 if nade.vel.length() < 1.2 {
                     nade.vel = Vec3::ZERO;
-                    // Resting on ground — still waits out fuse.
                 }
             }
         }
@@ -521,7 +374,7 @@ pub(super) fn grenade_update(
         }
     }
 
-    for (entity, pos, kind, damage, radius, force, spawn_cluster) in detonate {
+    for (entity, pos, damage, radius, force, spawn_cluster) in detonate {
         commands.entity(entity).despawn();
         explosions.write(Explode {
             pos,
@@ -539,13 +392,13 @@ pub(super) fn grenade_update(
                     &mut commands,
                     &assets,
                     &sprites,
-                    kind,
                     pos + dir * 0.35 + Vec3::Y * 0.2,
                     dir * 9.5,
                     damage * 0.55,
                     radius * 0.7,
                     force * 0.7,
                     0.55 + i as f32 * 0.08,
+                    false,
                     false,
                     true,
                 );
@@ -559,17 +412,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cycle_and_consume_owned_frags() {
+    fn consume_grenades() {
         let mut nades = GrenadeLoadout::default();
-        assert_eq!(nades.kind(), GrenadeKind::Frag);
-        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 4);
-        assert!(nades.try_consume().is_some());
-        assert_eq!(nades.slots[GrenadeKind::Frag.index()].count, 3);
-        // Sticky not owned yet — cycling stays on Frag.
-        assert!(!nades.select_cycle());
-        nades.give(GrenadeKind::Sticky);
-        assert_eq!(nades.kind(), GrenadeKind::Sticky);
-        assert!(nades.select_cycle());
-        assert_eq!(nades.kind(), GrenadeKind::Frag);
+        assert_eq!(nades.count, BASE_START);
+        assert!(nades.try_consume());
+        assert_eq!(nades.count, BASE_START - 1);
     }
 }

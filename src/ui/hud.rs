@@ -160,10 +160,9 @@ pub fn hud_update(
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
     let def = kind.def();
-    let slot = gear.arsenal.slots[kind.index()];
+    let ammo = gear.arsenal.ammo();
     let family = kind.family();
-    let nade = gear.nades.kind();
-    let nade_count = gear.nades.slots[nade.index()].count;
+    let nade_count = gear.nades.count;
 
     for mut img in &mut weapon_icon {
         let next = run.sprites.image(ItemIcon::from_family(family));
@@ -172,7 +171,7 @@ pub fn hud_update(
         }
     }
     for mut img in &mut nade_icon {
-        let next = run.sprites.image(ItemIcon::from_nade(nade));
+        let next = run.sprites.image(ItemIcon::NadeFrag);
         if img.image != next {
             img.image = next;
         }
@@ -239,21 +238,36 @@ pub fn hud_update(
     });
 
     let boosts = {
-        let mut s = String::new();
+        let mut parts = Vec::new();
         if run.vitals.dmg_boost > 0.0 {
-            s += &format!("{:.0}s  ", run.vitals.dmg_boost);
+            parts.push(format!("DMG {:.0}", run.vitals.dmg_boost));
         }
         if run.vitals.speed_boost > 0.0 {
-            s += &format!("{:.0}s", run.vitals.speed_boost);
+            parts.push(format!("SPD {:.0}", run.vitals.speed_boost));
         }
-        s
+        if run.vitals.rapid_boost > 0.0 {
+            parts.push(format!("RPD {:.0}", run.vitals.rapid_boost));
+        }
+        if run.vitals.resist_boost > 0.0 {
+            parts.push(format!("RES {:.0}", run.vitals.resist_boost));
+        }
+        if run.vitals.jump_boost > 0.0 {
+            parts.push(format!("JMP {:.0}", run.vitals.jump_boost));
+        }
+        if run.vitals.magnet_boost > 0.0 {
+            parts.push(format!("MAG {:.0}", run.vitals.magnet_boost));
+        }
+        if run.vitals.coin_boost > 0.0 {
+            parts.push(format!("$$$ {:.0}", run.vitals.coin_boost));
+        }
+        parts.join("  ")
     };
 
-    let ammo_cap = Arsenal::cap(kind, gear.up.ammo);
-    let ammo_line = if slot.ammo == 0 {
+    let ammo_cap = gear.arsenal.family_cap(family, gear.up.ammo);
+    let ammo_line = if ammo == 0 {
         "---".to_string()
     } else {
-        format!("{}", slot.ammo)
+        format!("{ammo}")
     };
     let alt_line = if gear.arsenal.charge > 0.05 {
         format!("{}  CHARGING", def.secondary.label)
@@ -270,7 +284,7 @@ pub fn hud_update(
     let mins = (run.stats.time / 60.0) as u32;
     let secs = (run.stats.time % 60.0) as u32;
     let mag_ratio = if ammo_cap > 0 {
-        slot.ammo as f32 / ammo_cap as f32
+        ammo as f32 / ammo_cap as f32
     } else {
         1.0
     };
@@ -345,7 +359,7 @@ pub fn hud_update(
             HudText::Armor => write_text(&mut text, format!("{:.0}", run.vitals.armor)),
             HudText::Ammo => {
                 write_text(&mut text, ammo_line.clone());
-                write_text_color(&mut color, if slot.ammo == 0 { RED } else { GREEN });
+                write_text_color(&mut color, if ammo == 0 { RED } else { GREEN });
             }
             HudText::Fuel => {
                 write_text(&mut text, format!("{}", gear.saw.charges));
@@ -381,7 +395,7 @@ pub fn hud_update(
                     if run.floor.is_shop {
                         "LMB terminal to open | LMB catalog rows to buy".to_string()
                     } else {
-                        "R saw | F stun/glory | hold F blast | G nade".to_string()
+                        "R saw | F stun/glory | hold F blast | hold G nade".to_string()
                     },
                 );
             }

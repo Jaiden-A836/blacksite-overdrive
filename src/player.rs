@@ -134,6 +134,7 @@ fn player_move(
     let right = rot * Vec3::X;
     let wish = (forward * input.axis.y + right * input.axis.x).normalize_or_zero();
     let sprinting = input.sprint && input.axis.y > 0.1;
+    let jump_scale = up.jump * if vitals.jump_boost > 0.0 { 1.25 } else { 1.0 };
     let speed = RUN_SPEED
         * up.speed
         * if vitals.speed_boost > 0.0 { 1.35 } else { 1.0 }
@@ -296,7 +297,7 @@ fn player_move(
         let can_ground = pl.grounded || pl.coyote > 0.0;
         let can_wall = pl.wall_run_t > 0.0 || pl.wall_coyote > 0.0;
         if can_ground {
-            vel.y = 10.2;
+            vel.y = 10.2 * jump_scale;
             if pl.slide_t > 0.0 {
                 vel_h *= 1.15;
                 pl.slide_t = 0.0;
@@ -316,7 +317,7 @@ fn player_move(
             if vel_h.length() < 12.0 {
                 vel_h = vel_h.normalize_or_zero() * 12.0;
             }
-            vel.y = 10.5;
+            vel.y = 10.5 * jump_scale;
             pl.wall_run_t = 0.0;
             pl.wall_coyote = 0.0;
             pl.jump_buffer = 0.0;
@@ -324,7 +325,7 @@ fn player_move(
             cam_fx.fov_kick += 6.0;
             sfx.write(PlaySfx::ui(Sfx::Jump));
         } else if pl.air_jumps > 0 {
-            vel.y = 9.0;
+            vel.y = 9.0 * jump_scale;
             if wish != Vec3::ZERO {
                 vel_h = vel_h.move_towards(wish * speed * 1.15, 8.0);
             }
@@ -493,13 +494,16 @@ fn player_move(
 fn player_damage(
     mut events: EventReader<PlayerHit>,
     mut vitals: ResMut<Vitals>,
+    up: Res<Upgrades>,
     mut cam_fx: ResMut<CameraFx>,
     mut stats: ResMut<crate::core::RunStats>,
     mut sfx: EventWriter<PlaySfx>,
+    mut hits: EventWriter<Hit>,
     mut next_phase: ResMut<NextState<Phase>>,
     bot: Option<Res<BotMode>>,
     debug: Res<DebugCheats>,
     mut player: Query<(&Transform, &mut Player)>,
+    enemies: Query<(Entity, &Transform, &Enemy), Without<Player>>,
 ) {
     let Ok((tf, mut pl)) = player.single_mut() else {
         return;
@@ -509,15 +513,34 @@ fn player_damage(
         if god || vitals.invuln > 0.0 {
             continue;
         }
-        let absorbed = vitals.armor.min(ev.damage * 0.6);
+        let mut incoming = ev.damage;
+        if vitals.resist_boost > 0.0 {
+            incoming *= 0.55;
+        }
+        let absorbed = vitals.armor.min(incoming * 0.6);
         vitals.armor -= absorbed;
-        let dmg = ev.damage - absorbed;
+        let dmg = incoming - absorbed;
         vitals.hp -= dmg;
         vitals.invuln = 0.08;
         stats.damage_taken += dmg;
         cam_fx.hurt = (cam_fx.hurt + 0.6).min(1.0);
         cam_fx.shake(0.25);
         sfx.write(PlaySfx::ui(Sfx::PlayerHurt));
+        if up.thorns > 0.0 {
+            for (entity, etf, _) in &enemies {
+                if etf.translation.distance(tf.translation) < 4.5 {
+                    hits.write(Hit {
+                        target: entity,
+                        damage: up.thorns,
+                        dir: horizontal(etf.translation - tf.translation).normalize_or_zero(),
+                        knockback: 4.0,
+                        kind: HitKind::Melee,
+                        headshot: false,
+                        point: etf.translation + Vec3::Y,
+                    });
+                }
+            }
+        }
         if ev.knock > 0.0 {
             let away = horizontal(tf.translation - ev.from).normalize_or_zero();
             pl.vel += away * ev.knock + Vec3::Y * 1.5;

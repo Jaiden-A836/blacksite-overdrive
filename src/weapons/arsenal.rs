@@ -1,20 +1,22 @@
 //! Player weapon inventory and Ultrakill-style family selection.
+//! Variants in a family share one ammo pool.
 
 use bevy::prelude::*;
 
 use super::defs::{WeaponFamily, WeaponKind};
 use crate::audio::Sfx;
 use crate::core::{PlaySfx, PlayerInput};
+
 #[derive(Clone, Copy, Default)]
 pub struct Slot {
     pub owned: bool,
-    /// Doom-style ammo pool — fire until empty, no reload.
-    pub ammo: u32,
 }
 
 #[derive(Resource)]
 pub struct Arsenal {
     pub slots: [Slot; 15],
+    /// Shared ammo per weapon family (variants draw from the same pool).
+    pub family_ammo: [u32; 5],
     pub current: usize,
     pub cooldown: f32,
     pub swap_t: f32,
@@ -34,6 +36,7 @@ impl Default for Arsenal {
     fn default() -> Self {
         let mut a = Self {
             slots: [Slot::default(); 15],
+            family_ammo: [0; 5],
             current: 0,
             cooldown: 0.0,
             swap_t: 0.0,
@@ -46,10 +49,8 @@ impl Default for Arsenal {
             overdrive_t: 0.0,
         };
         let def = WeaponKind::Pistol.def();
-        a.slots[WeaponKind::Pistol.index()] = Slot {
-            owned: true,
-            ammo: def.start_reserve,
-        };
+        a.slots[WeaponKind::Pistol.index()] = Slot { owned: true };
+        a.family_ammo[WeaponFamily::Sidearm.key()] = def.start_reserve;
         a.current = WeaponKind::Pistol.index();
         a
     }
@@ -60,21 +61,46 @@ impl Arsenal {
         WeaponKind::ALL[self.current]
     }
 
+    pub fn ammo(&self) -> u32 {
+        self.family_ammo[self.kind().family().key()]
+    }
+
+    pub fn ammo_mut(&mut self) -> &mut u32 {
+        let i = self.kind().family().key();
+        &mut self.family_ammo[i]
+    }
+
     pub fn cap(kind: WeaponKind, mult: f32) -> u32 {
         (kind.def().max_reserve as f32 * mult) as u32
+    }
+
+    /// Cap for a family's shared pool: highest max among owned variants.
+    pub fn family_cap(&self, family: WeaponFamily, mult: f32) -> u32 {
+        family
+            .variants()
+            .iter()
+            .filter(|k| self.slots[k.index()].owned)
+            .map(|k| Self::cap(*k, mult))
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn give(&mut self, kind: WeaponKind, mult: f32) {
         let i = kind.index();
         let def = kind.def();
+        let fam = kind.family().key();
         if self.slots[i].owned {
+            let cap = self.family_cap(kind.family(), mult).max(Self::cap(kind, mult));
             let add = def.start_reserve / 2 + 8;
-            self.slots[i].ammo = (self.slots[i].ammo + add).min(Self::cap(kind, mult));
+            self.family_ammo[fam] = (self.family_ammo[fam] + add).min(cap);
         } else {
-            self.slots[i] = Slot {
-                owned: true,
-                ammo: def.start_reserve,
-            };
+            self.slots[i] = Slot { owned: true };
+            let cap = self.family_cap(kind.family(), mult);
+            if self.family_ammo[fam] == 0 {
+                self.family_ammo[fam] = def.start_reserve.min(cap);
+            } else {
+                self.family_ammo[fam] = self.family_ammo[fam].min(cap);
+            }
             self.current = i;
             self.swap_t = 0.3;
             self.charge = 0.0;
@@ -82,12 +108,15 @@ impl Arsenal {
     }
 
     pub fn add_ammo_all(&mut self, fraction: f32, mult: f32) {
-        for kind in WeaponKind::ALL {
-            let slot = &mut self.slots[kind.index()];
-            if slot.owned {
-                let add = (Self::cap(kind, mult) as f32 * fraction).ceil() as u32;
-                slot.ammo = (slot.ammo + add).min(Self::cap(kind, mult));
+        for family in WeaponFamily::ALL {
+            let owned = family.variants().iter().any(|k| self.slots[k.index()].owned);
+            if !owned {
+                continue;
             }
+            let cap = self.family_cap(family, mult);
+            let add = (cap as f32 * fraction).ceil() as u32;
+            let i = family.key();
+            self.family_ammo[i] = (self.family_ammo[i] + add).min(cap);
         }
     }
 
@@ -135,7 +164,6 @@ impl Arsenal {
             .filter(|k| self.slots[k.index()].owned)
             .collect();
         if owned.len() < 2 {
-            // Fall back to cycling across all owned weapons.
             let all: Vec<WeaponKind> = WeaponKind::ALL
                 .iter()
                 .copied()
@@ -173,15 +201,12 @@ pub(super) fn weapon_handling(
     arsenal.overdrive_t = (arsenal.overdrive_t - dt).max(0.0);
 
     if let Some(i) = input.select {
-        if i < 4 {
-            if let Some(family) = WeaponFamily::ALL.get(i).copied() {
-                if arsenal.select_family(family) {
-                    sfx.write(PlaySfx::ui(Sfx::Switch));
-                }
+        if let Some(family) = WeaponFamily::ALL.get(i).copied() {
+            if arsenal.select_family(family) {
+                sfx.write(PlaySfx::ui(Sfx::Switch));
             }
         }
     }
-    // Alt+scroll reserved (legacy); plain scroll cycles weapons.
     let scroll_mods = keys.pressed(KeyCode::AltLeft);
     if input.scroll != 0 && !scroll_mods && arsenal.cycle_in_family(input.scroll.signum()) {
         sfx.write(PlaySfx::ui(Sfx::Switch));

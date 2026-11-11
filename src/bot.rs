@@ -195,12 +195,12 @@ fn bot_input(
 
     if st.swap_t <= 0.0 {
         st.swap_t = rng.gen_range(6.0..12.0);
-        let owned_families: Vec<usize> = (0..4)
+        let owned_families: Vec<usize> = (0..5)
             .filter(|&fam| {
                 WeaponKind::ALL.iter().any(|k| {
                     k.family().key() == fam
                         && arsenal.slots[k.index()].owned
-                        && arsenal.slots[k.index()].ammo > 0
+                        && arsenal.family_ammo[fam] > 0
                 })
             })
             .collect();
@@ -208,10 +208,10 @@ fn bot_input(
             input.select = Some(owned_families[rng.gen_range(0..owned_families.len())]);
         }
     }
-    let slot = arsenal.slots[arsenal.current];
-    if slot.ammo == 0 {
+    let ammo = arsenal.ammo();
+    if ammo == 0 {
         input.select = Some(0);
-    } else if best.is_some() && slot.ammo < 8 {
+    } else if best.is_some() && ammo < 8 {
         input.chainsaw_held = true;
     }
 

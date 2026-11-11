@@ -9,7 +9,7 @@ A run is an endless sequence of procedurally generated sectors. Each sector is a
 - **Objective** — kill 55% of the sector's enemies to unlock the exit portal (it turns green), then walk into it. Arena reinforcements count toward the total.
 - **Sector clear** — moving on awards a score and a modest coin bounty (`12 + sector×2`), restores 40% health, 20 armor, 40% ammo and some grenades.
 - **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, and elite variants.
-- **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. The best score is saved.
+- **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. Extra lives almost never drop in normal combat, show up uncommonly in secrets (~14%), and bosses drop 0–2 (often none, commonly one, rarely two). The shop can sell one for a very high price. The best score is saved.
 
 ### Room types
 
@@ -44,7 +44,7 @@ Sliding or slamming into an enemy below roughly 40% health kills it outright as 
 
 ### Weapons
 
-Weapons are grouped into five families selected with `1`–`5` (three guns each); pressing a family key again cycles the variants you own. Each weapon draws from its own ammo pool and never reloads. Right mouse triggers the secondary fire, which costs extra ammo and has a cooldown.
+Weapons are grouped into five families selected with `1`–`5` (three guns each); pressing a family key again cycles the variants you own. **Variants in a family share one ammo pool.** Right mouse triggers the secondary fire, which costs extra ammo and has a cooldown.
 
 | Family | Weapon | Secondary |
 | --- | --- | --- |
@@ -79,14 +79,7 @@ Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charg
 
 ### Grenades
 
-Tap `G` to cycle the grenade types you own; hold and release `G` to throw.
-
-| Type | Behavior |
-| --- | --- |
-| Frag | Bounces, then detonates on a fuse |
-| Sticky | Sticks to the first surface or enemy and detonates quickly |
-| Cluster | Splits into five bomblets |
-| Concussion | Low damage, very large radius and knockback |
+There is one grenade. Hold and release `G` to throw. Sticky / cluster / concussion behavior and capacity come from level-up skills and Black Market mods (Sticky Mod, Cluster Mod, Concuss Mod, Nade Satchel, Short Fuse, etc.).
 
 ## Enemies
 
@@ -104,7 +97,7 @@ Twenty-one enemy types appear as difficulty rises.
 
 ## Progression
 
-- **XP and levels** — kills grant XP. Each level pauses the game for a choice of three upgrades. Upgrades stack.
+- **XP and levels** — kills grant XP. Each level pauses the game for a choice of three upgrades from a pool of 32. Upgrades stack.
 - **Combo** — kills within 4.5 seconds build a multiplier of up to ×5 on score. Long streaks grant a temporary damage boost, ammo and health.
 - **Style** — melee, slide, dash, slam, chainsaw, parry and glory kills earn bonus score.
 - **Coins** — every kill pays a small coin bounty (fodder ~1–3, elites ×3). Sector clears and shop arrivals add a modest bonus. Starting wallet is 10. Income is tuned so the Black Market forces choices rather than buying out the catalog.
@@ -120,17 +113,22 @@ Pickups are floating billboard icons that magnetize toward you when usable. Heal
 | Ammo | Refills 45% of every owned weapon and some grenades |
 | Damage boost | +60% damage for 14 seconds |
 | Speed boost | +35% speed for 12 seconds |
-| Weapon | Unlocks the weapon, or adds ammo if already owned |
-| Grenade | Unlocks or restocks that grenade type |
+| Rapid fire | Faster fire rate for 10 seconds |
+| Hardened | Take less damage for 12 seconds |
+| Magnet field | Longer pickup pull for 16 seconds |
+| Spring legs | Higher jumps for 14 seconds |
+| Greed surge | Double kill coins for 20 seconds |
+| Weapon | Unlocks the weapon, or adds ammo to that family's shared pool |
+| Grenade | Restocks grenades |
 | Saw fuel | +1 chainsaw charge |
-| Extra life | +1 life (up to the cap of 3); bosses drop these sometimes |
+| Extra life | +1 life (cap 3); rare outside secrets/bosses |
 
 ## Black Market
 
 Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies, no crates or barrels, an open exit, and the normal HUD stays visible.
 
 - Aim at the **CRT terminal** and press left mouse to open the catalog. Click a stock row with left mouse to buy it. `Esc` or walking away closes it.
-- Stock is **seven** random offers drawn from: full heal, armor, ammo, stim pack, timed boosts, +25 max health/armor, nade crate, saw fuel, extra life (when under the cap), weapons, grenades and upgrade chips.
+- Stock is **seven** random offers: consumables, timed boosts, grenade packs/mods, upgrade chips, and expensive weapons (guns cost far more than kits). Extra Life is offered only when under the cap and costs a lot (~360c).
 - One listing per stock roll is a **DEAL** (25% off). Use **Reroll Stock** to reshuffle for coins (cost starts at 18c and rises each reroll on that floor).
 
 ## HUD

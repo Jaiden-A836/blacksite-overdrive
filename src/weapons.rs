@@ -13,7 +13,7 @@ mod viewmodel;
 pub use arsenal::Arsenal;
 pub use chainsaw::{is_executable, Chainsaw};
 pub use defs::{WeaponFamily, WeaponKind};
-pub use grenades::{GrenadeKind, GrenadeLoadout};
+pub use grenades::GrenadeLoadout;
 pub use melee::MeleeState;
 
 use bevy::prelude::*;

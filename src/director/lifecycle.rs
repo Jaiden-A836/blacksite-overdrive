@@ -101,7 +101,7 @@ pub(crate) fn transition_tick(
         vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
         vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);
         arsenal.add_ammo_all(0.4, up.ammo);
-        nades.add_ammo_all(0.35);
+        nades.add_ammo(0.35, &up);
         gen.0 = true;
     }
 }

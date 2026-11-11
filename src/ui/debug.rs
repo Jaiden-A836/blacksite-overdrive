@@ -11,7 +11,7 @@ use crate::enemy::Enemy;
 use crate::level::{cell_center, Level};
 use crate::progression::{roll_choices, LevelUpChoices, Progress, Upgrades, Wallet};
 use crate::ui::minimap::Minimap;
-use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, GrenadeLoadout, WeaponKind};
 
 use super::style::{
     button_chrome, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN, MUTED, RED,
@@ -334,14 +334,12 @@ pub(super) fn debug_actions(
             DebugAction::UnlockArsenal => {
                 for kind in WeaponKind::ALL {
                     env.arsenal.give(kind, env.up.ammo.max(1.0));
-                    let i = kind.index();
-                    env.arsenal.slots[i].ammo = Arsenal::cap(kind, env.up.ammo.max(1.0));
                 }
-                for kind in GrenadeKind::ALL {
-                    env.nades.give(kind);
-                    let i = kind.index();
-                    env.nades.slots[i].count = kind.def().max_count;
+                for family in crate::weapons::WeaponFamily::ALL {
+                    let cap = env.arsenal.family_cap(family, env.up.ammo.max(1.0));
+                    env.arsenal.family_ammo[family.key()] = cap;
                 }
+                env.nades.refill_full();
                 env.saw.charges = env.saw.max_charges;
                 env.cam_fx.say("ARSENAL FULL");
             }

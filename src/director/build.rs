@@ -26,7 +26,7 @@ use crate::render::{retro_textured, RetroMaterial};
 use crate::shop::{
     roll_stock, shop_terminal_pos, spawn_shop_terminal, ShopRerolls, ShopStock,
 };
-use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, GrenadeLoadout, WeaponKind};
 
 /// Order in which weapon caches hand out new guns as floors progress.
 const CACHE_WEAPONS: [WeaponKind; 14] = [
@@ -384,25 +384,30 @@ fn spawn_loot(
         } else {
             *spot
         };
-        let nade = GrenadeKind::ALL[rng.gen_range(0..GrenadeKind::ALL.len())];
         put(PickupKind::Weapon(weapon), at);
         put(PickupKind::Ammo, at + Vec3::X * 1.5);
         put(PickupKind::Health, at - Vec3::X * 1.5);
-        put(PickupKind::Grenade(nade), at + Vec3::Z * 1.4);
+        put(PickupKind::Grenade, at + Vec3::Z * 1.4);
     }
 
     for room in level.rooms.iter().filter(|r| r.kind == RoomKind::Secret) {
         let Some(at) = level.random_floor_in(room, rng, 0) else {
             continue;
         };
-        let bonus = match rng.gen_range(0..7) {
-            0 => PickupKind::DamageBoost,
-            1 => PickupKind::SpeedBoost,
-            2 => PickupKind::Weapon(WeaponKind::SuperShotgun),
-            3 => PickupKind::Weapon(WeaponKind::Revolver),
-            4 => PickupKind::Grenade(GrenadeKind::Sticky),
-            5 => PickupKind::Grenade(GrenadeKind::Cluster),
-            _ => PickupKind::Weapon(WeaponKind::Plasma),
+        // Secrets: uncommon extra life, otherwise boosts / guns / grenades.
+        let bonus = if rng.gen_bool(0.14) {
+            PickupKind::Life
+        } else {
+            match rng.gen_range(0..8) {
+                0 => PickupKind::DamageBoost,
+                1 => PickupKind::SpeedBoost,
+                2 => PickupKind::RapidBoost,
+                3 => PickupKind::ResistBoost,
+                4 => PickupKind::Weapon(WeaponKind::SuperShotgun),
+                5 => PickupKind::Weapon(WeaponKind::Revolver),
+                6 => PickupKind::Grenade,
+                _ => PickupKind::Weapon(WeaponKind::Plasma),
+            }
         };
         put(PickupKind::Armor, at);
         put(PickupKind::Ammo, at + Vec3::X * 1.2);

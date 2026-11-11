@@ -13,7 +13,6 @@ use crate::fx::{Fx, KillFxKind};
 use crate::item_sprites::ItemSprites;
 use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
-use crate::weapons::GrenadeKind;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn enemy_hits(
@@ -159,12 +158,11 @@ pub(super) fn enemy_hits(
             || en.elite
             || rng.gen_bool(0.08)
         {
-            let nade = GrenadeKind::ALL[rng.gen_range(0..GrenadeKind::ALL.len())];
             spawn_pickup(
                 &mut commands,
                 &assets,
                 &items,
-                PickupKind::Grenade(nade),
+                PickupKind::Grenade,
                 pos + Vec3::Y * 0.4,
             );
         }
@@ -203,10 +201,20 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Ammo);
         } else if roll < 0.50 {
             drops.push(PickupKind::Armor);
-        } else if roll < 0.55 {
+        } else if roll < 0.54 {
             drops.push(PickupKind::DamageBoost);
-        } else if roll < 0.60 {
+        } else if roll < 0.58 {
             drops.push(PickupKind::SpeedBoost);
+        } else if roll < 0.61 {
+            drops.push(PickupKind::RapidBoost);
+        } else if roll < 0.63 {
+            drops.push(PickupKind::ResistBoost);
+        } else if roll < 0.645 {
+            drops.push(PickupKind::JumpBoost);
+        } else if roll < 0.655 {
+            drops.push(PickupKind::MagnetBoost);
+        } else if roll < 0.665 {
+            drops.push(PickupKind::CoinBoost);
         }
         if en.elite {
             drops.push(PickupKind::Health);
@@ -219,12 +227,25 @@ pub(super) fn enemy_hits(
             if rng.gen_bool(0.35) {
                 drops.push(PickupKind::SawFuel);
             }
-            if rng.gen_bool(0.28) {
+            // Extra lives: often none, commonly one, rarely two.
+            let life_roll: f32 = rng.gen();
+            let life_drops = if life_roll < 0.42 {
+                0
+            } else if life_roll < 0.88 {
+                1
+            } else {
+                2
+            };
+            for _ in 0..life_drops {
                 drops.push(PickupKind::Life);
             }
         } else if rng.gen_bool(0.015) {
             // Rare non-boss fuel so the saw stays a limited resource.
             drops.push(PickupKind::SawFuel);
+        }
+        // Extra lives almost never drop from normal enemies.
+        if !en.kind.is_boss() && rng.gen_bool(0.004) {
+            drops.push(PickupKind::Life);
         }
         if hit.kind == HitKind::Finisher {
             // Glory kills: heavy health payout, light ammo.
