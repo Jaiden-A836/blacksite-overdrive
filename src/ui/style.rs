@@ -11,7 +11,7 @@ pub const MUTED: Color = Color::srgb(0.45, 0.55, 0.48);
 
 pub const SCREEN_BG: Color = Color::srgb(0.02, 0.035, 0.03);
 pub const PANEL_BG: Color = Color::srgba(0.04, 0.08, 0.06, 0.94);
-pub const HUD_PANEL: Color = Color::srgba(0.02, 0.06, 0.04, 0.78);
+pub const HUD_PANEL: Color = Color::srgba(0.02, 0.07, 0.04, 0.88);
 pub const METER_TRACK: Color = Color::srgb(0.04, 0.09, 0.06);
 pub const BUTTON_BG: Color = Color::srgb(0.05, 0.12, 0.08);
 pub const BUTTON_HOVER: Color = Color::srgb(0.09, 0.24, 0.14);

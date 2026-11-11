@@ -16,9 +16,14 @@ New runs begin in a small empty start pad. Every corridor mouth out of that room
 
 Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Each doorway is 1–2 cells wide (wider openings get a 2-cell door centered in the throat; leftover mouth is walled). Door meshes are dual-leaf retro blast doors that span full ceiling height and seat into adjoining walls.
 
-## Tactical map
+## HUD
 
-The HUD includes a fog-of-war minimap (top-right). Explored tiles stay revealed; the compass arrow in Mission Uplink remains for exit/hostile bearing.
+Icon-first retro chrome:
+
+- **Bottom-left** — medkit / armor / XP icons with large vitals numbers and meters
+- **Bottom-right** — weapon portrait, ammo icon + count, chainsaw fuel, grenade icon, dash, family chips
+- **Top** — compact mission + compass, centered score/combo, ops chips (kills / time / level / coins)
+- **Top-right** — fog-of-war minimap (explored tiles stay revealed; compass stays for bearing)
 
 ## Debug console
 

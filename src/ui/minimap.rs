@@ -77,17 +77,17 @@ pub fn spawn_minimap_panel(parent: &mut ChildSpawnerCommands, map: &Minimap) {
     parent
         .spawn(hud_panel(Node {
             position_type: PositionType::Absolute,
-            right: Val::Px(14.0),
-            top: Val::Px(138.0),
-            width: Val::Px(MAP_PX as f32 + 22.0),
-            padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
+            right: Val::Px(12.0),
+            top: Val::Px(108.0),
+            width: Val::Px(MAP_PX as f32 + 18.0),
+            padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
             flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(5.0),
+            row_gap: Val::Px(4.0),
             border: UiRect::all(Val::Px(2.0)),
             ..default()
         }))
         .with_children(|p| {
-            p.spawn(label("TACTICAL MAP", 11.0, DIM_GREEN));
+            p.spawn(label("MAP", 10.0, DIM_GREEN));
             p.spawn((
                 Node {
                     width: Val::Px(MAP_PX as f32),
@@ -113,7 +113,7 @@ pub fn spawn_minimap_panel(parent: &mut ChildSpawnerCommands, map: &Minimap) {
                     MinimapImage,
                 ));
             });
-            p.spawn(label("fog clears as you scout", 10.0, MUTED));
+            p.spawn(label("scout to clear fog", 9.0, MUTED));
         });
 }
 

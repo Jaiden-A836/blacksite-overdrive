@@ -52,7 +52,7 @@ Menu: **W/S** (or arrows) to move, **Enter/Space** to confirm, **A/D** to adjust
 - Billboarded world pickups (medkits, armor, ammo, guns, nades) instead of blank cubes
 - Ultrakill-style Black Market: CRT terminal opens a catalog; pedestals show buyable stock
 - Combo scoring, headshots, executions, and level-up upgrades
-- Procedural SFX/music, terminal HUD, and PS2/CRT post stack
+- Procedural SFX/music, icon-first retro HUD, and PS2/CRT post stack
 - In-run debug console (` key) with mouse cheats (god, heal, warp, skip floor, etc.)
 
 ## Docs

@@ -31,6 +31,13 @@ pub enum ItemIcon {
     NadeCluster,
     NadeConc,
     Terminal,
+    /// HUD-only glyphs (also usable as world billboards if needed).
+    Chainsaw,
+    Coin,
+    Xp,
+    Dash,
+    Skull,
+    Clock,
 }
 
 impl ItemIcon {
@@ -61,12 +68,7 @@ impl ItemIcon {
     }
 
     fn from_weapon(kind: WeaponKind) -> Self {
-        match kind.family() {
-            WeaponFamily::Sidearm => Self::Sidearm,
-            WeaponFamily::Scatter => Self::Scatter,
-            WeaponFamily::Assault => Self::Assault,
-            WeaponFamily::Heavy => Self::Heavy,
-        }
+        Self::from_family(kind.family())
     }
 
     fn from_grenade(kind: GrenadeKind) -> Self {
@@ -86,11 +88,25 @@ impl ItemIcon {
             _ => Vec2::new(0.85, 0.85),
         }
     }
+
+    pub fn from_family(family: WeaponFamily) -> Self {
+        match family {
+            WeaponFamily::Sidearm => Self::Sidearm,
+            WeaponFamily::Scatter => Self::Scatter,
+            WeaponFamily::Assault => Self::Assault,
+            WeaponFamily::Heavy => Self::Heavy,
+        }
+    }
+
+    pub fn from_nade(kind: GrenadeKind) -> Self {
+        Self::from_grenade(kind)
+    }
 }
 
 #[derive(Resource)]
 pub struct ItemSprites {
     mats: Vec<(ItemIcon, Handle<StandardMaterial>)>,
+    imgs: Vec<(ItemIcon, Handle<Image>)>,
 }
 
 impl ItemSprites {
@@ -100,6 +116,15 @@ impl ItemSprites {
             .find(|(k, _)| *k == icon)
             .map(|(_, h)| h.clone())
             .unwrap_or_else(|| self.mats[0].1.clone())
+    }
+
+    /// Nearest-filtered UI / HUD texture for the icon.
+    pub fn image(&self, icon: ItemIcon) -> Handle<Image> {
+        self.imgs
+            .iter()
+            .find(|(k, _)| *k == icon)
+            .map(|(_, h)| h.clone())
+            .unwrap_or_else(|| self.imgs[0].1.clone())
     }
 }
 
@@ -129,10 +154,18 @@ pub fn setup_item_sprites(
         ItemIcon::NadeCluster,
         ItemIcon::NadeConc,
         ItemIcon::Terminal,
+        ItemIcon::Chainsaw,
+        ItemIcon::Coin,
+        ItemIcon::Xp,
+        ItemIcon::Dash,
+        ItemIcon::Skull,
+        ItemIcon::Clock,
     ];
     let mut mats = Vec::with_capacity(icons.len());
+    let mut imgs = Vec::with_capacity(icons.len());
     for icon in icons {
         let handle = images.add(paint_icon(icon));
+        imgs.push((icon, handle.clone()));
         mats.push((
             icon,
             materials.add(StandardMaterial {
@@ -148,7 +181,7 @@ pub fn setup_item_sprites(
             }),
         ));
     }
-    commands.insert_resource(ItemSprites { mats });
+    commands.insert_resource(ItemSprites { mats, imgs });
 }
 
 /// Spawn an upright item billboard as a child (local origin at feet).
@@ -311,6 +344,54 @@ fn paint_icon(icon: ItemIcon) -> Image {
             fill_rect(&mut px, 20, 36, 8, 4, [45, 50, 48, 255]);
             fill_rect(&mut px, 12, 40, 24, 5, [30, 34, 32, 255]);
         }
+        ItemIcon::Chainsaw => {
+            fill_rect(&mut px, 8, 20, 28, 10, [50, 55, 48, 255]);
+            fill_rect(&mut px, 10, 22, 24, 6, [70, 80, 60, 255]);
+            for i in 0..7 {
+                let x = 12 + i * 3;
+                fill_rect(&mut px, x, 18, 2, 4, [220, 200, 80, 255]);
+                fill_rect(&mut px, x, 28, 2, 4, [220, 200, 80, 255]);
+            }
+            fill_rect(&mut px, 30, 16, 10, 16, [40, 120, 55, 255]);
+            fill_rect(&mut px, 32, 18, 6, 12, [80, 200, 100, 255]);
+            fill_rect(&mut px, 34, 20, 3, 4, [20, 40, 25, 255]);
+        }
+        ItemIcon::Coin => {
+            fill_ellipse(&mut px, 24, 24, 14, 14, [140, 100, 20, 255]);
+            fill_ellipse(&mut px, 24, 24, 11, 11, [230, 190, 50, 255]);
+            fill_ellipse(&mut px, 24, 24, 6, 6, [255, 230, 120, 255]);
+            fill_rect(&mut px, 22, 18, 4, 12, [140, 100, 20, 255]);
+        }
+        ItemIcon::Xp => {
+            fill_rect(&mut px, 22, 8, 4, 32, [200, 150, 30, 255]);
+            fill_rect(&mut px, 8, 22, 32, 4, [200, 150, 30, 255]);
+            fill_ellipse(&mut px, 24, 24, 10, 10, [255, 200, 60, 255]);
+            fill_ellipse(&mut px, 24, 24, 5, 5, [40, 30, 10, 255]);
+        }
+        ItemIcon::Dash => {
+            fill_rect(&mut px, 8, 18, 10, 4, [60, 180, 220, 255]);
+            fill_rect(&mut px, 14, 22, 10, 4, [80, 210, 240, 255]);
+            fill_rect(&mut px, 20, 26, 10, 4, [120, 230, 255, 255]);
+            fill_rect(&mut px, 28, 16, 12, 16, [40, 100, 130, 255]);
+            fill_rect(&mut px, 30, 18, 8, 12, [100, 220, 255, 255]);
+        }
+        ItemIcon::Skull => {
+            fill_ellipse(&mut px, 24, 20, 12, 12, [210, 220, 200, 255]);
+            fill_rect(&mut px, 16, 28, 16, 10, [180, 190, 170, 255]);
+            fill_ellipse(&mut px, 18, 20, 3, 4, [20, 25, 20, 255]);
+            fill_ellipse(&mut px, 30, 20, 3, 4, [20, 25, 20, 255]);
+            fill_rect(&mut px, 22, 26, 4, 3, [20, 25, 20, 255]);
+            fill_rect(&mut px, 18, 34, 3, 4, [20, 25, 20, 255]);
+            fill_rect(&mut px, 23, 34, 3, 4, [20, 25, 20, 255]);
+            fill_rect(&mut px, 28, 34, 3, 4, [20, 25, 20, 255]);
+        }
+        ItemIcon::Clock => {
+            fill_ellipse(&mut px, 24, 24, 14, 14, [50, 80, 70, 255]);
+            fill_ellipse(&mut px, 24, 24, 11, 11, [20, 40, 35, 255]);
+            fill_rect(&mut px, 23, 14, 2, 10, [80, 220, 140, 255]);
+            fill_rect(&mut px, 23, 23, 8, 2, [200, 240, 180, 255]);
+            fill_rect(&mut px, 22, 8, 4, 4, [180, 200, 160, 255]);
+        }
     }
     nearest_image(px)
 }
@@ -325,7 +406,7 @@ fn nearest_image(px: Vec<u8>) -> Image {
         TextureDimension::D2,
         px,
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
     img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mag_filter: ImageFilterMode::Nearest,
