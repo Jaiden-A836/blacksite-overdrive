@@ -79,7 +79,7 @@ Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charg
 
 ### Grenades
 
-There is one grenade. Hold and release `G` to throw. Sticky / cluster / concussion behavior and capacity come from level-up skills and Black Market mods (Sticky Mod, Cluster Mod, Concuss Mod, Nade Satchel, Short Fuse, etc.).
+There is one grenade, shown as a retro upright billboard like other items. Tap `G` for a short lob; hold `G` to charge and release for a harder, flatter throw. Sticky / cluster / concussion behavior and capacity come from level-up skills and Black Market mods (Sticky Mod, Cluster Mod, Concuss Mod, Nade Satchel, Short Fuse, etc.).
 
 ## Enemies
 

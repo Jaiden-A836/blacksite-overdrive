@@ -1,4 +1,5 @@
-//! Single throwable grenade — hold G to throw. Behavior upgrades via skills/shop.
+//! Single throwable grenade — tap G for a lob, hold G to charge a hard throw.
+//! Uses the same upright cutout billboards as world pickups.
 
 use bevy::prelude::*;
 
@@ -8,9 +9,10 @@ use crate::core::{Explode, LevelEntity, PlaySfx, Player, PlayerInput, GRAVITY};
 use crate::doors::Door;
 use crate::enemy::Enemy;
 use crate::fx::Fx;
+use crate::item_sprites::{ItemIcon, ItemSprites};
 use crate::level::Level;
 use crate::progression::Upgrades;
-use crate::projectile::{cylinder_contains, Bolt, ProjectileSprites};
+use crate::projectile::cylinder_contains;
 use crate::props::Prop;
 use crate::sprite::Billboard;
 
@@ -20,10 +22,19 @@ pub const BASE_DAMAGE: f32 = 160.0;
 pub const BASE_RADIUS: f32 = 5.5;
 pub const BASE_FORCE: f32 = 22.0;
 pub const BASE_FUSE: f32 = 2.1;
-pub const THROW_SPEED: f32 = 18.0;
 
-/// Hold longer than this then release to throw.
-pub const THROW_HOLD: f32 = 0.18;
+/// Soft lob (tap) and fully charged throw speeds.
+const SPEED_SOFT: f32 = 13.5;
+const SPEED_HARD: f32 = 32.0;
+/// Extra upward kick: high for taps (arc), low for charged throws (line drive).
+const LOB_SOFT: f32 = 0.58;
+const LOB_HARD: f32 = 0.14;
+/// Seconds of hold to reach full charge.
+const CHARGE_TIME: f32 = 0.85;
+/// Arcade bounce: keep horizontal speed, cut vertical.
+const BOUNCE_REST: f32 = 0.52;
+const BOUNCE_FRICTION: f32 = 0.88;
+const STOP_SPEED: f32 = 1.6;
 
 #[derive(Resource)]
 pub struct GrenadeLoadout {
@@ -68,12 +79,16 @@ impl GrenadeLoadout {
         self.count = Self::max_count(up);
     }
 
+    pub fn charge(&self) -> f32 {
+        (self.hold_t / CHARGE_TIME).clamp(0.0, 1.0)
+    }
+
     fn try_consume(&mut self) -> bool {
         if self.count == 0 || self.cooldown > 0.0 {
             return false;
         }
         self.count -= 1;
-        self.cooldown = 0.55;
+        self.cooldown = 0.45;
         true
     }
 }
@@ -94,6 +109,27 @@ pub(super) struct ThrownGrenade {
     trail: f32,
 }
 
+fn nade_icon(sticky: bool, cluster: bool, force: f32, bomblet: bool) -> ItemIcon {
+    if sticky {
+        ItemIcon::NadeSticky
+    } else if cluster && !bomblet {
+        ItemIcon::NadeCluster
+    } else if force > BASE_FORCE * 1.25 {
+        ItemIcon::NadeConc
+    } else {
+        ItemIcon::NadeFrag
+    }
+}
+
+fn nade_glow(icon: ItemIcon) -> Color {
+    match icon {
+        ItemIcon::NadeSticky => Color::srgb(1.0, 0.25, 0.9),
+        ItemIcon::NadeCluster => Color::srgb(1.0, 0.45, 0.1),
+        ItemIcon::NadeConc => Color::srgb(0.35, 0.95, 1.0),
+        _ => Color::srgb(0.85, 1.0, 0.35),
+    }
+}
+
 pub(super) fn grenade_handling(
     time: Res<Time>,
     input: Res<PlayerInput>,
@@ -109,10 +145,19 @@ pub(super) fn grenade_handling(
             nades.hold_t = 0.0;
         }
         nades.hold_t += dt;
-        if nades.hold_t >= THROW_HOLD {
-            cam_fx.banner = format!("READY GRENADE x{}", nades.count);
-            cam_fx.banner_t = cam_fx.banner_t.max(0.12);
-        }
+        let charge = nades.charge();
+        let bars = (charge * 8.0).round() as usize;
+        let meter: String = (0..8)
+            .map(|i| if i < bars { '#' } else { '-' })
+            .collect();
+        cam_fx.banner = if charge >= 0.99 {
+            format!("NADE MAX  [{meter}]  x{}", nades.count)
+        } else if charge > 0.08 {
+            format!("NADE CHARGE [{meter}]  x{}", nades.count)
+        } else {
+            format!("NADE READY  x{}", nades.count)
+        };
+        cam_fx.banner_t = cam_fx.banner_t.max(0.12);
     } else if !input.throw_grenade_released {
         nades.holding = false;
         nades.hold_t = 0.0;
@@ -123,7 +168,7 @@ pub(super) fn grenade_handling(
 pub(super) fn grenade_throw(
     mut commands: Commands,
     assets: Res<GameAssets>,
-    sprites: Res<ProjectileSprites>,
+    items: Res<ItemSprites>,
     input: Res<PlayerInput>,
     up: Res<Upgrades>,
     mut nades: ResMut<GrenadeLoadout>,
@@ -134,14 +179,13 @@ pub(super) fn grenade_throw(
     if !input.throw_grenade_released {
         return;
     }
-    let held = nades.hold_t;
-    nades.holding = false;
-    nades.hold_t = 0.0;
-
-    // Quick tap does nothing — hold to throw.
-    if held < THROW_HOLD {
+    // Only throw if this release ends a press we tracked (tap or charged).
+    if !nades.holding && nades.hold_t <= 0.0 {
         return;
     }
+    let charge = nades.charge();
+    nades.holding = false;
+    nades.hold_t = 0.0;
 
     let Ok((ptf, pl)) = player.single() else {
         return;
@@ -153,22 +197,30 @@ pub(super) fn grenade_throw(
         }
         return;
     }
+
     let eye = pl.eye_pos(ptf.translation);
     let mut dir = pl.look_dir();
-    dir.y = (dir.y + 0.28).clamp(-0.35, 0.75);
+    let lob = LOB_SOFT + (LOB_HARD - LOB_SOFT) * charge;
+    dir.y = (dir.y + lob).clamp(-0.25, 0.85);
     dir = dir.normalize_or_zero();
     let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
-    let muzzle = eye + rot * Vec3::new(0.26, -0.28, -0.42);
-    let damage = BASE_DAMAGE * up.explosive * up.nade_damage;
+    let muzzle = eye + rot * Vec3::new(0.22, -0.22, -0.38);
+
+    let speed = SPEED_SOFT + (SPEED_HARD - SPEED_SOFT) * charge;
+    let inherit = 0.22 + 0.18 * charge;
+    let vel = dir * speed + pl.vel * inherit;
+
+    let damage = BASE_DAMAGE * up.explosive * up.nade_damage * (0.92 + 0.18 * charge);
     let radius = BASE_RADIUS * (0.85 + 0.15 * up.explosive);
-    let force = BASE_FORCE * up.nade_force;
+    let force = BASE_FORCE * up.nade_force * (0.9 + 0.25 * charge);
     let fuse = (BASE_FUSE * up.nade_fuse).max(0.7);
+
     spawn_thrown_grenade(
         &mut commands,
         &assets,
-        &sprites,
+        &items,
         muzzle,
-        dir * THROW_SPEED + pl.vel * 0.35,
+        vel,
         damage,
         radius,
         force,
@@ -178,14 +230,17 @@ pub(super) fn grenade_throw(
         false,
     );
     sfx.write(PlaySfx::at(Sfx::Launcher, muzzle));
-    cam_fx.punch(0.08, 1.4);
+    cam_fx.punch(0.06 + 0.1 * charge, 1.2 + charge);
+    if charge > 0.7 {
+        cam_fx.say("HARD THROW");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_thrown_grenade(
     commands: &mut Commands,
     assets: &GameAssets,
-    sprites: &ProjectileSprites,
+    items: &ItemSprites,
     pos: Vec3,
     vel: Vec3,
     damage: f32,
@@ -196,44 +251,47 @@ fn spawn_thrown_grenade(
     cluster: bool,
     bomblet: bool,
 ) {
-    let size = if bomblet { 0.14 } else { 0.22 };
-    let (bolt, glow) = if sticky {
-        (Bolt::Magenta, Color::srgb(1.0, 0.2, 0.85))
-    } else if cluster && !bomblet {
-        (Bolt::Fire, Color::srgb(1.0, 0.4, 0.05))
-    } else if force > BASE_FORCE * 1.3 {
-        (Bolt::Cyan, Color::srgb(0.3, 0.9, 1.0))
-    } else {
-        (Bolt::Gold, Color::srgb(1.0, 0.75, 0.2))
-    };
-    let s = size * 2.4;
-    commands.spawn((
-        Mesh3d(assets.quad.clone()),
-        MeshMaterial3d(sprites.bolt(bolt)),
-        Transform::from_translation(pos).with_scale(Vec3::new(s, s, 1.0)),
-        PointLight {
-            color: glow,
-            intensity: if bomblet { 40_000.0 } else { 90_000.0 },
-            range: 3.5,
-            shadows_enabled: false,
-            ..default()
-        },
-        ThrownGrenade {
-            vel,
-            fuse,
-            damage,
-            radius,
-            force,
-            sticky,
-            stuck: false,
-            cluster,
-            bomblet,
-            size,
-            trail: 0.0,
-        },
-        Billboard,
-        LevelEntity,
-    ));
+    let icon = nade_icon(sticky, cluster, force, bomblet);
+    let glow = nade_glow(icon);
+    let size = if bomblet { 0.28 } else { 0.42 };
+    commands
+        .spawn((
+            Transform::from_translation(pos),
+            Visibility::default(),
+            PointLight {
+                color: glow,
+                intensity: if bomblet { 35_000.0 } else { 70_000.0 },
+                range: 3.2,
+                shadows_enabled: false,
+                ..default()
+            },
+            ThrownGrenade {
+                vel,
+                fuse,
+                damage,
+                radius,
+                force,
+                sticky,
+                stuck: false,
+                cluster,
+                bomblet,
+                size,
+                trail: 0.0,
+            },
+            Billboard,
+            LevelEntity,
+        ))
+        .with_children(|p| {
+            // Same upright cutout style as world pickups / HUD nade icon.
+            let scale = if bomblet { 0.55 } else { 0.85 };
+            let world = icon.world_size() * scale;
+            p.spawn((
+                Mesh3d(assets.quad.clone()),
+                MeshMaterial3d(items.mat(icon)),
+                Transform::from_xyz(0.0, world.y * 0.5, 0.0)
+                    .with_scale(Vec3::new(world.x, world.y, 1.0)),
+            ));
+        });
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -243,7 +301,7 @@ pub(super) fn grenade_update(
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
-    sprites: Res<ProjectileSprites>,
+    items: Res<ItemSprites>,
     mut explosions: EventWriter<Explode>,
     mut nades: Query<(Entity, &mut Transform, &mut ThrownGrenade)>,
     enemies: Query<(&Transform, &Enemy), Without<ThrownGrenade>>,
@@ -270,7 +328,7 @@ pub(super) fn grenade_update(
         if nade.stuck {
             fx.burst(
                 &assets.spark,
-                tf.translation,
+                tf.translation + Vec3::Y * 0.15,
                 Vec3::Y,
                 1,
                 1.5,
@@ -282,8 +340,9 @@ pub(super) fn grenade_update(
             continue;
         }
 
-        nade.vel.y -= GRAVITY * dt;
-        let steps = 3;
+        // Slightly floatier than the player so arcs read clearly.
+        nade.vel.y -= GRAVITY * 0.88 * dt;
+        let steps = 4;
         let step = nade.vel * dt / steps as f32;
         let mut hit_pos = None;
         let mut hit_normal = Vec3::Y;
@@ -307,7 +366,8 @@ pub(super) fn grenade_update(
                 } else {
                     -nade.vel.normalize_or_zero()
                 };
-                hit_pos = Some(prev);
+                // Nudge out of the wall so we don't tunnel.
+                hit_pos = Some(prev + hit_normal * 0.04);
                 break;
             }
             let enemy_hit = enemies.iter().any(|(etf, e)| {
@@ -334,6 +394,9 @@ pub(super) fn grenade_update(
             if enemy_hit || prop_hit || door_hit {
                 hit_pos = Some(next);
                 hit_normal = -nade.vel.normalize_or_zero();
+                if hit_normal.length_squared() < 0.01 {
+                    hit_normal = Vec3::Y;
+                }
                 break;
             }
             tf.translation = next;
@@ -348,27 +411,32 @@ pub(super) fn grenade_update(
             } else {
                 let vn = nade.vel.dot(hit_normal);
                 if vn < 0.0 {
-                    nade.vel -= hit_normal * (1.65 * vn);
+                    nade.vel -= hit_normal * ((1.0 + BOUNCE_REST) * vn);
                 }
-                nade.vel *= 0.55;
-                if nade.vel.length() < 1.2 {
+                // Keep forward momentum; damp only a little.
+                let up = hit_normal * nade.vel.dot(hit_normal);
+                let along = nade.vel - up;
+                nade.vel = along * BOUNCE_FRICTION + up;
+                if nade.vel.length() < STOP_SPEED && hit_normal.y > 0.5 {
                     nade.vel = Vec3::ZERO;
+                    // Sit just above the floor so the billboard stays readable.
+                    tf.translation.y = tf.translation.y.max(0.12);
                 }
             }
         }
 
         nade.trail -= dt;
-        if nade.vel.length_squared() > 0.8 && nade.trail <= 0.0 {
-            nade.trail = 0.06;
+        if nade.vel.length_squared() > 1.0 && nade.trail <= 0.0 {
+            nade.trail = 0.07;
             fx.burst(
                 &assets.smoke,
                 tf.translation,
                 -nade.vel.normalize_or_zero(),
                 1,
-                1.2,
-                0.12,
-                0.35,
-                -0.2,
+                1.1,
+                0.1,
+                0.3,
+                -0.15,
                 false,
             );
         }
@@ -387,13 +455,13 @@ pub(super) fn grenade_update(
         if spawn_cluster {
             for i in 0..5 {
                 let ang = i as f32 * std::f32::consts::TAU / 5.0 + 0.4;
-                let dir = Vec3::new(ang.cos(), 0.55, ang.sin()).normalize_or_zero();
+                let dir = Vec3::new(ang.cos(), 0.65, ang.sin()).normalize_or_zero();
                 spawn_thrown_grenade(
                     &mut commands,
                     &assets,
-                    &sprites,
-                    pos + dir * 0.35 + Vec3::Y * 0.2,
-                    dir * 9.5,
+                    &items,
+                    pos + dir * 0.35 + Vec3::Y * 0.25,
+                    dir * 11.0,
                     damage * 0.55,
                     radius * 0.7,
                     force * 0.7,
@@ -417,5 +485,15 @@ mod tests {
         assert_eq!(nades.count, BASE_START);
         assert!(nades.try_consume());
         assert_eq!(nades.count, BASE_START - 1);
+    }
+
+    #[test]
+    fn charge_ramps_with_hold() {
+        let mut nades = GrenadeLoadout::default();
+        assert!((nades.charge() - 0.0).abs() < 0.001);
+        nades.hold_t = CHARGE_TIME * 0.5;
+        assert!((nades.charge() - 0.5).abs() < 0.001);
+        nades.hold_t = CHARGE_TIME * 2.0;
+        assert!((nades.charge() - 1.0).abs() < 0.001);
     }
 }

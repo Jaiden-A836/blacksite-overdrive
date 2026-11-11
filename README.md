@@ -51,7 +51,7 @@ cargo run
 | Mouse wheel | Cycle weapons |
 | `R` (hold) | Rev the chainsaw |
 | `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast |
-| `G` | Hold and release to throw your grenade |
+| `G` | Tap for a short lob; hold to charge a hard throw |
 | `Tab` (hold) | Free the mouse cursor |
 | `Esc` | Pause; close the shop terminal, full map, or debug console |
 | `M` | Full-screen sector map (pauses); from pause/game-over, return to menu |

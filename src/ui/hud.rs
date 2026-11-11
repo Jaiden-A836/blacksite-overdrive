@@ -395,7 +395,7 @@ pub fn hud_update(
                     if run.floor.is_shop {
                         "LMB terminal to open | LMB catalog rows to buy".to_string()
                     } else {
-                        "R saw | F stun/glory | hold F blast | hold G nade".to_string()
+                        "R saw | F stun/glory | hold F blast | G nade (hold=charge)".to_string()
                     },
                 );
             }

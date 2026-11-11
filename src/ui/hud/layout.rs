@@ -433,7 +433,7 @@ pub(in crate::ui) fn spawn_hud(
                 });
                 p.spawn((
                     label(
-                        "TAB pointer  |  R saw  |  F stun/glory  |  hold F blast  |  hold G nade",
+                        "TAB pointer  |  R saw  |  F stun/glory  |  hold F blast  |  G nade (hold=charge)",
                         10.0,
                         MUTED,
                     ),
