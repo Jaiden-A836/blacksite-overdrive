@@ -31,8 +31,8 @@ cargo run
 | Q / E | Dash |
 | LMB | Fire / use shop terminal / buy aimed stock |
 | RMB | Aim |
-| R | Reload |
-| F / V | Melee (F also buys nearby shop stock) |
+| R | Hold chainsaw (fuel-limited; ammo + light heal on kills) |
+| F / V | Stun punch / glory kill on flashing foes (F also buys shop stock) |
 | G | Throw grenade (5 cycles nade type) |
 | 1–4 / Wheel | Weapon families |
 | Tab | Hold for free cursor peek |
@@ -48,7 +48,7 @@ Menu: **W/S** (or arrows) to move, **Enter/Space** to confirm, **A/D** to adjust
 - Floor-1 empty airlock spawn sealed by smashable blast doors
 - Fog-of-war tactical minimap (compass arrow kept for bearings)
 - Enemy roster as Doom-style billboard sprites (rushers, marksmen, heavies, bombers, elites)
-- Weapon arsenal with hitscan, shotguns, rockets, melee, and throwable grenades
+- Doom-style ammo (no reload), fuel-limited chainsaw, stun/glory-kill finishers
 - Billboarded world pickups (medkits, armor, ammo, guns, nades) instead of blank cubes
 - Ultrakill-style Black Market: CRT terminal opens a catalog; pedestals show buyable stock
 - Combo scoring, headshots, executions, and level-up upgrades

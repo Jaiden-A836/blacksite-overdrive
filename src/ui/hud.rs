@@ -9,7 +9,7 @@ use crate::director::FloorState;
 use crate::enemy::{kind_name, Enemy};
 use crate::level::THEMES;
 use crate::progression::{Combo, Progress, Wallet};
-use crate::weapons::{Arsenal, GrenadeLoadout, MeleeState, WeaponFamily};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, MeleeState, WeaponFamily};
 
 use super::minimap::{spawn_minimap_panel, Minimap};
 use super::style::{
@@ -64,6 +64,7 @@ pub(super) struct HudArsenalPanel;
 pub(super) struct HudGear<'w> {
     arsenal: Res<'w, Arsenal>,
     melee: Res<'w, MeleeState>,
+    saw: Res<'w, Chainsaw>,
     nades: Res<'w, GrenadeLoadout>,
 }
 
@@ -446,12 +447,11 @@ pub fn hud_update(
         s
     };
 
-    let ammo_line = if gear.arsenal.reload_left > 0.0 {
-        format!("RELOADING {:.1}s", gear.arsenal.reload_left)
-    } else if slot.mag == 0 && slot.reserve == 0 {
+    let ammo_cap = Arsenal::cap(kind, 1.0);
+    let ammo_line = if slot.ammo == 0 {
         "NO AMMO".to_string()
     } else {
-        format!("AMMO  {:>3} / {:<3}", slot.mag, slot.reserve)
+        format!("AMMO  {:>3} / {:<3}", slot.ammo, ammo_cap)
     };
     let alt_line = if gear.arsenal.charge > 0.05 {
         format!("ALT {}  CHARGING", def.secondary.label)
@@ -467,8 +467,8 @@ pub fn hud_update(
     };
     let mins = (stats.time / 60.0) as u32;
     let secs = (stats.time % 60.0) as u32;
-    let mag_ratio = if def.mag > 0 {
-        slot.mag as f32 / def.mag as f32
+    let mag_ratio = if ammo_cap > 0 {
+        slot.ammo as f32 / ammo_cap as f32
     } else {
         1.0
     };
@@ -527,15 +527,21 @@ pub fn hud_update(
                 } else if gear.melee.holding {
                     "CHARGING"
                 } else {
-                    "FIST"
+                    "STUN"
+                };
+                let saw = if gear.saw.sawing {
+                    format!("SAW {:.0}", gear.saw.fuel)
+                } else {
+                    format!("FUEL {:.0}", gear.saw.fuel)
                 };
                 write_text(
                     &mut text,
                     format!(
-                        "{}  [{}]\n{}  ·  {} x{}  holdG",
+                        "{}  [{}]\n{}  ·  {}  ·  {} x{}",
                         def.name,
                         family.name(),
                         punch,
+                        saw,
                         nade.name(),
                         nade_count
                     ),
@@ -543,7 +549,7 @@ pub fn hud_update(
             }
             HudText::Ammo => {
                 write_text(&mut text, ammo_line.clone());
-                write_text_color(&mut color, if slot.mag == 0 { RED } else { GREEN });
+                write_text_color(&mut color, if slot.ammo == 0 { RED } else { GREEN });
             }
             HudText::Alt => write_text(&mut text, alt_line.clone()),
             HudText::Dash => write_text(&mut text, dash.clone()),
@@ -562,8 +568,7 @@ pub fn hud_update(
                     if floor.is_shop {
                         "SHOP  ·  LMB terminal for catalog  ·  aim + LMB buys stock".to_string()
                     } else {
-                        "tap G cycle nade  ·  hold G throw  ·  tap F punch/parry  ·  hold F heavy"
-                            .to_string()
+                        "hold R chainsaw  ·  F stun/glory  ·  hold F heavy  ·  G nade".to_string()
                     },
                 );
             }

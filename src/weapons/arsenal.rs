@@ -5,13 +5,11 @@ use bevy::prelude::*;
 use super::defs::{WeaponFamily, WeaponKind};
 use crate::audio::Sfx;
 use crate::core::{PlaySfx, PlayerInput};
-use crate::progression::Upgrades;
-
 #[derive(Clone, Copy, Default)]
 pub struct Slot {
     pub owned: bool,
-    pub mag: u32,
-    pub reserve: u32,
+    /// Doom-style ammo pool — fire until empty, no reload.
+    pub ammo: u32,
 }
 
 #[derive(Resource)]
@@ -19,7 +17,6 @@ pub struct Arsenal {
     pub slots: [Slot; 13],
     pub current: usize,
     pub cooldown: f32,
-    pub reload_left: f32,
     pub swap_t: f32,
     pub spin: f32,
     pub kick: f32,
@@ -39,7 +36,6 @@ impl Default for Arsenal {
             slots: [Slot::default(); 13],
             current: 0,
             cooldown: 0.0,
-            reload_left: 0.0,
             swap_t: 0.0,
             spin: 0.0,
             kick: 0.0,
@@ -52,8 +48,7 @@ impl Default for Arsenal {
         let def = WeaponKind::Pistol.def();
         a.slots[WeaponKind::Pistol.index()] = Slot {
             owned: true,
-            mag: def.mag,
-            reserve: def.start_reserve,
+            ammo: def.start_reserve,
         };
         a.current = WeaponKind::Pistol.index();
         a
@@ -73,16 +68,14 @@ impl Arsenal {
         let i = kind.index();
         let def = kind.def();
         if self.slots[i].owned {
-            let add = def.start_reserve / 2 + def.mag;
-            self.slots[i].reserve = (self.slots[i].reserve + add).min(Self::cap(kind, mult));
+            let add = def.start_reserve / 2 + 8;
+            self.slots[i].ammo = (self.slots[i].ammo + add).min(Self::cap(kind, mult));
         } else {
             self.slots[i] = Slot {
                 owned: true,
-                mag: def.mag,
-                reserve: def.start_reserve,
+                ammo: def.start_reserve,
             };
             self.current = i;
-            self.reload_left = 0.0;
             self.swap_t = 0.3;
             self.charge = 0.0;
         }
@@ -93,7 +86,7 @@ impl Arsenal {
             let slot = &mut self.slots[kind.index()];
             if slot.owned {
                 let add = (Self::cap(kind, mult) as f32 * fraction).ceil() as u32;
-                slot.reserve = (slot.reserve + add).min(Self::cap(kind, mult));
+                slot.ammo = (slot.ammo + add).min(Self::cap(kind, mult));
             }
         }
     }
@@ -104,7 +97,6 @@ impl Arsenal {
             return false;
         }
         self.current = i;
-        self.reload_left = 0.0;
         self.swap_t = 0.28;
         self.spin = 0.0;
         self.charge = 0.0;
@@ -169,7 +161,6 @@ pub(super) fn weapon_handling(
     input: Res<PlayerInput>,
     keys: Res<ButtonInput<KeyCode>>,
     mut arsenal: ResMut<Arsenal>,
-    up: Res<Upgrades>,
     mut sfx: EventWriter<PlaySfx>,
 ) {
     let dt = time.delta_secs();
@@ -197,32 +188,8 @@ pub(super) fn weapon_handling(
     }
 
     let kind = arsenal.kind();
-    let def = kind.def();
-    if arsenal.reload_left > 0.0 {
-        arsenal.reload_left -= dt;
-        if arsenal.reload_left <= 0.0 {
-            arsenal.reload_left = 0.0;
-            let slot = &mut arsenal.slots[kind.index()];
-            let need = def.mag - slot.mag;
-            let take = need.min(slot.reserve);
-            slot.mag += take;
-            slot.reserve -= take;
-        }
-    }
-    let slot = arsenal.slots[kind.index()];
-    let wants_reload = input.reload || (slot.mag == 0 && (input.fire_held || input.fire_pressed));
-    if wants_reload
-        && arsenal.reload_left <= 0.0
-        && slot.mag < def.mag
-        && slot.reserve > 0
-        && arsenal.swap_t <= 0.0
-    {
-        arsenal.reload_left = def.reload * up.reload;
-        sfx.write(PlaySfx::ui(Sfx::Reload));
-    }
-
     if kind == WeaponKind::Minigun || kind == WeaponKind::Flamethrower {
-        if (input.fire_held || arsenal.overdrive_t > 0.0) && arsenal.reload_left <= 0.0 {
+        if input.fire_held || arsenal.overdrive_t > 0.0 {
             arsenal.spin = (arsenal.spin + dt * 2.4).min(1.0);
         } else {
             arsenal.spin = (arsenal.spin - dt * 3.0).max(0.0);

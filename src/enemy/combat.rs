@@ -44,7 +44,7 @@ pub(super) fn enemy_hits(
             continue;
         }
         let execution = matches!(hit.kind, HitKind::Melee | HitKind::Finisher | HitKind::Slam)
-            && (en.hp <= en.max_hp * 0.4 || hit.kind == HitKind::Finisher);
+            && (crate::weapons::is_executable(&en) || hit.kind == HitKind::Finisher);
         let damage = if execution || hit.kind == HitKind::Finisher {
             en.hp + 1.0
         } else {
@@ -67,9 +67,11 @@ pub(super) fn enemy_hits(
         en.vel += hit.dir * hit.knockback * resist + Vec3::Y * (hit.knockback * 0.12 * resist);
         if hit.kind == HitKind::Melee {
             // Quick punch stuns long enough to set up a glory kill / parry follow-up.
-            en.stagger = en.stagger.max(0.85);
+            en.stagger = en.stagger.max(1.05);
         } else if hit.kind == HitKind::Parry {
             en.stagger = en.stagger.max(0.55);
+        } else if hit.kind == HitKind::Chainsaw {
+            en.stagger = en.stagger.max(0.2);
         } else if hit.knockback * resist > 6.0 {
             en.stagger = 0.22;
         }
@@ -243,8 +245,17 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Armor);
         }
         if hit.kind == HitKind::Finisher {
+            // Glory kills: heavy health payout, light ammo.
             drops.push(PickupKind::Health);
+            drops.push(PickupKind::Health);
+            drops.push(PickupKind::Armor);
+        } else if hit.kind == HitKind::Chainsaw {
+            // Chainsaw: ammo-first, small heal.
             drops.push(PickupKind::Ammo);
+            drops.push(PickupKind::Ammo);
+            if rng.gen_bool(0.45) {
+                drops.push(PickupKind::Health);
+            }
         }
         for (i, kind) in drops.into_iter().enumerate() {
             let offset = Vec3::new(i as f32 * 0.6 - 0.3, 0.0, 0.0);
@@ -332,6 +343,11 @@ pub(super) fn enemy_visuals(
         if en.flash > 0.0 {
             emissive = LinearRgba::rgb(2.8, 2.8, 2.8);
             color = Color::WHITE;
+        } else if crate::weapons::is_executable(en) {
+            // Flashing glory-kill cue — press F in range.
+            let pulse = quantize_pulse(t, 18.0, 2.4);
+            emissive = LinearRgba::rgb(pulse, pulse * 0.55, 0.08);
+            color = Color::srgb(1.0, 0.78, 0.2);
         } else if en.windup > 0.0 {
             let pulse = quantize_pulse(t, 22.0, 2.0);
             emissive = LinearRgba::rgb(pulse, pulse * 0.15, 0.05);

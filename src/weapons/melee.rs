@@ -1,4 +1,4 @@
-//! Fist combat: tap F for a quick stun/parry punch, hold F for a heavy shotgun blast.
+//! Fist combat: F stuns / glory-kills; hold F for a heavy shotgun blast.
 
 use bevy::prelude::*;
 

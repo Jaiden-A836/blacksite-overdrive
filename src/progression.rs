@@ -5,7 +5,7 @@ use rand::seq::SliceRandom;
 
 use crate::audio::Sfx;
 use crate::core::{CameraFx, EnemyKind, HitKind, Kill, Phase, PlaySfx, RunStats, Sim, Vitals};
-use crate::weapons::{Arsenal, WeaponKind};
+use crate::weapons::{Arsenal, Chainsaw, WeaponKind};
 
 #[derive(Resource, Default)]
 pub struct Wallet {
@@ -36,7 +36,7 @@ pub fn coin_value(kind: EnemyKind, elite: bool) -> u32 {
 pub enum UpgradeId {
     Damage,
     Speed,
-    Reload,
+    Chainsaw,
     MaxHp,
     FireRate,
     Crit,
@@ -59,7 +59,7 @@ pub enum UpgradeId {
 pub const ALL_UPGRADES: [UpgradeId; 20] = [
     UpgradeId::Damage,
     UpgradeId::Speed,
-    UpgradeId::Reload,
+    UpgradeId::Chainsaw,
     UpgradeId::MaxHp,
     UpgradeId::FireRate,
     UpgradeId::Crit,
@@ -84,13 +84,13 @@ impl UpgradeId {
         match self {
             Self::Damage => "HOLLOW POINTS",
             Self::Speed => "ADRENAL PUMP",
-            Self::Reload => "SPEED LOADER",
+            Self::Chainsaw => "CHAINSAW TANK",
             Self::MaxHp => "REINFORCED VEST",
             Self::FireRate => "HAIR TRIGGER",
             Self::Crit => "TARGETING CHIP",
             Self::Explosive => "HIGH EXPLOSIVES",
             Self::Melee => "KNUCKLE DUSTERS",
-            Self::Ammo => "EXTENDED MAGS",
+            Self::Ammo => "AMMO CACHE",
             Self::DashCd => "SERVO LEGS",
             Self::Xp => "DATA MINER",
             Self::Vampire => "BLOODLUST",
@@ -109,12 +109,12 @@ impl UpgradeId {
         match self {
             Self::Damage => "+15% damage with all weapons",
             Self::Speed => "+8% movement speed",
-            Self::Reload => "-20% reload time",
+            Self::Chainsaw => "+35 chainsaw fuel cap, refill 40%",
             Self::MaxHp => "+25 max HP and heal 25",
             Self::FireRate => "+12% fire rate",
             Self::Crit => "+8% crit chance (crits deal x2)",
             Self::Explosive => "+30% explosion damage and radius",
-            Self::Melee => "+50% melee damage",
+            Self::Melee => "+50% fist / chainsaw damage",
             Self::Ammo => "+25% ammo capacity, refill 30%",
             Self::DashCd => "-25% dash cooldown",
             Self::Xp => "+20% XP gain",
@@ -135,7 +135,8 @@ impl UpgradeId {
 pub struct Upgrades {
     pub damage: f32,
     pub speed: f32,
-    pub reload: f32,
+    /// Chainsaw fuel efficiency / tank mult (>1 = slower drain).
+    pub chainsaw: f32,
     pub fire_rate: f32,
     pub crit: f32,
     pub explosive: f32,
@@ -161,7 +162,7 @@ impl Default for Upgrades {
         Self {
             damage: 1.0,
             speed: 1.0,
-            reload: 1.0,
+            chainsaw: 1.0,
             fire_rate: 1.0,
             crit: 0.05,
             explosive: 1.0,
@@ -193,11 +194,20 @@ impl Upgrades {
     }
 }
 
-pub fn apply_upgrade(id: UpgradeId, up: &mut Upgrades, vitals: &mut Vitals, arsenal: &mut Arsenal) {
+pub fn apply_upgrade(
+    id: UpgradeId,
+    up: &mut Upgrades,
+    vitals: &mut Vitals,
+    arsenal: &mut Arsenal,
+    saw: &mut Chainsaw,
+) {
     match id {
         UpgradeId::Damage => up.damage += 0.15,
         UpgradeId::Speed => up.speed += 0.08,
-        UpgradeId::Reload => up.reload *= 0.8,
+        UpgradeId::Chainsaw => {
+            up.chainsaw += 0.2;
+            saw.grow_tank(35.0, 0.4);
+        }
         UpgradeId::MaxHp => {
             vitals.max_hp += 25.0;
             vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
@@ -363,6 +373,7 @@ fn process_kills(
             HitKind::Explosion => bonus += 75,
             HitKind::Slam => bonus += 160,
             HitKind::Melee | HitKind::Slide | HitKind::Dash => bonus += 100,
+            HitKind::Chainsaw => bonus += 140,
             HitKind::Finisher => bonus += 350,
             HitKind::Parry => bonus += 400,
             HitKind::Bullet => {}
@@ -373,6 +384,7 @@ fn process_kills(
                 | HitKind::Slide
                 | HitKind::Dash
                 | HitKind::Melee
+                | HitKind::Chainsaw
                 | HitKind::Parry
                 | HitKind::Finisher
         ) && combo.count >= 2
@@ -383,15 +395,28 @@ fn process_kills(
                 HitKind::Dash => "+ STYLE DASH",
                 HitKind::Parry => "+ STYLE PARRY",
                 HitKind::Finisher => "+ STYLE GLORY",
+                HitKind::Chainsaw => "+ STYLE SAW",
                 _ => "+ STYLE",
             });
         }
-        if kill.execution {
+        let mut xp = base_xp * elite_mult as f32 * up.xp;
+        if kill.via == HitKind::Finisher || kill.execution {
             bonus += 250;
             stats.executions += 1;
-            vitals.hp = (vitals.hp + 22.0).min(vitals.max_hp);
-            vitals.armor = (vitals.armor + 10.0).min(vitals.max_armor);
+            // Glory / executions: biggest health return.
+            let heal = if kill.via == HitKind::Finisher {
+                48.0
+            } else {
+                28.0
+            };
+            vitals.hp = (vitals.hp + heal).min(vitals.max_hp);
+            vitals.armor = (vitals.armor + 12.0).min(vitals.max_armor);
             vitals.invuln = vitals.invuln.max(0.45);
+            xp *= if kill.via == HitKind::Finisher {
+                1.55
+            } else {
+                1.25
+            };
             cam_fx.say(if kill.via == HitKind::Finisher {
                 "GLORY KILL"
             } else {
@@ -400,12 +425,19 @@ fn process_kills(
             cam_fx.punch(0.35, 5.0);
             cam_fx.kill_flash = cam_fx.kill_flash.max(0.9);
             sfx.write(PlaySfx::loud(Sfx::Finisher, 1.15));
+        } else if kill.via == HitKind::Chainsaw {
+            // Chainsaw: ammo first, light heal, solid XP.
+            arsenal.add_ammo_all(0.28, up.ammo);
+            vitals.hp = (vitals.hp + 8.0).min(vitals.max_hp);
+            xp *= 1.2;
+            cam_fx.say("+ AMMO FROM SAW");
+            sfx.write(PlaySfx::loud(Sfx::KillConfirm, 1.05));
         } else if kill.headshot {
             cam_fx.say("HEADSHOT");
             sfx.write(PlaySfx::loud(Sfx::KillConfirm, 1.05));
         }
         stats.score += ((base_score * elite_mult + bonus) as f32 * combo.multiplier()) as u64;
-        progress.xp += base_xp * elite_mult as f32 * up.xp;
+        progress.xp += xp;
         if up.vampire > 0.0 {
             vitals.hp = (vitals.hp + up.vampire).min(vitals.max_hp);
         }

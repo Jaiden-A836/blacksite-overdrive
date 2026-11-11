@@ -357,8 +357,7 @@ pub(super) fn weapon_fire(
     let charging = matches!(sec.kind, SecondaryKind::ChargePierce)
         && input.secondary_held
         && arsenal.alt_cd <= 0.0
-        && arsenal.swap_t <= 0.0
-        && arsenal.reload_left <= 0.0;
+        && arsenal.swap_t <= 0.0;
     if charging {
         arsenal.charge = (arsenal.charge + dt / 0.55).min(1.0);
         cam_fx.bloom_boost = cam_fx.bloom_boost.max(arsenal.charge * 0.55);
@@ -389,11 +388,10 @@ pub(super) fn weapon_fire(
     if want_alt
         && arsenal.alt_cd <= 0.0
         && arsenal.swap_t <= 0.0
-        && arsenal.reload_left <= 0.0
-        && arsenal.slots[kind.index()].mag >= sec.ammo
+        && arsenal.slots[kind.index()].ammo >= sec.ammo
     {
         let slot = &mut arsenal.slots[kind.index()];
-        slot.mag -= sec.ammo;
+        slot.ammo -= sec.ammo;
         arsenal.alt_cd = sec.cooldown * up.secondary_cd;
         let charge = arsenal.charge;
         arsenal.charge = 0.0;
@@ -608,20 +606,20 @@ pub(super) fn weapon_fire(
     } else {
         input.fire_pressed
     };
-    if !wants || arsenal.cooldown > 0.0 || arsenal.swap_t > 0.0 || arsenal.reload_left > 0.0 {
+    if !wants || arsenal.cooldown > 0.0 || arsenal.swap_t > 0.0 {
         return;
     }
     if (kind == WeaponKind::Minigun || kind == WeaponKind::Flamethrower) && arsenal.spin < 0.45 {
         return;
     }
     let slot = &mut arsenal.slots[kind.index()];
-    if slot.mag == 0 {
+    if slot.ammo == 0 {
         if input.fire_pressed {
             events.sfx.write(PlaySfx::ui(Sfx::Empty));
         }
         return;
     }
-    slot.mag -= 1;
+    slot.ammo -= 1;
     arsenal.cooldown = interval / up.fire_rate;
     let juice = if arsenal.overdrive_t > 0.0 { 1.1 } else { 1.0 };
 
@@ -726,6 +724,53 @@ pub(super) fn melee_attack(
         return;
     };
 
+    let origin = pl.eye_pos(ptf.translation);
+    let forward = pl.look_dir();
+    let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+
+    // Glory kill on F press when a glowing / executable foe is in reach.
+    if input.melee && pl.melee_cd <= 0.0 {
+        let mut finisher: Option<(Entity, Vec3, f32)> = None;
+        for (entity, tf, en) in &enemies {
+            if !super::chainsaw::is_executable(en) {
+                continue;
+            }
+            let center = tf.translation + Vec3::Y * en.height * 0.5;
+            let to = center - origin;
+            let dist = to.length();
+            if dist > 3.9 + en.radius || to.normalize_or_zero().dot(forward) < 0.18 {
+                continue;
+            }
+            let frac = en.hp / en.max_hp;
+            let score = (1.0 - frac) * 10.0 + if en.stagger > 0.0 { 3.0 } else { 0.0 };
+            if finisher.as_ref().is_none_or(|(_, _, s)| score > *s) {
+                finisher = Some((entity, center, score));
+            }
+        }
+        if let Some((entity, center, _)) = finisher {
+            pl.melee_cd = 0.4;
+            arsenal.melee_t = 0.32;
+            arsenal.finisher_t = 0.55;
+            melee.holding = false;
+            melee.hold_t = 0.0;
+            melee.open_parry();
+            sfx.write(PlaySfx::loud(Sfx::Melee, 1.2));
+            sfx.write(PlaySfx::loud(Sfx::Finisher, 1.3));
+            cam_fx.kill_hit(fx::KillFxKind::Finisher);
+            cam_fx.say("GLORY KILL");
+            hits.write(Hit {
+                target: entity,
+                damage: 9999.0,
+                dir: (flat + Vec3::Y * 0.4).normalize_or_zero(),
+                knockback: 28.0,
+                headshot: true,
+                point: center,
+                kind: HitKind::Finisher,
+            });
+            return;
+        }
+    }
+
     // Auto-fire heavy once fully charged and held a beat longer.
     let auto_heavy = melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD + 0.18;
     let release = input.melee_released || auto_heavy;
@@ -747,53 +792,8 @@ pub(super) fn melee_attack(
     };
     melee.anim_heavy = heavy;
 
-    let origin = pl.eye_pos(ptf.translation);
-    let forward = pl.look_dir();
-    let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
     let range = if heavy { 4.8 } else { 3.5 };
     let cone = if heavy { 0.12 } else { 0.32 };
-
-    // Glory kill when punching a staggered / low-HP foe.
-    let mut finisher: Option<(Entity, Vec3, f32)> = None;
-    for (entity, tf, en) in &enemies {
-        if en.hp <= 0.0 {
-            continue;
-        }
-        let center = tf.translation + Vec3::Y * en.height * 0.5;
-        let to = center - origin;
-        let dist = to.length();
-        if dist > range + 0.4 + en.radius || to.normalize_or_zero().dot(forward) < 0.22 {
-            continue;
-        }
-        let frac = en.hp / en.max_hp;
-        if frac <= 0.4 || en.stagger > 0.0 {
-            let score = (1.0 - frac) * 10.0 + if en.stagger > 0.0 { 3.0 } else { 0.0 };
-            if finisher.as_ref().is_none_or(|(_, _, s)| score > *s) {
-                finisher = Some((entity, center, score));
-            }
-        }
-    }
-
-    if let Some((entity, center, _)) = finisher {
-        pl.melee_cd = 0.35;
-        arsenal.melee_t = 0.32;
-        arsenal.finisher_t = 0.55;
-        melee.open_parry();
-        sfx.write(PlaySfx::loud(Sfx::Melee, 1.2));
-        sfx.write(PlaySfx::loud(Sfx::Finisher, 1.3));
-        cam_fx.kill_hit(fx::KillFxKind::Finisher);
-        cam_fx.say("GLORY KILL");
-        hits.write(Hit {
-            target: entity,
-            damage: 9999.0,
-            dir: (flat + Vec3::Y * 0.4).normalize_or_zero(),
-            knockback: 28.0,
-            headshot: true,
-            point: center,
-            kind: HitKind::Finisher,
-        });
-        return;
-    }
 
     if heavy {
         pl.melee_cd = 0.72;

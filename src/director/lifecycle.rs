@@ -6,7 +6,7 @@ use rand::Rng;
 use crate::core::{AppState, CameraFx, LevelEntity, Player, RunEntity, RunStats, Vitals};
 use crate::level::{Level, THEMES};
 use crate::progression::{Combo, Progress, Upgrades, Wallet};
-use crate::weapons::{Arsenal, GrenadeLoadout, MeleeState};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, MeleeState};
 
 use super::{FloorState, GenRequest, RunSeed};
 
@@ -19,6 +19,7 @@ pub(crate) fn reset_run(
     mut upgrades: ResMut<Upgrades>,
     mut arsenal: ResMut<Arsenal>,
     mut melee: ResMut<MeleeState>,
+    mut saw: ResMut<Chainsaw>,
     mut nades: ResMut<GrenadeLoadout>,
     mut combo: ResMut<Combo>,
     mut wallet: ResMut<Wallet>,
@@ -32,6 +33,7 @@ pub(crate) fn reset_run(
     *upgrades = Upgrades::default();
     *arsenal = Arsenal::default();
     *melee = MeleeState::default();
+    *saw = Chainsaw::default();
     *nades = GrenadeLoadout::default();
     *combo = Combo::default();
     *wallet = Wallet { coins: 15 };

@@ -1,5 +1,9 @@
 # Gameplay systems
 
+## Combat loop
+
+Weapons fire from a single ammo pool (Doom-style — no magazine reload). Hold **R** for the chainsaw while fuel lasts; chainsaw kills refund mostly ammo, a little health, and solid XP. Low-HP / staggered enemies flash amber — press **F** in range for a glory kill (best health + XP). Tap **F** otherwise for a stun punch; hold **F** for the heavy shotgun punch.
+
 ## Floor scale
 
 Combat floors use a compact 44×44 cell grid with fewer, tighter rooms (arenas roughly 11–15 cells across). Layouts favor short connectors over sprawling warehouses so fights stay close and readable.

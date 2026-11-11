@@ -275,6 +275,7 @@ pub(super) fn viewmodel_sync(
 pub(super) fn viewmodel_anim(
     time: Res<Time>,
     arsenal: Res<Arsenal>,
+    saw: Res<super::Chainsaw>,
     cam_fx: Res<CameraFx>,
     player: Query<&Player>,
     mut views: Query<&mut Transform, (With<ViewModel>, Without<GunRoot>, Without<HandRoot>)>,
@@ -315,7 +316,8 @@ pub(super) fn viewmodel_anim(
     let move_k = (speed / 10.0).min(1.3);
     let kind = arsenal.kind();
     let def = kind.def();
-    let punching = arsenal.melee_t > 0.0 || arsenal.finisher_t > 0.0;
+    let sawing = saw.sawing || saw.anim_t > 0.0;
+    let punching = arsenal.melee_t > 0.0 || arsenal.finisher_t > 0.0 || sawing;
     let mut pos = VIEW_BASE;
     pos.x += (bob * 0.5).cos() * 0.014 * move_k;
     pos.y += bob.sin().abs() * 0.018 * move_k + (t * 1.3).sin() * 0.004;
@@ -329,15 +331,6 @@ pub(super) fn viewmodel_anim(
         pos.y -= k * 0.32;
         pitch -= k * 0.55;
         yaw += k * 0.15;
-    }
-    if arsenal.reload_left > 0.0 {
-        let total = def.reload.max(0.1);
-        let phase = (1.0 - arsenal.reload_left / total).clamp(0.0, 1.0);
-        let dip = (phase * std::f32::consts::PI).sin();
-        pos.y -= dip * 0.24;
-        pitch -= dip * 0.6;
-        roll += dip * 0.55;
-        yaw -= dip * 0.12;
     }
     if sliding {
         roll += 0.28;
@@ -382,6 +375,13 @@ pub(super) fn viewmodel_anim(
             hy += swing * 1.6;
             hr -= swing * 1.1;
             hp -= swing * 0.45;
+        } else if sawing {
+            let buzz = (t * 42.0).sin();
+            hpos.z -= 0.42 + buzz.abs() * 0.06;
+            hpos.y += 0.04 + buzz * 0.02;
+            hpos.x -= 0.08;
+            hp -= 0.35 + buzz * 0.08;
+            hr += buzz * 0.25;
         } else if arsenal.melee_t > 0.0 {
             let total: f32 = if arsenal.finisher_t > 0.0 { 0.32 } else { 0.28 };
             let k = (1.0 - arsenal.melee_t / total.max(0.05)).clamp(0.0, 1.0);

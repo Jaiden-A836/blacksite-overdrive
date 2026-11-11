@@ -267,6 +267,7 @@ pub(super) struct DebugCheatsEnv<'w> {
     vitals: ResMut<'w, Vitals>,
     wallet: ResMut<'w, Wallet>,
     arsenal: ResMut<'w, Arsenal>,
+    saw: ResMut<'w, crate::weapons::Chainsaw>,
     nades: ResMut<'w, GrenadeLoadout>,
     floor: ResMut<'w, FloorState>,
     map: ResMut<'w, Minimap>,
@@ -330,15 +331,14 @@ pub(super) fn debug_actions(
                 for kind in WeaponKind::ALL {
                     env.arsenal.give(kind, env.up.ammo.max(1.0));
                     let i = kind.index();
-                    let def = kind.def();
-                    env.arsenal.slots[i].mag = def.mag;
-                    env.arsenal.slots[i].reserve = Arsenal::cap(kind, env.up.ammo.max(1.0));
+                    env.arsenal.slots[i].ammo = Arsenal::cap(kind, env.up.ammo.max(1.0));
                 }
                 for kind in GrenadeKind::ALL {
                     env.nades.give(kind);
                     let i = kind.index();
                     env.nades.slots[i].count = kind.def().max_count;
                 }
+                env.saw.fuel = env.saw.max_fuel;
                 env.cam_fx.say("ARSENAL FULL");
             }
             DebugAction::KillAll => {

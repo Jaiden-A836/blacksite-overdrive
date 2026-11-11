@@ -236,6 +236,7 @@ pub fn buy_good(
     wallet: &mut Wallet,
     vitals: &mut Vitals,
     arsenal: &mut Arsenal,
+    saw: &mut crate::weapons::Chainsaw,
     nades: &mut GrenadeLoadout,
     cam_fx: &mut CameraFx,
     sfx: &mut EventWriter<PlaySfx>,
@@ -271,7 +272,7 @@ pub fn buy_good(
             nades.give(kind);
         }
         ShopOffer::Upgrade(id) => {
-            apply_upgrade(id, upgrades, vitals, arsenal);
+            apply_upgrade(id, upgrades, vitals, arsenal, saw);
         }
         ShopOffer::MaxHp => {
             vitals.max_hp += 25.0;
@@ -308,6 +309,18 @@ fn aiming_near(eye: Vec3, dir: Vec3, target: Vec3, max_dist: f32, radius: f32) -
     (eye + dir * t).distance(target) <= radius
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct ShopBuyEnv<'w> {
+    upgrades: ResMut<'w, Upgrades>,
+    wallet: ResMut<'w, Wallet>,
+    vitals: ResMut<'w, Vitals>,
+    arsenal: ResMut<'w, Arsenal>,
+    saw: ResMut<'w, crate::weapons::Chainsaw>,
+    nades: ResMut<'w, GrenadeLoadout>,
+    cam_fx: ResMut<'w, CameraFx>,
+    sfx: EventWriter<'w, PlaySfx>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shop_interact(
     mut commands: Commands,
@@ -316,20 +329,14 @@ fn shop_interact(
     input: Res<PlayerInput>,
     keys: Res<ButtonInput<KeyCode>>,
     mut open: ResMut<ShopCatalogOpen>,
-    mut upgrades: ResMut<Upgrades>,
-    mut wallet: ResMut<Wallet>,
-    mut vitals: ResMut<Vitals>,
-    mut arsenal: ResMut<Arsenal>,
-    mut nades: ResMut<GrenadeLoadout>,
-    mut cam_fx: ResMut<CameraFx>,
-    mut sfx: EventWriter<PlaySfx>,
+    mut env: ShopBuyEnv,
     player: Query<(&Transform, &Player)>,
     terminals: Query<&Transform, With<ShopTerminal>>,
     goods: Query<(Entity, &Transform, &ShopGood), Without<Player>>,
 ) {
     if keys.just_pressed(KeyCode::Escape) && open.0 {
         open.0 = false;
-        cam_fx.say("TERMINAL CLOSED");
+        env.cam_fx.say("TERMINAL CLOSED");
         return;
     }
 
@@ -384,13 +391,14 @@ fn shop_interact(
             e,
             &good,
             pos,
-            &mut upgrades,
-            &mut wallet,
-            &mut vitals,
-            &mut arsenal,
-            &mut nades,
-            &mut cam_fx,
-            &mut sfx,
+            &mut env.upgrades,
+            &mut env.wallet,
+            &mut env.vitals,
+            &mut env.arsenal,
+            &mut env.saw,
+            &mut env.nades,
+            &mut env.cam_fx,
+            &mut env.sfx,
         );
         return;
     }
@@ -403,8 +411,8 @@ fn shop_interact(
     });
     if on_terminal && input.fire_pressed {
         open.0 = true;
-        cam_fx.say("BLACK MARKET ONLINE");
-        sfx.write(PlaySfx::ui(Sfx::UiSelect));
+        env.cam_fx.say("BLACK MARKET ONLINE");
+        env.sfx.write(PlaySfx::ui(Sfx::UiSelect));
     }
 }
 

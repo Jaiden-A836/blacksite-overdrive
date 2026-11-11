@@ -146,8 +146,9 @@ pub struct PlayerInput {
     /// Right mouse — secondary / alt-fire (sniper scope when that weapon's alt is Aim).
     pub secondary_pressed: bool,
     pub secondary_held: bool,
-    pub reload: bool,
-    /// F just pressed (shop buys / punch start).
+    /// Hold R — chainsaw (fuel-limited).
+    pub chainsaw_held: bool,
+    /// F just pressed (shop buys / stun / glory kill).
     pub melee: bool,
     pub melee_held: bool,
     pub melee_released: bool,
@@ -288,6 +289,8 @@ pub enum HitKind {
     Slam,
     /// Deflected / parried projectile returned at an enemy.
     Parry,
+    /// Fuel-limited chainsaw shred.
+    Chainsaw,
 }
 
 #[derive(Event)]

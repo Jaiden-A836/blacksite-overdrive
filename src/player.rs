@@ -80,7 +80,7 @@ fn gather_input(
         fire_held: fire_ok && mouse.pressed(MouseButton::Left),
         secondary_pressed: fire_ok && mouse.just_pressed(MouseButton::Right),
         secondary_held: fire_ok && mouse.pressed(MouseButton::Right),
-        reload: keys.just_pressed(KeyCode::KeyR),
+        chainsaw_held: !pointer && keys.pressed(KeyCode::KeyR),
         // Keep F for nearby world buys even in shop pointer mode.
         melee: keys.just_pressed(KeyCode::KeyF) || (!pointer && keys.just_pressed(KeyCode::KeyV)),
         melee_held: !pointer && (keys.pressed(KeyCode::KeyF) || keys.pressed(KeyCode::KeyV)),

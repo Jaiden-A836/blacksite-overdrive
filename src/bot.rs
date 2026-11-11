@@ -189,7 +189,7 @@ fn bot_input(
                 WeaponKind::ALL.iter().any(|k| {
                     k.family().key() == fam
                         && arsenal.slots[k.index()].owned
-                        && arsenal.slots[k.index()].mag + arsenal.slots[k.index()].reserve > 0
+                        && arsenal.slots[k.index()].ammo > 0
                 })
             })
             .collect();
@@ -198,11 +198,10 @@ fn bot_input(
         }
     }
     let slot = arsenal.slots[arsenal.current];
-    if slot.mag == 0 || (best.is_none() && slot.mag < 5) {
-        input.reload = true;
-    }
-    if slot.mag + slot.reserve == 0 {
+    if slot.ammo == 0 {
         input.select = Some(0);
+    } else if best.is_some() && slot.ammo < 8 {
+        input.chainsaw_held = true;
     }
 }
 
