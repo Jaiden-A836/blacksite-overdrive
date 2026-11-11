@@ -1,77 +1,156 @@
-# Gameplay systems
+# Gameplay guide
 
-## Combat loop
+How a run of BLACKSITE: OVERDRIVE works. For the code behind these systems, see the [architecture notes](architecture.md).
 
-Weapons fire from a single ammo pool (Doom-style — no magazine reload). Guns, fist, and chainsaw are first-person **billboard sprites**. Hold **R** to rev the chainsaw (starts with **3** fuel charges); when an enemy enters range it spends one charge — fodder dies instantly, bosses take a chunk but are not oneshot. Refill charges from boss drops, the shop, or rare floor pickups. Chainsaw kills refund mostly ammo, a little health, and solid XP. Low-HP / staggered enemies flash amber — press **F** in range for a glory kill (best health + XP). Tap **F** for a left-hand stun punch; hold **F** to charge a shotgun-style fist blast.
+## The run
 
-## Floor scale
+A run is an endless sequence of procedurally generated sectors. Each sector is a compact 44×44-cell facility of rooms joined by short corridors.
 
-Combat floors use a compact 44×44 cell grid with fewer, tighter rooms (arenas roughly 11–15 cells across). Layouts favor short connectors over sprawling warehouses so fights stay close and readable.
+- **Objective** — kill 55% of the sector's enemies to unlock the exit portal (it turns green), then walk into it. Arena reinforcements count toward the total.
+- **Sector clear** — moving on awards a score and coin bounty, restores 40% health, 20 armor, 40% ammo and some grenades.
+- **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, and elite variants.
+- **Death** — ends the run and shows the results screen. The best score is saved.
 
-## Floor 1 airlock
+### Room types
 
-New runs begin in a small empty start pad. Every corridor mouth out of that room is sealed with a smashable door. Nothing else spawns inside the pad (props/enemies/pickups wait outside). Later floors keep the normal start layout.
-
-## Doors
-
-Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Each doorway is 1–2 cells wide (wider openings get a 2-cell door centered in the throat; leftover mouth is walled). Door meshes are dual-leaf retro blast doors that span full ceiling height and seat into adjoining walls.
-
-## HUD
-
-Icon-first retro chrome:
-
-- **Bottom-left** — medkit / armor / XP icons with large vitals numbers and meters
-- **Bottom-right** — weapon portrait, ammo icon + count, chainsaw fuel, grenade icon, dash, family chips
-- **Top** — compact mission + compass, centered score/combo, ops chips (kills / time / level / coins)
-- **Top-right** — fog-of-war minimap (explored tiles stay revealed; compass stays for bearing)
-
-## Debug console
-
-Press `` ` `` (backtick) during a run to open a mouse-driven debug panel (cursor unlocks). Esc or `` ` `` closes it.
-
-| Action | Effect |
+| Room | Contents |
 | --- | --- |
-| Toggle God Mode | Ignore player damage |
-| Full Heal + Armor | Restore HP/armor |
-| +500 Coins | Wallet bump |
-| Unlock All Weapons | Own every gun/nade at max ammo |
-| Kill All Enemies | Finish every living hostile |
-| Open Exit | Unlock the sector portal |
-| Reveal Minimap | Clear fog of war |
-| Warp To Exit / Start | Teleport |
-| Skip Floor | Force sector transition |
-| Force Level Up | Open upgrade pick |
+| Start | Safe spawn. On sector 1 it is an empty airlock sealed by smashable doors |
+| Combat | A standard squad |
+| Arena | Ambushes you on entry, then sends a reinforcement wave once the room is cleared |
+| Storage | Many crates and a small squad, behind a door |
+| Elite | A squad led by elite enemies, behind a door |
+| Cache | A new weapon with ammo, health and a grenade, behind a door |
+| Secret | Hidden alcove behind a door: armor, ammo, health and a bonus item |
+| Exit | Holds the exit portal |
 
-## Black Market (shop floors)
+Doors are smashed with any damage: bullets, explosives, punches or the fist blast. Crates break into occasional pickups; red barrels explode.
 
-Shop floors are safe Ultrakill-style vendor rooms.
+## Movement
 
-- A **CRT terminal** sits on a desk pedestal. The monitor face is a Doom-style billboard sprite.
-- **LMB** while aiming at the terminal opens the Black Market catalog (mouse unlocks for UI clicks).
-- **Esc** or walking away closes the catalog and re-locks look.
-- Stock floats on pedestals as **billboarded item sprites** (medkits, guns, nades, chips).
-- Aim at a world stock item and press **LMB** (or **F**) to buy without opening the catalog.
+| Move | How | Notes |
+| --- | --- | --- |
+| Sprint | `Shift` while moving forward | 30% faster |
+| Slide | `Ctrl` / `C` while running | Damages enemies you hit; jump out of a slide for a speed boost |
+| Dash | `Q` / `E` | Brief invulnerability; damages enemies you pass through |
+| Double jump | `Space` in the air | One air jump, refreshed on landing or wall-running |
+| Wall-run | Jump along a wall while moving forward | Jump again to wall-jump away |
+| Mantle | Hold `Space` against low cover | Climbs onto cover and platforms |
+| Ground slam | `Ctrl` / `C` in the air | Shockwave on landing; finishes weakened enemies |
+
+Sliding or slamming into an enemy below roughly 40% health kills it outright as a finisher; a dash deals double damage to weakened enemies instead.
+
+## Combat
+
+### Weapons
+
+Weapons are grouped into four families selected with `1`–`4`; pressing a family key again cycles the variants you own. Each weapon draws from its own ammo pool and never reloads. Right mouse triggers the secondary fire, which costs extra ammo and has a cooldown.
+
+| Family | Weapon | Secondary |
+| --- | --- | --- |
+| 1 Sidearm | M9 Sidearm | Triple Tap — three-round burst |
+| | Judge Revolver | Piercer — hold to charge a piercing shot |
+| | Hand Cannon | Hell Tip — explosive round |
+| 2 Scatter | SPAS-12 Shotgun | Core Eject — lobbed grenade |
+| | Super Shotgun | Meat Hook — point-blank blast that launches you forward |
+| | Flamethrower | Napalm Burst — wide cone blast |
+| 3 Assault | MP7 SMG | Divert — short overdrive of faster fire |
+| | AR-15 Rifle | UGL — underbarrel grenade |
+| | Plasma Rifle | Plasma Ball — charged explosive piercing shot |
+| | M134 Minigun | Spin Dump — overdrive |
+| 4 Heavy | Railgun Sniper | Scope — hold to zoom |
+| | Hellfire Launcher | Cluster — five micro-rockets |
+| | BFG Hellcannon | Pulse — explosive hitscan |
+
+You start with the M9. New weapons come from caches, secret rooms and the shop. Headshots deal double damage.
+
+### Fists
+
+- **Stun punch** — tap `F`. Staggers the target and opens a short parry window.
+- **Parry** — punch a large incoming bolt (heavy, cannon and turret shots) to send it back for heavy damage.
+- **Fist blast** — hold `F` until charged, then release for a free, wide shotgun-style blast. `F` must be released before charging again.
+- **Glory kill** — enemies that are staggered or below 38% health flash amber. Tap `F` in range to execute them for a large heal, armor and bonus XP.
+
+### Chainsaw
+
+Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charge: standard enemies die instantly, bosses (Warden, Goliath) take a large chunk. Chainsaw kills refill ammo. You start with three charges; refill them from boss drops, occasional floor drops and the shop.
+
+### Grenades
+
+Tap `G` to cycle the grenade types you own; hold and release `G` to throw.
+
+| Type | Behavior |
+| --- | --- |
+| Frag | Bounces, then detonates on a fuse |
+| Sticky | Sticks to the first surface or enemy and detonates quickly |
+| Cluster | Splits into five bomblets |
+| Concussion | Low damage, very large radius and knockback |
+
+## Enemies
+
+Twenty-one enemy types appear as difficulty rises.
+
+| Role | Types |
+| --- | --- |
+| Fodder | Grunt, Swarm, Rusher, Leaper, Crawler |
+| Flankers | Stalker, Phantom (blinks), Bomber (explodes on contact) |
+| Ranged | Spitter, Drone, Flayer, Marksman, Virt, Sentry (stationary turret) |
+| Heavy | Berserker (enrages below half health), Shield (resists frontal bullets), Cannon, Bruiser, Heavy |
+| Boss | Warden, Goliath (ground slams) |
+
+**Elites** are larger, gold-tinted variants with 2.4× health and more damage. They pay triple coins and score and drop extra pickups.
+
+## Progression
+
+- **XP and levels** — kills grant XP. Each level pauses the game for a choice of three upgrades. Upgrades stack.
+- **Combo** — kills within 4.5 seconds build a multiplier of up to ×5 on score. Long streaks grant a temporary damage boost, ammo and health.
+- **Style** — melee, slide, dash, slam, chainsaw, parry and glory kills earn bonus score.
+- **Coins** — every kill pays coins, spent at the Black Market.
 
 ## Pickups
 
-World pickups no longer use glowing cubes. Each kind uses a procedural retro pixel sprite on an upright billboard that yaw-faces the camera (same approach as enemies):
+Pickups are floating billboard icons that magnetize toward you when usable. Health, armor and saw fuel are left on the floor if you are already full.
 
-| Kind | Icon |
+| Pickup | Effect |
 | --- | --- |
-| Health / Max HP | Medkit |
-| Armor | Vest plate |
-| Ammo | Shell strip |
-| Damage / Speed | Boost glyphs |
-| Weapons | Family silhouettes (sidearm / scatter / assault / heavy) |
-| Grenades | Colored nade shapes |
-| Upgrades | Circuit chip |
+| Medkit | +30 health |
+| Armor | +40 armor (armor absorbs 60% of incoming damage) |
+| Ammo | Refills 45% of every owned weapon and some grenades |
+| Damage boost | +60% damage for 14 seconds |
+| Speed boost | +35% speed for 12 seconds |
+| Weapon | Unlocks the weapon, or adds ammo if already owned |
+| Grenade | Unlocks or restocks that grenade type |
+| Saw fuel | +1 chainsaw charge |
 
-Pickups still bob and magnetize when usable.
+## Black Market
 
-## Billboards
+Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies and an open exit.
 
-Shared helpers live in `src/item_sprites.rs`:
+- Five random items float on pedestals. Aim at one and press left mouse or `F` to buy it.
+- Aim at the **CRT terminal** and press left mouse to open the catalog, which lists the same stock as clickable rows. `Esc` or walking away closes it.
+- Stock can include a full heal, armor, ammo, timed boosts, +25 max health, saw fuel, weapons, grenades and upgrade chips.
 
-- `ItemSprites` — procedural texture materials
-- `ItemBillboard` — child quads yaw-locked to the game camera
-- Enemy billboards remain in `src/enemy/` with the same upright-quad convention
+## HUD
+
+- **Top-left** — sector and theme, objective progress, and a compass arrow to the nearest enemy, the exit, or nearby shop stock
+- **Top-center** — score and combo meter
+- **Top-right** — kills, time, level and coins, with the fog-of-war minimap below
+- **Bottom-left** — health, armor, XP bar and active boost timers
+- **Bottom-right** — current weapon, ammo, secondary-fire status, saw fuel, grenades, dash cooldown and the four family buttons
+
+## Debug console
+
+Press `` ` `` during a run to open a mouse-driven cheat panel. `` ` `` or `Esc` closes it.
+
+| Action | Effect |
+| --- | --- |
+| Toggle God Mode | Ignore all damage for the rest of the run |
+| Full Heal + Armor | Restore health and armor |
+| +500 Coins | Add coins |
+| Unlock All Weapons | Own every weapon and grenade at full ammo, and refill saw fuel |
+| Kill All Enemies | Kill every living enemy |
+| Open Exit | Unlock the exit portal |
+| Reveal Minimap | Clear the fog of war |
+| Warp To Exit / Start | Teleport |
+| Skip Floor | Move to the next sector |
+| Force Level Up | Open the upgrade draft |

@@ -1,19 +1,35 @@
 # BLACKSITE: OVERDRIVE
 
-Endless procedural retro arcade FPS built with [Bevy](https://bevyengine.org/) 0.16. Clear procedurally generated sectors, chain kills for combo multipliers, pick mid-run upgrades, and push deeper floors as the pressure ramps.
+An endless, procedurally generated retro arcade FPS written in Rust with [Bevy](https://bevyengine.org/) 0.16.
+
+Fight through randomly built facility sectors, chain kills into combo multipliers, pick upgrades as you level, spend coins at the Black Market, and see how deep you can push before the pressure wins. Everything on screen and everything you hear — levels, textures, sprites, sound effects and music — is generated in code. The repository ships no asset files.
+
+## Features
+
+- **Procedural floors** — compact room-and-corridor layouts across six facility themes, with arenas, sealed storage and elite rooms, weapon caches, and secret alcoves behind smashable doors.
+- **Fast movement** — sprint, slide, dash, double jump, wall-run, wall-jump, mantle, and an aerial ground slam.
+- **13 weapons in four families** — every gun has its own secondary fire (burst, charged piercer, explosive tip, grenade launcher, overdrive, heat blast, cluster rockets, scope). Ammo is a single pool per weapon with no reloading.
+- **Close combat** — stun punch, charged fist blast, projectile parry, glory kills on staggered enemies, and a charge-limited chainsaw.
+- **21 enemy types** — rushers, marksmen, bombers, shield bearers, flyers, wall-crawlers, turrets and bosses, each with distinct behavior, plus elite variants.
+- **Run progression** — XP levels with a pick-one-of-three upgrade draft (20 upgrades), combo scoring, style bonuses, and a saved high score.
+- **Black Market floors** — safe shop sectors with a CRT terminal catalog and buyable stock on pedestals.
+- **Retro presentation** — Doom-style billboard sprites, an icon-first HUD with a fog-of-war minimap, and a PS2/CRT post-processing stack.
 
 ## Requirements
 
-- Rust toolchain (edition 2021)
-- A GPU/driver setup that can run Bevy / WGPU
+- A recent stable [Rust toolchain](https://rustup.rs/) (edition 2021)
+- A GPU and driver supported by Bevy / wgpu
+- On Linux, the [system packages Bevy needs](https://github.com/bevyengine/bevy/blob/main/docs/linux_dependencies.md)
 
-## Run
+## Quick start
 
 ```bash
+git clone https://github.com/Jaiden-A836/blacksite-overdrive.git
+cd blacksite-overdrive
 cargo run --release
 ```
 
-For faster iteration during development:
+The first build compiles Bevy and takes several minutes. For faster rebuilds while developing, use the dev profile, which is already configured to optimize dependencies:
 
 ```bash
 cargo run
@@ -23,60 +39,61 @@ cargo run
 
 | Input | Action |
 | --- | --- |
-| WASD | Move |
+| `W` `A` `S` `D` | Move |
 | Mouse | Look |
-| Space | Jump |
-| Shift | Sprint |
-| Ctrl / C | Slide |
-| Q / E | Dash |
-| LMB | Fire / use shop terminal / buy aimed stock |
-| RMB | Aim |
-| R | Hold to rev chainsaw (3 charges; oneshots fodder, chunk damage on bosses) |
-| F / V | Stun punch / glory kill on flashing foes (F also buys shop stock) |
-| G | Throw grenade (5 cycles nade type) |
-| 1–4 / Wheel | Weapon families |
-| Tab | Hold for free cursor peek |
-| `` ` `` | Toggle debug console (mouse menu) |
-| Esc | Pause / close shop terminal / close debug |
-| M | Return to menu (from pause / game over) |
+| `Space` | Jump, double jump, wall-jump; hold near a ledge to mantle |
+| `Shift` | Sprint |
+| `Ctrl` / `C` | Slide on the ground; ground slam in the air |
+| `Q` / `E` | Dash |
+| Left mouse | Fire; use the shop terminal; buy the stock you are aiming at |
+| Right mouse | Secondary fire (scope on the sniper) |
+| `1`–`4` | Select a weapon family; press again to cycle its variants |
+| Mouse wheel | Cycle weapons |
+| `R` (hold) | Rev the chainsaw |
+| `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast. `F` also buys aimed shop stock |
+| `G` | Tap to cycle grenade type; hold and release to throw |
+| `Tab` (hold) | Free the mouse cursor |
+| `Esc` | Pause; close the shop terminal or debug console |
+| `M` | Return to the menu from the pause or game-over screen |
+| `` ` `` | Toggle the debug console |
 
-Menu: **W/S** (or arrows) to move, **Enter/Space** to confirm, **A/D** to adjust settings.
+Menus are mouse-driven. On the level-up screen, `1`–`3` select a card and `Enter` confirms.
 
-## Features
+## Documentation
 
-- Compact procedural floors with themed rooms, exits, ambushes, and arena clears
-- Floor-1 empty airlock spawn sealed by smashable blast doors
-- Fog-of-war tactical minimap (compass arrow kept for bearings)
-- Enemy roster as Doom-style billboard sprites (rushers, marksmen, heavies, bombers, elites)
-- Doom-style ammo (no reload), billboard gun/fist/saw viewmodels, charge chainsaw, stun/glory-kill finishers
-- Billboarded world pickups (medkits, armor, ammo, guns, nades) instead of blank cubes
-- Ultrakill-style Black Market: CRT terminal opens a catalog; pedestals show buyable stock
-- Combo scoring, headshots, executions, and level-up upgrades
-- Procedural SFX/music, icon-first retro HUD, and PS2/CRT post stack
-- In-run debug console (` key) with mouse cheats (god, heal, warp, skip floor, etc.)
+- [Gameplay guide](docs/gameplay.md) — combat, movement, weapons, enemies, progression, and the shop
+- [Architecture](docs/architecture.md) — module layout, system ordering, and conventions for contributors
 
-## Docs
-
-- [Gameplay systems](docs/gameplay.md) — shop terminal, pickups, billboards, debug console
-
-## Bot / test mode
-
-Optional env vars for automated runs:
+## Development
 
 ```bash
-BLACKSITE_BOT=1 cargo run
-BLACKSITE_BOT=1 BLACKSITE_GOD=1 cargo run
-BLACKSITE_BOT=1 BLACKSITE_SECS=60 cargo run
-BLACKSITE_SHOP=1 BLACKSITE_SECS=10 cargo run   # force floor-1 shop smoke
-BLACKSITE_DEBUG=1 BLACKSITE_SECS=8 cargo run   # open debug console smoke
+cargo fmt --check
+cargo clippy --all-targets
+cargo test
 ```
 
-- `BLACKSITE_BOT` — enable bot input
-- `BLACKSITE_GOD` — god mode while botting
-- `BLACKSITE_SECS` — optional run time limit (seconds)
-- `BLACKSITE_SHOTS=<dir>` — save periodic screenshots
-- `BLACKSITE_SHOP=1` — force the first floor to be a Black Market
-- `BLACKSITE_DEBUG=1` — auto-open the debug console for smoke shots
+### Automated runs
+
+Environment variables drive scripted runs for smoke testing. Each run exits on its own when its time limit passes.
+
+| Variable | Effect |
+| --- | --- |
+| `BLACKSITE_BOT=1` | A built-in bot starts a run and plays it |
+| `BLACKSITE_GOD=1` | The bot takes no damage |
+| `BLACKSITE_SHOP=1` | Makes the first floor a Black Market and frames the terminal |
+| `BLACKSITE_DOOR=1` | Starts a run and frames a smashable door |
+| `BLACKSITE_DEBUG=1` | Starts a run and opens the debug console |
+| `BLACKSITE_SECS=<seconds>` | Time limit for the run (default 60 for the bot, 8–10 otherwise) |
+| `BLACKSITE_SHOTS=<dir>` | Saves periodic screenshots into an existing directory |
+
+```bash
+BLACKSITE_BOT=1 BLACKSITE_GOD=1 BLACKSITE_SECS=60 cargo run
+BLACKSITE_SHOP=1 BLACKSITE_SECS=10 cargo run
+```
+
+### Saved data
+
+The best score is written to `highscore.txt` in the directory the game is launched from.
 
 ## License
 
