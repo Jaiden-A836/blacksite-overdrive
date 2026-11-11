@@ -11,7 +11,7 @@ use crate::core::{
 };
 use crate::fx;
 use crate::level::{cell_center, cell_of, Level};
-use crate::projectile::{spawn_enemy_bullet, spawn_enemy_bullet_ex};
+use crate::projectile::{spawn_enemy_bullet, spawn_enemy_bullet_ex, ProjectileSprites};
 
 pub(super) fn update_field(
     time: Res<Time>,
@@ -75,6 +75,7 @@ pub(super) fn enemy_ai(
     level: Res<Level>,
     field: Res<PlayerField>,
     assets: Res<GameAssets>,
+    sprites: Res<ProjectileSprites>,
     mut noise: EventReader<Noise>,
     mut player_hits: EventWriter<PlayerHit>,
     mut explosions: EventWriter<Explode>,
@@ -184,6 +185,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d.normalize_or_zero() * 21.0,
                                 7.0 * en.dmg_scale,
@@ -251,6 +253,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d * 14.5,
                                 8.0 * en.dmg_scale,
@@ -372,6 +375,7 @@ pub(super) fn enemy_ai(
                             &mut commands,
                             &mut bullets,
                             &assets,
+                            &sprites,
                             muzzle,
                             arc.normalize_or_zero() * 13.5,
                             12.0 * en.dmg_scale,
@@ -437,6 +441,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d * 22.0,
                                 6.0 * en.dmg_scale,
@@ -471,6 +476,7 @@ pub(super) fn enemy_ai(
                             &mut commands,
                             &mut bullets,
                             &assets,
+                            &sprites,
                             muzzle,
                             d * 28.0,
                             6.5 * en.dmg_scale,
@@ -519,6 +525,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d * 12.0,
                                 16.0 * en.dmg_scale,
@@ -710,6 +717,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d * 16.0,
                                 26.0 * en.dmg_scale,
@@ -763,6 +771,7 @@ pub(super) fn enemy_ai(
                                 &mut commands,
                                 &mut bullets,
                                 &assets,
+                                &sprites,
                                 muzzle,
                                 d * 24.0,
                                 7.0 * en.dmg_scale,
@@ -794,6 +803,7 @@ pub(super) fn enemy_ai(
                         &mut commands,
                         &mut bullets,
                         &assets,
+                        &sprites,
                         muzzle,
                         d * 11.0,
                         14.0 * en.dmg_scale,

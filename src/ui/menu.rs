@@ -7,8 +7,8 @@ use crate::audio::Sfx;
 use crate::core::{AppState, PlaySfx, Settings};
 
 use super::style::{
-    button_chrome, full_screen, just_clicked, label, panel, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
-    MUTED, RED, SCREEN_BG,
+    button_chrome, full_screen, glow_label, just_clicked, label, panel, BtnTone, AMBER, CYAN,
+    DIM_GREEN, GREEN, MUTED, RED, SCREEN_BG,
 };
 use super::HighScore;
 
@@ -89,7 +89,7 @@ fn build_main(commands: &mut Commands, high: u64) {
 
 fn title_block(p: &mut ChildSpawnerCommands) {
     p.spawn((
-        label("BLACKSITE", 52.0, GREEN),
+        glow_label("BLACKSITE", 52.0, GREEN),
         centered(),
         Node {
             width: Val::Percent(100.0),
@@ -98,7 +98,7 @@ fn title_block(p: &mut ChildSpawnerCommands) {
         },
     ));
     p.spawn((
-        label("OVERDRIVE", 34.0, AMBER),
+        glow_label("OVERDRIVE", 34.0, AMBER),
         centered(),
         Node {
             width: Val::Percent(100.0),
@@ -143,7 +143,7 @@ fn menu_btn(
                 height: Val::Px(height),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(2.0)),
+                border: UiRect::all(Val::Px(3.0)),
                 padding: UiRect::axes(Val::Px(16.0), Val::Px(8.0)),
                 ..default()
             },

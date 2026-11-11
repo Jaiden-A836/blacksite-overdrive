@@ -12,7 +12,7 @@ use crate::progression::{
 use crate::weapons::Arsenal;
 
 use super::style::{
-    button_chrome, full_screen, just_clicked, label, panel, BtnTone, AMBER, BUTTON_BG,
+    button_chrome, full_screen, glow_label, just_clicked, label, panel, BtnTone, AMBER, BUTTON_BG,
     BUTTON_HOVER, BUTTON_PRESS, DIM_GREEN, GREEN, MUTED, RED,
 };
 use super::HighScore;
@@ -62,7 +62,7 @@ pub fn spawn_pause(mut commands: Commands) {
         .with_children(|root| {
             root.spawn(panel(420.0, 90.0)).with_children(|p| {
                 p.spawn((
-                    label("PAUSED", 42.0, GREEN),
+                    glow_label("PAUSED", 42.0, GREEN),
                     TextLayout::new_with_justify(JustifyText::Center),
                     Node {
                         width: Val::Percent(100.0),
@@ -103,7 +103,7 @@ fn overlay_btn<A: Component>(
                 height: Val::Px(54.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(2.0)),
+                border: UiRect::all(Val::Px(3.0)),
                 ..default()
             },
         ))

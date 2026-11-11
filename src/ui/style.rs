@@ -1,24 +1,26 @@
-//! Shared menu chrome: colors, labels, panels, and clickable buttons.
+//! Shared menu chrome: phosphor CRT colors, terminal panels, and clickable buttons.
 
 use bevy::prelude::*;
 
-pub const GREEN: Color = Color::srgb(0.35, 1.0, 0.45);
-pub const DIM_GREEN: Color = Color::srgb(0.18, 0.55, 0.28);
-pub const AMBER: Color = Color::srgb(1.0, 0.75, 0.2);
-pub const RED: Color = Color::srgb(1.0, 0.28, 0.22);
-pub const CYAN: Color = Color::srgb(0.3, 0.9, 1.0);
-pub const MUTED: Color = Color::srgb(0.45, 0.55, 0.48);
+pub const GREEN: Color = Color::srgb(0.42, 1.0, 0.48);
+pub const DIM_GREEN: Color = Color::srgb(0.14, 0.48, 0.26);
+pub const AMBER: Color = Color::srgb(1.0, 0.72, 0.18);
+pub const RED: Color = Color::srgb(1.0, 0.32, 0.22);
+pub const CYAN: Color = Color::srgb(0.35, 0.92, 1.0);
+pub const MUTED: Color = Color::srgb(0.42, 0.58, 0.48);
 
-pub const SCREEN_BG: Color = Color::srgb(0.02, 0.035, 0.03);
-pub const PANEL_BG: Color = Color::srgba(0.04, 0.08, 0.06, 0.94);
-pub const HUD_PANEL: Color = Color::srgba(0.02, 0.07, 0.04, 0.88);
-pub const METER_TRACK: Color = Color::srgb(0.04, 0.09, 0.06);
-pub const BUTTON_BG: Color = Color::srgb(0.05, 0.12, 0.08);
-pub const BUTTON_HOVER: Color = Color::srgb(0.09, 0.24, 0.14);
-pub const BUTTON_PRESS: Color = Color::srgb(0.14, 0.34, 0.18);
-pub const DANGER_BG: Color = Color::srgb(0.16, 0.04, 0.04);
-pub const DANGER_HOVER: Color = Color::srgb(0.28, 0.08, 0.08);
-pub const DANGER_PRESS: Color = Color::srgb(0.38, 0.1, 0.1);
+pub const SCREEN_BG: Color = Color::srgb(0.015, 0.03, 0.022);
+pub const PANEL_BG: Color = Color::srgba(0.03, 0.07, 0.045, 0.96);
+pub const HUD_PANEL: Color = Color::srgba(0.012, 0.055, 0.03, 0.9);
+pub const METER_TRACK: Color = Color::srgb(0.03, 0.08, 0.05);
+pub const BUTTON_BG: Color = Color::srgb(0.04, 0.11, 0.07);
+pub const BUTTON_HOVER: Color = Color::srgb(0.08, 0.22, 0.13);
+pub const BUTTON_PRESS: Color = Color::srgb(0.12, 0.32, 0.17);
+pub const DANGER_BG: Color = Color::srgb(0.15, 0.04, 0.04);
+pub const DANGER_HOVER: Color = Color::srgb(0.26, 0.07, 0.07);
+pub const DANGER_PRESS: Color = Color::srgb(0.36, 0.1, 0.1);
+/// Soft outer CRT rim around panels.
+pub const PANEL_OUTLINE: Color = Color::srgba(0.2, 0.75, 0.35, 0.4);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BtnTone {
@@ -39,6 +41,22 @@ pub fn label(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
             ..default()
         },
         TextColor(color),
+    )
+}
+
+/// Slight phosphor glow for primary HUD / title readout text.
+pub fn glow_label(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont {
+            font_size: size,
+            ..default()
+        },
+        TextColor(color),
+        TextShadow {
+            color: Color::srgba(0.2, 0.85, 0.35, 0.45),
+            offset: Vec2::new(1.0, 1.0),
+        },
     )
 }
 
@@ -67,19 +85,27 @@ pub fn panel(width: f32, max_width_pct: f32) -> impl Bundle {
             max_width: Val::Percent(max_width_pct),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Stretch,
-            padding: UiRect::axes(Val::Px(28.0), Val::Px(24.0)),
+            padding: UiRect::axes(Val::Px(26.0), Val::Px(22.0)),
             row_gap: Val::Px(14.0),
-            border: UiRect::all(Val::Px(2.0)),
+            border: UiRect::all(Val::Px(3.0)),
             ..default()
         },
         BackgroundColor(PANEL_BG),
         BorderColor(DIM_GREEN),
+        BorderRadius::ZERO,
+        Outline::new(Val::Px(1.0), Val::Px(2.0), PANEL_OUTLINE),
     )
 }
 
 /// Compact framed HUD block used by the in-run chrome.
 pub fn hud_panel(node: Node) -> impl Bundle {
-    (node, BackgroundColor(HUD_PANEL), BorderColor(DIM_GREEN))
+    (
+        node,
+        BackgroundColor(HUD_PANEL),
+        BorderColor(DIM_GREEN),
+        BorderRadius::ZERO,
+        Outline::new(Val::Px(1.0), Val::Px(1.0), PANEL_OUTLINE),
+    )
 }
 
 pub fn btn_colors(tone: BtnTone) -> (Color, Color) {
@@ -97,6 +123,7 @@ pub fn button_chrome(tone: BtnTone) -> impl Bundle {
         MenuBtn { tone },
         BackgroundColor(bg),
         BorderColor(border),
+        BorderRadius::ZERO,
     )
 }
 

@@ -14,8 +14,8 @@ use crate::weapons::{Arsenal, Chainsaw, GrenadeLoadout, MeleeState, WeaponFamily
 
 use super::minimap::{spawn_minimap_panel, Minimap};
 use super::style::{
-    button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
-    HUD_PANEL, METER_TRACK, MUTED, RED,
+    button_chrome, glow_label, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN,
+    GREEN, HUD_PANEL, METER_TRACK, MUTED, RED,
 };
 
 #[derive(Component)]
@@ -110,7 +110,7 @@ fn frame(left: Option<f32>, right: Option<f32>, top: Option<f32>, bottom: Option
         flex_direction: FlexDirection::Column,
         padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
         row_gap: Val::Px(6.0),
-        border: UiRect::all(Val::Px(2.0)),
+        border: UiRect::all(Val::Px(3.0)),
         ..default()
     }
 }
@@ -230,8 +230,9 @@ fn chip(
                 border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.07, 0.05, 0.55)),
+            BackgroundColor(Color::srgba(0.02, 0.06, 0.04, 0.72)),
             BorderColor(DIM_GREEN),
+            BorderRadius::ZERO,
         ))
         .with_children(|c| {
             c.spawn(icon_node(22.0, sprites.image(icon)));
@@ -290,12 +291,12 @@ pub fn spawn_hud(mut commands: Commands, map: Res<Minimap>, sprites: Res<ItemSpr
                         align_items: AlignItems::Center,
                         padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
                         row_gap: Val::Px(3.0),
-                        border: UiRect::all(Val::Px(2.0)),
+                        border: UiRect::all(Val::Px(3.0)),
                         ..default()
                     }))
                     .with_children(|p| {
                         p.spawn((
-                            label("00000000", 26.0, GREEN),
+                            glow_label("00000000", 26.0, GREEN),
                             HudText::Score,
                             TextLayout::new_with_justify(JustifyText::Center),
                         ));
@@ -531,7 +532,7 @@ pub fn spawn_hud(mut commands: Commands, map: Res<Minimap>, sprites: Res<ItemSpr
                                 height: Val::Px(40.0),
                                 justify_content: JustifyContent::Center,
                                 align_items: AlignItems::Center,
-                                border: UiRect::all(Val::Px(1.0)),
+                                border: UiRect::all(Val::Px(2.0)),
                                 column_gap: Val::Px(4.0),
                                 flex_direction: FlexDirection::Row,
                                 ..default()

@@ -16,7 +16,9 @@ use crate::enemy::Enemy;
 use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::progression::Upgrades;
-use crate::projectile::{spawn_bfg, spawn_grenade, spawn_micro_rocket, spawn_rocket};
+use crate::projectile::{
+    spawn_bfg, spawn_grenade, spawn_micro_rocket, spawn_rocket, ProjectileSprites,
+};
 use crate::props::Prop;
 
 #[derive(SystemParam)]
@@ -332,6 +334,7 @@ pub(super) fn weapon_fire(
     vitals: Res<Vitals>,
     level: Res<Level>,
     assets: Res<GameAssets>,
+    sprites: Res<ProjectileSprites>,
     mut cam_fx: ResMut<CameraFx>,
     mut events: FireEvents,
     mut player: Query<(&Transform, &mut Player)>,
@@ -351,7 +354,7 @@ pub(super) fn weapon_fire(
     let origin = pl.eye_pos(ptf.translation);
     let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
     let forward = rot * Vec3::NEG_Z;
-    let muzzle = origin + rot * Vec3::new(0.22, -0.18, -0.9);
+    let muzzle = origin + rot * super::viewmodel::gun_muzzle_local(kind);
 
     // Charge management for piercer / plasma ball.
     let charging = matches!(sec.kind, SecondaryKind::ChargePierce)
@@ -493,7 +496,15 @@ pub(super) fn weapon_fire(
             }
             SecondaryKind::CoreEject => {
                 let dmg = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
-                spawn_grenade(&mut commands, &mut bullets, &assets, muzzle, forward, dmg);
+                spawn_grenade(
+                    &mut commands,
+                    &mut bullets,
+                    &assets,
+                    &sprites,
+                    muzzle,
+                    forward,
+                    dmg,
+                );
             }
             SecondaryKind::Cluster => {
                 let base = def.damage * damage_mult(kind, &up, &vitals) * sec.power * up.explosive;
@@ -501,7 +512,15 @@ pub(super) fn weapon_fire(
                     let a = (i as f32 / 5.0) * std::f32::consts::TAU;
                     let offset = rot * Vec3::new(a.cos() * 0.12, a.sin() * 0.08, 0.0);
                     let dir = (forward + offset).normalize();
-                    spawn_micro_rocket(&mut commands, &mut bullets, &assets, muzzle, dir, base);
+                    spawn_micro_rocket(
+                        &mut commands,
+                        &mut bullets,
+                        &assets,
+                        &sprites,
+                        muzzle,
+                        dir,
+                        base,
+                    );
                 }
             }
             SecondaryKind::Overdrive => {
@@ -641,6 +660,7 @@ pub(super) fn weapon_fire(
                 &mut commands,
                 &mut bullets,
                 &assets,
+                &sprites,
                 muzzle,
                 forward,
                 def.damage * damage_mult(kind, &up, &vitals),
@@ -651,6 +671,7 @@ pub(super) fn weapon_fire(
             spawn_bfg(
                 &mut commands,
                 &assets,
+                &sprites,
                 muzzle,
                 forward,
                 def.damage * damage_mult(kind, &up, &vitals) * up.explosive,

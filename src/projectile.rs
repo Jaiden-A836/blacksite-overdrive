@@ -1,10 +1,15 @@
 //! Rockets, enemy bullets and explosion damage resolution.
+//!
+//! Visuals are Doom-style upright 2D billboard sprites (not 3D spheres/cubes).
 
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::assets::GameAssets;
 use crate::core::{
-    AppState, Boot, Explode, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim,
+    AppState, Boot, Explode, GameCamera, Hit, HitKind, LevelEntity, Noise, Player, PlayerHit, Sim,
     PLAYER_RADIUS,
 };
 use crate::doors::Door;
@@ -15,9 +20,14 @@ use crate::progression::Upgrades;
 use crate::props::Prop;
 
 const POOL_PROJECTILES: usize = 80;
+const SPRITE_N: usize = 24;
 
 #[derive(Component)]
 struct PooledProjectile;
+
+/// Yaw-only upright billboard (Doom fireball / rocket style).
+#[derive(Component)]
+pub struct ProjectileBillboard;
 
 /// Reused bullet and rocket entities. Overflow shots still spawn normally.
 #[derive(Resource, Default)]
@@ -26,6 +36,42 @@ pub struct ProjectilePool {
     ready: bool,
     all: Vec<Entity>,
     free: Vec<Entity>,
+}
+
+#[derive(Resource)]
+pub struct ProjectileSprites {
+    bolt_red: Handle<StandardMaterial>,
+    bolt_cyan: Handle<StandardMaterial>,
+    bolt_green: Handle<StandardMaterial>,
+    bolt_fire: Handle<StandardMaterial>,
+    bolt_magenta: Handle<StandardMaterial>,
+    bolt_gold: Handle<StandardMaterial>,
+    rocket: Handle<StandardMaterial>,
+    bfg: Handle<StandardMaterial>,
+}
+
+impl ProjectileSprites {
+    pub fn bolt_for(
+        &self,
+        assets: &GameAssets,
+        mat: &Handle<StandardMaterial>,
+    ) -> Handle<StandardMaterial> {
+        if mat == &assets.red {
+            self.bolt_red.clone()
+        } else if mat == &assets.cyan {
+            self.bolt_cyan.clone()
+        } else if mat == &assets.green {
+            self.bolt_green.clone()
+        } else if mat == &assets.fire {
+            self.bolt_fire.clone()
+        } else if mat == &assets.magenta {
+            self.bolt_magenta.clone()
+        } else if mat == &assets.gold {
+            self.bolt_gold.clone()
+        } else {
+            self.bolt_cyan.clone()
+        }
+    }
 }
 
 #[derive(Component)]
@@ -75,6 +121,7 @@ fn place_projectile(
             MeshMaterial3d(material),
             transform,
             projectile,
+            ProjectileBillboard,
             Visibility::Inherited,
         ));
         return;
@@ -84,6 +131,7 @@ fn place_projectile(
         MeshMaterial3d(material),
         transform,
         projectile,
+        ProjectileBillboard,
         LevelEntity,
     ));
 }
@@ -93,6 +141,7 @@ pub fn spawn_enemy_bullet(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     vel: Vec3,
     damage: f32,
@@ -100,7 +149,7 @@ pub fn spawn_enemy_bullet(
     material: Handle<StandardMaterial>,
 ) {
     spawn_enemy_bullet_ex(
-        commands, pool, assets, pos, vel, damage, size, material, false,
+        commands, pool, assets, sprites, pos, vel, damage, size, material, false,
     );
 }
 
@@ -110,6 +159,7 @@ pub fn spawn_enemy_bullet_ex(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     vel: Vec3,
     damage: f32,
@@ -117,12 +167,13 @@ pub fn spawn_enemy_bullet_ex(
     material: Handle<StandardMaterial>,
     parryable: bool,
 ) {
+    let s = size * 2.2;
     place_projectile(
         commands,
         pool,
-        assets.sphere.clone(),
-        material,
-        Transform::from_translation(pos).with_scale(Vec3::splat(size * 2.0)),
+        assets.quad.clone(),
+        sprites.bolt_for(assets, &material),
+        Transform::from_translation(pos).with_scale(Vec3::new(s, s, 1.0)),
         Projectile {
             vel,
             damage,
@@ -142,11 +193,14 @@ pub fn spawn_rocket(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
 ) {
-    spawn_player_rocket(commands, pool, assets, pos, dir, damage, 42.0, 0.25, false);
+    spawn_player_rocket(
+        commands, pool, assets, sprites, pos, dir, damage, 42.0, 0.25, false,
+    );
 }
 
 /// Lobbed core / UGL grenade — slower, arcing slightly via reduced speed.
@@ -154,6 +208,7 @@ pub fn spawn_grenade(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
@@ -161,18 +216,23 @@ pub fn spawn_grenade(
     let mut d = dir.normalize_or_zero();
     d.y = (d.y + 0.22).clamp(-0.4, 0.65);
     d = d.normalize_or_zero();
-    spawn_player_rocket(commands, pool, assets, pos, d, damage, 22.0, 0.2, false);
+    spawn_player_rocket(
+        commands, pool, assets, sprites, pos, d, damage, 22.0, 0.2, false,
+    );
 }
 
 pub fn spawn_micro_rocket(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
 ) {
-    spawn_player_rocket(commands, pool, assets, pos, dir, damage, 36.0, 0.14, false);
+    spawn_player_rocket(
+        commands, pool, assets, sprites, pos, dir, damage, 36.0, 0.14, false,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -180,6 +240,7 @@ fn spawn_player_rocket(
     commands: &mut Commands,
     pool: &mut ProjectilePool,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     pos: Vec3,
     dir: Vec3,
     damage: f32,
@@ -187,27 +248,20 @@ fn spawn_player_rocket(
     size: f32,
     bfg: bool,
 ) {
-    let transform = Transform::from_translation(pos)
-        .looking_to(dir, Vec3::Y)
-        .with_scale(if bfg {
-            Vec3::splat(size * 2.0)
-        } else {
-            Vec3::new(size * 0.7, size * 0.7, size * 2.2)
-        });
+    let (mat, scale) = if bfg {
+        (sprites.bfg.clone(), Vec3::splat(size * 2.4))
+    } else {
+        (
+            sprites.rocket.clone(),
+            Vec3::new(size * 1.35, size * 2.6, 1.0),
+        )
+    };
     place_projectile(
         commands,
         pool,
-        if bfg {
-            assets.sphere.clone()
-        } else {
-            assets.cube.clone()
-        },
-        if bfg {
-            assets.green.clone()
-        } else {
-            assets.gold.clone()
-        },
-        transform,
+        assets.quad.clone(),
+        mat,
+        Transform::from_translation(pos).with_scale(scale),
         Projectile {
             vel: dir * speed,
             damage,
@@ -223,14 +277,19 @@ fn spawn_player_rocket(
     );
 }
 
-pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: Vec3, damage: f32) {
-    let transform = Transform::from_translation(pos)
-        .looking_to(dir, Vec3::Y)
-        .with_scale(Vec3::new(0.45, 0.45, 0.45));
+pub fn spawn_bfg(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    sprites: &ProjectileSprites,
+    pos: Vec3,
+    dir: Vec3,
+    damage: f32,
+) {
+    let s = 0.95;
     commands.spawn((
-        Mesh3d(assets.sphere.clone()),
-        MeshMaterial3d(assets.green.clone()),
-        transform,
+        Mesh3d(assets.quad.clone()),
+        MeshMaterial3d(sprites.bfg.clone()),
+        Transform::from_translation(pos).with_scale(Vec3::new(s, s, 1.0)),
         PointLight {
             color: Color::srgb(0.3, 1.0, 0.4),
             intensity: 450_000.0,
@@ -250,6 +309,7 @@ pub fn spawn_bfg(commands: &mut Commands, assets: &GameAssets, pos: Vec3, dir: V
             parried: false,
             trail: 0.0,
         },
+        ProjectileBillboard,
         LevelEntity,
     ));
 }
@@ -660,6 +720,7 @@ fn resolve_explosions(
 fn maintain_projectiles(
     mut commands: Commands,
     assets: Res<GameAssets>,
+    sprites: Res<ProjectileSprites>,
     mut pool: ResMut<ProjectilePool>,
     mut slots: Query<(&mut Visibility, &mut Projectile, &mut Transform), With<PooledProjectile>>,
 ) {
@@ -668,8 +729,9 @@ fn maintain_projectiles(
             let entity = commands
                 .spawn((
                     PooledProjectile,
-                    Mesh3d(assets.sphere.clone()),
-                    MeshMaterial3d(assets.red.clone()),
+                    ProjectileBillboard,
+                    Mesh3d(assets.quad.clone()),
+                    MeshMaterial3d(sprites.bolt_red.clone()),
                     Transform::from_xyz(0.0, -40.0, 0.0),
                     Visibility::Hidden,
                     Projectile::dormant(),
@@ -701,14 +763,187 @@ fn recycle_projectiles_on_exit(mut pool: ResMut<ProjectilePool>) {
     pool.pending_recycle = true;
 }
 
+fn projectile_billboard_face(
+    cams: Query<&GlobalTransform, With<GameCamera>>,
+    mut roots: Query<&mut Transform, With<ProjectileBillboard>>,
+) {
+    let Ok(cam) = cams.single() else {
+        return;
+    };
+    let cam_pos = cam.translation();
+    for mut tf in &mut roots {
+        let to = cam_pos - tf.translation;
+        if to.length_squared() < 0.0001 {
+            continue;
+        }
+        tf.rotation = Quat::from_rotation_y(to.x.atan2(to.z));
+    }
+}
+
+fn setup_projectile_sprites(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let bolt = |images: &mut Assets<Image>,
+                materials: &mut Assets<StandardMaterial>,
+                rgb: [u8; 3]| { sprite_mat(materials, images.add(paint_bolt(rgb))) };
+    commands.insert_resource(ProjectileSprites {
+        bolt_red: bolt(&mut images, &mut materials, [255, 60, 50]),
+        bolt_cyan: bolt(&mut images, &mut materials, [60, 220, 255]),
+        bolt_green: bolt(&mut images, &mut materials, [70, 255, 110]),
+        bolt_fire: bolt(&mut images, &mut materials, [255, 140, 40]),
+        bolt_magenta: bolt(&mut images, &mut materials, [255, 50, 220]),
+        bolt_gold: bolt(&mut images, &mut materials, [255, 210, 60]),
+        rocket: sprite_mat(&mut materials, images.add(paint_rocket())),
+        bfg: sprite_mat(&mut materials, images.add(paint_bfg())),
+    });
+}
+
+fn sprite_mat(
+    materials: &mut Assets<StandardMaterial>,
+    image: Handle<Image>,
+) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(image),
+        emissive: LinearRgba::rgb(1.2, 1.1, 0.9),
+        alpha_mode: AlphaMode::Mask(0.35),
+        unlit: true,
+        cull_mode: None,
+        reflectance: 0.0,
+        perceptual_roughness: 1.0,
+        ..default()
+    })
+}
+
+fn paint_bolt(rgb: [u8; 3]) -> Image {
+    let n = SPRITE_N;
+    let mut px = vec![0u8; n * n * 4];
+    let [r, g, b] = rgb;
+    let core = [255, 255, 240, 255];
+    let mid = [r, g, b, 255];
+    let rim = [
+        (r as u16 * 2 / 3) as u8,
+        (g as u16 * 2 / 3) as u8,
+        (b as u16 * 2 / 3) as u8,
+        255,
+    ];
+    // Soft outer glow
+    fill_ellipse(&mut px, n, 12, 11, 9, 9, rim);
+    fill_ellipse(&mut px, n, 12, 11, 6, 6, mid);
+    fill_ellipse(&mut px, n, 12, 11, 3, 3, core);
+    // Short motion streak (reads as a flying bolt)
+    fill_rect(&mut px, n, 3, 10, 7, 3, mid);
+    fill_rect(&mut px, n, 1, 11, 4, 1, rim);
+    nearest_sprite(px, n)
+}
+
+fn paint_rocket() -> Image {
+    let n = SPRITE_N;
+    let mut px = vec![0u8; n * n * 4];
+    let body = [190, 175, 140, 255];
+    let tip = [220, 210, 180, 255];
+    let fin = [90, 85, 75, 255];
+    let band = [200, 60, 40, 255];
+    let flame = [255, 170, 40, 255];
+    let core = [255, 240, 180, 255];
+    // Nose up — upright Doom rocket billboard
+    fill_rect(&mut px, n, 10, 3, 4, 12, body);
+    fill_rect(&mut px, n, 11, 2, 2, 2, tip);
+    fill_rect(&mut px, n, 10, 8, 4, 2, band);
+    fill_rect(&mut px, n, 7, 12, 3, 4, fin);
+    fill_rect(&mut px, n, 14, 12, 3, 4, fin);
+    fill_rect(&mut px, n, 10, 15, 4, 3, flame);
+    fill_rect(&mut px, n, 11, 18, 2, 3, core);
+    nearest_sprite(px, n)
+}
+
+fn paint_bfg() -> Image {
+    let n = SPRITE_N;
+    let mut px = vec![0u8; n * n * 4];
+    let outer = [30, 140, 70, 255];
+    let mid = [60, 230, 110, 255];
+    let core = [210, 255, 200, 255];
+    fill_ellipse(&mut px, n, 12, 12, 10, 10, outer);
+    fill_ellipse(&mut px, n, 12, 12, 7, 7, mid);
+    fill_ellipse(&mut px, n, 12, 12, 3, 3, core);
+    // Corona ticks
+    for (x, y) in [
+        (12, 1),
+        (12, 22),
+        (1, 12),
+        (22, 12),
+        (4, 4),
+        (19, 4),
+        (4, 19),
+        (19, 19),
+    ] {
+        put(&mut px, n, x, y, mid);
+    }
+    nearest_sprite(px, n)
+}
+
+fn nearest_sprite(px: Vec<u8>, n: usize) -> Image {
+    let mut img = Image::new(
+        Extent3d {
+            width: n as u32,
+            height: n as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        px,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Nearest,
+        mipmap_filter: ImageFilterMode::Nearest,
+        ..default()
+    });
+    img
+}
+
+fn put(px: &mut [u8], n: usize, x: i32, y: i32, rgba: [u8; 4]) {
+    if (0..n as i32).contains(&x) && (0..n as i32).contains(&y) {
+        let i = ((y as usize) * n + x as usize) * 4;
+        px[i..i + 4].copy_from_slice(&rgba);
+    }
+}
+
+fn fill_rect(px: &mut [u8], n: usize, x: i32, y: i32, w: i32, h: i32, rgba: [u8; 4]) {
+    for yy in y..y + h {
+        for xx in x..x + w {
+            put(px, n, xx, yy, rgba);
+        }
+    }
+}
+
+fn fill_ellipse(px: &mut [u8], n: usize, cx: i32, cy: i32, rx: i32, ry: i32, rgba: [u8; 4]) {
+    let rx2 = (rx * rx).max(1) as f32;
+    let ry2 = (ry * ry).max(1) as f32;
+    for yy in (cy - ry)..=(cy + ry) {
+        for xx in (cx - rx)..=(cx + rx) {
+            let dx = (xx - cx) as f32;
+            let dy = (yy - cy) as f32;
+            if dx * dx / rx2 + dy * dy / ry2 <= 1.0 {
+                put(px, n, xx, yy, rgba);
+            }
+        }
+    }
+}
+
 pub struct ProjectilePlugin;
 
 impl Plugin for ProjectilePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProjectilePool>()
+            .add_systems(Startup, setup_projectile_sprites)
             .add_systems(Update, maintain_projectiles.in_set(Boot::Recycle))
             .add_systems(OnExit(AppState::Run), recycle_projectiles_on_exit)
             .add_systems(Update, projectile_update.in_set(Sim::Combat))
-            .add_systems(Update, resolve_explosions.in_set(Sim::Resolve));
+            .add_systems(Update, resolve_explosions.in_set(Sim::Resolve))
+            .add_systems(Update, projectile_billboard_face.in_set(Sim::Fx));
     }
 }

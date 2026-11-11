@@ -83,7 +83,7 @@ pub fn spawn_minimap_panel(parent: &mut ChildSpawnerCommands, map: &Minimap) {
             padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(4.0),
-            border: UiRect::all(Val::Px(2.0)),
+            border: UiRect::all(Val::Px(3.0)),
             ..default()
         }))
         .with_children(|p| {

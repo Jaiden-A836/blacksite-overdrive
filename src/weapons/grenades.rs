@@ -10,6 +10,7 @@ use crate::enemy::Enemy;
 use crate::fx::{self, GoreBudget};
 use crate::level::Level;
 use crate::progression::Upgrades;
+use crate::projectile::{ProjectileBillboard, ProjectileSprites};
 use crate::props::Prop;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -263,6 +264,7 @@ pub(super) fn grenade_handling(
 pub(super) fn grenade_throw(
     mut commands: Commands,
     assets: Res<GameAssets>,
+    sprites: Res<ProjectileSprites>,
     input: Res<PlayerInput>,
     up: Res<Upgrades>,
     mut nades: ResMut<GrenadeLoadout>,
@@ -302,11 +304,13 @@ pub(super) fn grenade_throw(
     dir.y = (dir.y + 0.28).clamp(-0.35, 0.75);
     dir = dir.normalize_or_zero();
     let rot = Quat::from_euler(EulerRot::YXZ, pl.yaw, pl.pitch, 0.0);
-    let muzzle = eye + rot * Vec3::new(0.28, -0.2, -0.55);
+    // Leave the hand from lower-right of the view (not from eye center).
+    let muzzle = eye + rot * Vec3::new(0.26, -0.28, -0.42);
     let damage = def.damage * up.explosive;
     spawn_thrown_grenade(
         &mut commands,
         &assets,
+        &sprites,
         nades.current,
         muzzle,
         dir * def.throw_speed + pl.vel * 0.35,
@@ -325,6 +329,7 @@ pub(super) fn grenade_throw(
 fn spawn_thrown_grenade(
     commands: &mut Commands,
     assets: &GameAssets,
+    sprites: &ProjectileSprites,
     kind: GrenadeKind,
     pos: Vec3,
     vel: Vec3,
@@ -336,16 +341,17 @@ fn spawn_thrown_grenade(
     bomblet: bool,
 ) {
     let size = if bomblet { 0.14 } else { 0.22 };
-    let mat = match kind {
+    let tint = match kind {
         GrenadeKind::Frag => assets.gold.clone(),
         GrenadeKind::Sticky => assets.magenta.clone(),
         GrenadeKind::Cluster => assets.fire.clone(),
         GrenadeKind::Concussion => assets.cyan.clone(),
     };
+    let s = size * 2.4;
     commands.spawn((
-        Mesh3d(assets.sphere.clone()),
-        MeshMaterial3d(mat),
-        Transform::from_translation(pos).with_scale(Vec3::splat(size * 2.0)),
+        Mesh3d(assets.quad.clone()),
+        MeshMaterial3d(sprites.bolt_for(assets, &tint)),
+        Transform::from_translation(pos).with_scale(Vec3::new(s, s, 1.0)),
         PointLight {
             color: match kind {
                 GrenadeKind::Frag => Color::srgb(1.0, 0.75, 0.2),
@@ -371,6 +377,7 @@ fn spawn_thrown_grenade(
             size,
             trail: 0.0,
         },
+        ProjectileBillboard,
         LevelEntity,
     ));
 }
@@ -402,6 +409,7 @@ pub(super) fn grenade_update(
     time: Res<Time>,
     level: Res<Level>,
     assets: Res<GameAssets>,
+    sprites: Res<ProjectileSprites>,
     mut gore: ResMut<GoreBudget>,
     mut explosions: EventWriter<Explode>,
     mut nades: Query<(Entity, &mut Transform, &mut ThrownGrenade)>,
@@ -576,6 +584,7 @@ pub(super) fn grenade_update(
                 spawn_thrown_grenade(
                     &mut commands,
                     &assets,
+                    &sprites,
                     kind,
                     pos + dir * 0.35 + Vec3::Y * 0.2,
                     dir * 9.5,
