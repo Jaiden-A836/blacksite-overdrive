@@ -615,6 +615,7 @@ mod tests {
         }
     }
 
+    #[test]
     fn sealed_room_doors_sit_on_outside_throats() {
         for seed in 0..40u64 {
             let mut rng = StdRng::seed_from_u64(seed * 17 + 3);

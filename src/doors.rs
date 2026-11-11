@@ -90,9 +90,9 @@ pub fn spawn_door(
         let open_z = (level.walkable(x0, z0 - 1) as i32) + (level.walkable(x0, z0 + 1) as i32);
         open_z >= open_x
     };
-    // Bite into adjoining wall faces so side gaps disappear.
-    let span = cells.len() as f32 * CELL + 0.28;
-    let thick = 0.5;
+    // Bite into adjoining wall faces so side seams disappear into the masonry.
+    let span = cells.len() as f32 * CELL + 0.4;
+    let thick = 0.55;
     let height = WALL_H;
     let mid = if cells.len() == 1 {
         cell_center(x0, z0)
@@ -108,11 +108,11 @@ pub fn spawn_door(
         std::f32::consts::FRAC_PI_2
     };
 
-    let jamb = 0.22;
+    let jamb = 0.2;
     let seam = 0.05;
     let leaf_w = (span - jamb * 2.0 - seam) * 0.5;
-    let leaf_h = height - jamb * 1.35;
-    let leaf_d = thick * 0.78;
+    let leaf_h = height - jamb * 0.9;
+    let leaf_d = thick * 0.82;
 
     commands
         .spawn((
