@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use rand::Rng;
 
+use super::boss::BossKit;
 use super::{Corpse, Enemy, Model};
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
@@ -27,7 +28,7 @@ pub(super) fn enemy_hits(
     mut explosions: EventWriter<Explode>,
     mut sfx: EventWriter<PlaySfx>,
     mut cam_fx: ResMut<CameraFx>,
-    mut enemies: Query<(&Transform, &mut Enemy)>,
+    mut enemies: Query<(&Transform, &mut Enemy, Option<&BossKit>)>,
     mut corpses: Query<&mut Corpse>,
 ) {
     let mut rng = rand::thread_rng();
@@ -36,9 +37,10 @@ pub(super) fn enemy_hits(
             corpse.vel += hit.dir * hit.knockback * 0.5 + Vec3::Y * 2.0;
             continue;
         }
-        let Ok((tf, mut en)) = enemies.get_mut(hit.target) else {
+        let Ok((tf, mut en, boss)) = enemies.get_mut(hit.target) else {
             continue;
         };
+        let boss_tier = boss.map(|k| k.tier).unwrap_or(0);
         if en.hp <= 0.0 {
             continue;
         }
@@ -222,16 +224,23 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Armor);
         }
         if en.kind.is_boss() {
-            // Bosses drop one saw fuel; a second charge is uncommon.
+            // Bosses drop one saw fuel; higher-tier kits lean toward a second.
             drops.push(PickupKind::SawFuel);
-            if rng.gen_bool(0.35) {
+            let second_fuel = 0.28 + boss_tier as f32 * 0.06;
+            if rng.gen_bool(second_fuel as f64) {
                 drops.push(PickupKind::SawFuel);
             }
-            // Extra lives: often none, commonly one, rarely two.
+            if boss_tier >= 3 && rng.gen_bool(0.25) {
+                drops.push(PickupKind::Ammo);
+                drops.push(PickupKind::DamageBoost);
+            }
+            // Extra lives: often none, commonly one, rarely two (tier nudges odds).
+            let none_p = (0.42 - boss_tier as f32 * 0.03).max(0.28);
+            let one_p = none_p + 0.46;
             let life_roll: f32 = rng.gen();
-            let life_drops = if life_roll < 0.42 {
+            let life_drops = if life_roll < none_p {
                 0
-            } else if life_roll < 0.88 {
+            } else if life_roll < one_p {
                 1
             } else {
                 2
@@ -239,6 +248,11 @@ pub(super) fn enemy_hits(
             for _ in 0..life_drops {
                 drops.push(PickupKind::Life);
             }
+            cam_fx.say(if boss_tier >= 3 {
+                "BOSS DOWN — HEAVY CACHE"
+            } else {
+                "BOSS DOWN"
+            });
         } else if rng.gen_bool(0.015) {
             // Rare non-boss fuel so the saw stays a limited resource.
             drops.push(PickupKind::SawFuel);

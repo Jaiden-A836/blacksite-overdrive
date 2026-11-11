@@ -76,9 +76,22 @@ pub(super) fn compose_encounter(
         pool.push(EnemyKind::Bruiser);
         pool.push(EnemyKind::Heavy);
         pool.push(EnemyKind::Warden);
+        // Deeper runs weight bosses harder so kits keep showing up.
+        if diff >= 3.8 {
+            pool.push(EnemyKind::Warden);
+        }
+        if diff >= 5.0 {
+            pool.push(EnemyKind::Warden);
+        }
     }
     if diff >= 4.0 {
         pool.push(EnemyKind::Goliath);
+        if diff >= 5.2 {
+            pool.push(EnemyKind::Goliath);
+        }
+        if diff >= 6.5 {
+            pool.push(EnemyKind::Goliath);
+        }
     }
     let mut left = budget;
     // Scripted openers that force movement / priority targeting.
@@ -120,8 +133,12 @@ pub(super) fn compose_encounter(
             left -= 3.45;
         }
         6 if diff >= 3.0 => {
-            out.push((EnemyKind::Warden, false));
+            out.push((EnemyKind::Warden, diff >= 5.0 && rng.gen_bool(0.35)));
             out.push((EnemyKind::Leaper, false));
+            if diff >= 4.5 {
+                out.push((EnemyKind::Rusher, false));
+                left -= 1.0;
+            }
             left -= 5.2;
         }
         7 => {
@@ -155,11 +172,25 @@ pub(super) fn compose_encounter(
             left -= 4.0;
         }
         11 if diff >= 4.0 => {
-            out.push((EnemyKind::Goliath, false));
+            out.push((EnemyKind::Goliath, diff >= 5.5 && rng.gen_bool(0.4)));
             out.push((EnemyKind::Swarm, false));
+            if diff >= 5.0 {
+                out.push((EnemyKind::Swarm, false));
+                left -= 0.55;
+            }
             left -= 7.05;
         }
         _ => {}
+    }
+    // Mid/late sectors often open with a boss so procedural kits appear regularly.
+    if out.is_empty() && diff >= 4.5 && rng.gen_bool(0.22) {
+        let boss = if diff >= 5.5 && rng.gen_bool(0.55) {
+            EnemyKind::Goliath
+        } else {
+            EnemyKind::Warden
+        };
+        out.push((boss, rng.gen_bool(0.2)));
+        left -= enemy_cost(boss);
     }
     while left > 0.4 && out.len() < 24 {
         let k = pool[rng.gen_range(0..pool.len())];
@@ -176,9 +207,9 @@ pub(super) fn compose_encounter(
         }
     }
     if kind == RoomKind::Elite {
-        let k = if diff >= 4.0 && rng.gen_bool(0.4) {
+        let k = if diff >= 5.5 || (diff >= 4.0 && rng.gen_bool(0.55)) {
             EnemyKind::Goliath
-        } else if diff >= 3.0 && rng.gen_bool(0.45) {
+        } else if diff >= 3.0 && (diff >= 4.2 || rng.gen_bool(0.6)) {
             EnemyKind::Warden
         } else if diff >= 3.0 {
             EnemyKind::Heavy
@@ -192,6 +223,19 @@ pub(super) fn compose_encounter(
         if diff >= 1.8 {
             out.push((EnemyKind::Flayer, true));
         }
+        // Deep elite rooms can stack a second tank.
+        if diff >= 6.0 && rng.gen_bool(0.4) {
+            out.push((EnemyKind::Warden, true));
+        }
+    }
+    // Arena rooms past mid-run sometimes inject a boss into the mix.
+    if kind == RoomKind::Arena && diff >= 4.0 && rng.gen_bool(0.28) {
+        let boss = if diff >= 5.0 && rng.gen_bool(0.5) {
+            EnemyKind::Goliath
+        } else {
+            EnemyKind::Warden
+        };
+        out.push((boss, diff >= 5.5 && rng.gen_bool(0.3)));
     }
     out
 }

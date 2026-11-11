@@ -1,6 +1,7 @@
 //! Enemy archetypes, AI, damage handling and corpses.
 
 mod ai;
+mod boss;
 mod combat;
 mod model;
 mod spawn;

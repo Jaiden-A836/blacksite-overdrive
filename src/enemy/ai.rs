@@ -3,11 +3,13 @@
 use bevy::prelude::*;
 use rand::Rng;
 
+use super::boss::BossKit;
 use super::{Enemy, PlayerField};
 use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{
-    horizontal, EnemyKind, Explode, LevelEntity, Noise, PlaySfx, Player, PlayerHit, GRAVITY,
+    horizontal, CameraFx, EnemyKind, Explode, LevelEntity, Noise, PlaySfx, Player, PlayerHit,
+    GRAVITY,
 };
 use crate::fx::Fx;
 use crate::level::{cell_center, cell_of, Level};
@@ -121,8 +123,9 @@ pub(super) fn enemy_ai(
     mut sfx: EventWriter<PlaySfx>,
     mut bolts: Projectiles,
     mut fx: Fx,
+    mut cam_fx: ResMut<CameraFx>,
     player: Query<(&Transform, &Player), Without<Enemy>>,
-    mut enemies: Query<(Entity, &mut Transform, &mut Enemy)>,
+    mut enemies: Query<(Entity, &mut Transform, &mut Enemy, Option<&BossKit>)>,
     mut noises: Local<Vec<(Vec3, f32)>>,
     mut woke: Local<Vec<Vec3>>,
 ) {
@@ -137,7 +140,7 @@ pub(super) fn enemy_ai(
     noises.extend(noise.read().map(|n| (n.pos, n.radius)));
     woke.clear();
 
-    for (entity, mut tf, mut en) in &mut enemies {
+    for (entity, mut tf, mut en, boss) in &mut enemies {
         let pos = tf.translation;
         en.anim += dt * (1.0 + horizontal(en.vel).length() * 0.25);
         en.stagger = (en.stagger - dt).max(0.0);
@@ -171,6 +174,9 @@ pub(super) fn enemy_ai(
                 en.awake = true;
                 woke.push(pos);
                 sfx.write(PlaySfx::at(Sfx::Alert, pos));
+                if let Some(kit) = boss {
+                    cam_fx.say(kit.announce(en.kind));
+                }
             } else {
                 en.vel = Vec3::ZERO;
                 continue;
@@ -541,30 +547,69 @@ pub(super) fn enemy_ai(
                 }
             }
             EnemyKind::Warden => {
+                let kit = boss;
+                let slam_range = kit.map_or(5.5, |k| k.slam_range);
+                let slam_cd = kit.map_or(2.2, |k| k.slam_cd);
+                let slam_windup = kit.map_or(0.4, |k| k.slam_windup);
+                let slam_hit = kit.map_or(22.0, |k| k.slam_hit);
+                let slam_knock = kit.map_or(18.0, |k| k.slam_knock);
+                let slam_radius = kit.map_or(3.6, |k| k.slam_radius);
+                let slam_aoe = kit.map_or(10.0, |k| k.slam_aoe);
+                let enraged = kit.is_some_and(|k| k.enraged(en.hp, en.max_hp));
+                if enraged {
+                    speed_mul = 1.4;
+                }
                 move_dir = nav_dir(&level, &field, pos, ppos, direct);
-                if en.los && dist < 5.5 && en.attack_cd <= 0.0 {
-                    en.attack_cd = 2.2;
-                    en.windup = 0.4;
+                // Twin-pulse follow-up.
+                if en.burst_left > 0 && en.windup <= 0.0 && en.attack_cd <= 0.0 {
+                    en.burst_left = 0;
+                    en.windup = slam_windup * 0.55;
+                    en.beep = 1.0;
+                } else if en.los && dist < slam_range && en.attack_cd <= 0.0 && en.windup <= 0.0
+                {
+                    en.attack_cd = slam_cd * if enraged { 0.7 } else { 1.0 };
+                    en.windup = slam_windup;
+                    en.beep = 0.0;
                     sfx.write(PlaySfx::at(Sfx::Alert, pos));
+                } else if let Some(k) = kit.filter(|k| k.has_bolt) {
+                    if en.los && dist < 26.0 && en.lunge_cd <= 0.0 && en.windup <= 0.0 {
+                        en.lunge_cd = rng.gen_range(k.bolt_cd_min..k.bolt_cd_max);
+                        let d = (aim_point - muzzle).normalize_or_zero();
+                        bolts.enemy_bolt(
+                            muzzle,
+                            d * k.bolt_speed,
+                            k.bolt_dmg * en.dmg_scale,
+                            k.bolt_size,
+                            k.bolt,
+                            false,
+                        );
+                        sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
+                    }
                 }
                 if en.windup > 0.0 {
                     en.windup -= dt;
                     move_dir = Vec3::ZERO;
                     if en.windup <= 0.0 {
+                        let pulse = if en.beep > 0.0 { 0.65 } else { 1.0 };
                         player_hits.write(PlayerHit {
-                            damage: 22.0 * en.dmg_scale,
+                            damage: slam_hit * en.dmg_scale * pulse,
                             from: pos,
-                            knock: 18.0,
+                            knock: slam_knock * pulse,
                         });
                         explosions.write(Explode {
                             pos: pos + Vec3::Y * 0.2,
-                            radius: 3.6,
-                            damage: 10.0 * en.dmg_scale,
+                            radius: slam_radius * (0.85 + 0.15 * pulse),
+                            damage: slam_aoe * en.dmg_scale * pulse,
                             by_player: false,
-                            force: 12.0,
+                            force: 12.0 * pulse,
                         });
                         sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
                         sfx.write(PlaySfx::at(Sfx::Explosion, pos));
+                        if kit.is_some_and(|k| k.twin_pulse) && en.beep <= 0.0 {
+                            en.burst_left = 1;
+                            en.attack_cd = 0.12;
+                        }
+                        en.beep = 0.0;
                     }
                 }
             }
@@ -729,20 +774,56 @@ pub(super) fn enemy_ai(
                 }
             }
             EnemyKind::Goliath => {
+                let kit = boss;
+                let slam_range = kit.map_or(8.0, |k| k.slam_range);
+                let slam_cd = kit.map_or(2.6, |k| k.slam_cd);
+                let slam_windup = kit.map_or(0.55, |k| k.slam_windup);
+                let slam_hit = kit.map_or(26.0, |k| k.slam_hit);
+                let slam_knock = kit.map_or(22.0, |k| k.slam_knock);
+                let slam_radius = kit.map_or(4.4, |k| k.slam_radius);
+                let slam_aoe = kit.map_or(14.0, |k| k.slam_aoe);
+                let enraged = kit.is_some_and(|k| k.enraged(en.hp, en.max_hp));
+                if enraged {
+                    speed_mul = 1.35;
+                }
                 move_dir = nav_dir(&level, &field, pos, ppos, direct);
-                if en.los && dist < 8.0 && en.attack_cd <= 0.0 {
-                    en.attack_cd = 2.6;
-                    en.windup = 0.55;
+                if en.burst_left > 0 && en.windup <= 0.0 && en.attack_cd <= 0.0 {
+                    en.burst_left = 0;
+                    en.windup = slam_windup * 0.55;
+                    en.beep = 1.0;
+                } else if en.los && dist < slam_range && en.attack_cd <= 0.0 && en.windup <= 0.0
+                {
+                    en.attack_cd = slam_cd * if enraged { 0.72 } else { 1.0 };
+                    en.windup = slam_windup;
+                    en.beep = 0.0;
                     sfx.write(PlaySfx::at(Sfx::Alert, pos));
-                } else if en.los && dist < 28.0 && en.lunge_cd <= 0.0 && en.windup <= 0.0 {
-                    en.lunge_cd = rng.gen_range(2.4..3.4);
+                } else if kit.map_or(true, |k| k.has_bolt)
+                    && en.los
+                    && dist < 28.0
+                    && en.lunge_cd <= 0.0
+                    && en.windup <= 0.0
+                {
+                    let (bd, bs, bmin, bmax, bsz, bolt) = kit.map_or(
+                        (14.0, 11.0, 2.4, 3.4, 0.36, Bolt::Fire),
+                        |k| {
+                            (
+                                k.bolt_dmg,
+                                k.bolt_speed,
+                                k.bolt_cd_min,
+                                k.bolt_cd_max,
+                                k.bolt_size,
+                                k.bolt,
+                            )
+                        },
+                    );
+                    en.lunge_cd = rng.gen_range(bmin..bmax) * if enraged { 0.75 } else { 1.0 };
                     let d = (aim_point - muzzle).normalize_or_zero();
                     bolts.enemy_bolt(
                         muzzle,
-                        d * 11.0,
-                        14.0 * en.dmg_scale,
-                        0.36,
-                        Bolt::Fire,
+                        d * bs,
+                        bd * en.dmg_scale,
+                        bsz,
+                        bolt,
                         false,
                     );
                     sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
@@ -751,20 +832,26 @@ pub(super) fn enemy_ai(
                     en.windup -= dt;
                     move_dir = Vec3::ZERO;
                     if en.windup <= 0.0 {
+                        let pulse = if en.beep > 0.0 { 0.65 } else { 1.0 };
                         player_hits.write(PlayerHit {
-                            damage: 26.0 * en.dmg_scale,
+                            damage: slam_hit * en.dmg_scale * pulse,
                             from: pos,
-                            knock: 22.0,
+                            knock: slam_knock * pulse,
                         });
                         explosions.write(Explode {
                             pos: pos + Vec3::Y * 0.2,
-                            radius: 4.4,
-                            damage: 14.0 * en.dmg_scale,
+                            radius: slam_radius * (0.85 + 0.15 * pulse),
+                            damage: slam_aoe * en.dmg_scale * pulse,
                             by_player: false,
-                            force: 16.0,
+                            force: 16.0 * pulse,
                         });
                         sfx.write(PlaySfx::at(Sfx::EnemyHeavy, pos));
                         sfx.write(PlaySfx::at(Sfx::Explosion, pos));
+                        if kit.is_some_and(|k| k.twin_pulse) && en.beep <= 0.0 {
+                            en.burst_left = 1;
+                            en.attack_cd = 0.12;
+                        }
+                        en.beep = 0.0;
                     }
                 }
             }
@@ -834,7 +921,7 @@ pub(super) fn enemy_ai(
     }
 
     if !woke.is_empty() {
-        for (_, tf, mut en) in &mut enemies {
+        for (_, tf, mut en, _) in &mut enemies {
             if !en.awake
                 && woke
                     .iter()

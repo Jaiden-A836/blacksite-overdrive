@@ -23,7 +23,7 @@ src/
 ├── projectile.rs      Pooled rockets and bolts
 │   └── projectile/    sprites, explosion
 ├── enemy.rs           Enemy component and plugin
-│   └── enemy/         spec, spawn, ai, combat, model, sprite
+│   └── enemy/         spec, spawn, boss (procedural kits), ai, combat, model, sprite
 │
 ├── doors.rs           Smashable doors
 ├── props.rs           Crates and explosive barrels
@@ -113,6 +113,7 @@ Each of these holds mutable access to its own resources. A system must not also 
 
 - **Weapon** — add a `WeaponKind` variant, its `WeaponDef` row and `ALL` entry in `weapons/defs.rs`, list it in a `WeaponFamily` (five families, three guns each), and grow `Arsenal.slots` if needed. Give it a sprite in `item_sprites/viewmodels.rs`. The compiler flags every `match` that needs a new arm.
 - **Enemy** — add an `EnemyKind` variant and `ALL` entry in `core.rs`, then fill in `enemy/spec.rs`, `enemy/sprite.rs`, `enemy/model.rs`, a behavior arm in `enemy/ai.rs`, and its cost and rewards in `director/encounters.rs` and `progression.rs`.
+- **Boss kit** — Warden/Goliath spawn rolls a `BossKit` in `enemy/boss.rs` from difficulty; AI reads kit fields instead of hardcoding every pattern. Prefer new mutators there over new boss kinds.
 - **Upgrade** — add an `UpgradeId` variant with its name, description and effect in `progression.rs`.
 
 ## Testing

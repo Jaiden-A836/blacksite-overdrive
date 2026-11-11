@@ -75,7 +75,7 @@ You start with the M9. New weapons come from caches, secret rooms and the shop. 
 
 ### Chainsaw
 
-Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charge: standard enemies die instantly, bosses (Warden, Goliath) take a large chunk. Chainsaw kills refill ammo. You start with three charges; refill them from boss drops (always one, sometimes two), rare non-boss drops (~1.5%), and the shop.
+Hold `R` to rev the saw. When an enemy comes into reach it spends one fuel charge: standard enemies die instantly, bosses (Warden, Goliath) take a large chunk. Chainsaw kills refill ammo. You start with three charges; refill them from boss drops (always one, more often two on high-tier kits), rare non-boss drops (~1.5%), and the shop.
 
 ### Grenades
 
@@ -91,7 +91,9 @@ Twenty-one enemy types appear as difficulty rises.
 | Flankers | Stalker, Phantom (blinks), Bomber (explodes on contact) |
 | Ranged | Spitter, Drone, Flayer, Marksman, Virt, Sentry (stationary turret) |
 | Heavy | Berserker (enrages below half health), Shield (resists frontal bullets), Cannon, Bruiser, Heavy |
-| Boss | Warden, Goliath (ground slams) |
+| Boss | Warden, Goliath — ground slams, and deeper kits can add bolts, twin pulses, enrage, etc. |
+
+**Bosses** unlock around mid-run and keep returning with **procedural kits** rolled from sector difficulty (armored, frenzy, quake, siege, rage, twin, hunt, …). Stats, slam timing, ranges, bolt loadouts and tint shift per spawn; elite rooms and late arenas bias toward tougher kits. Waking a boss flashes its epithet on the banner.
 
 **Elites** are larger, gold-tinted variants with 2.4× health and more damage. They pay triple coins and score and drop extra pickups.
 
