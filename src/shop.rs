@@ -182,8 +182,11 @@ pub fn spawn_shop_terminal(
             p.spawn((
                 Mesh3d(assets.cube.clone()),
                 MeshMaterial3d(trim),
-                Transform::from_xyz(0.0, 0.0, -0.05)
-                    .with_scale(Vec3::new(size.x * 1.12, size.y * 1.12, 0.12)),
+                Transform::from_xyz(0.0, 0.0, -0.05).with_scale(Vec3::new(
+                    size.x * 1.12,
+                    size.y * 1.12,
+                    0.12,
+                )),
             ));
             p.spawn((
                 Mesh3d(assets.quad.clone()),
@@ -337,9 +340,9 @@ fn shop_interact(
     let dir = pl.look_dir();
 
     // Walk away from the booth → close catalog.
-    let near_booth = terminals.iter().any(|tf| {
-        horizontal_dist(ptf.translation, tf.translation) < 5.5
-    });
+    let near_booth = terminals
+        .iter()
+        .any(|tf| horizontal_dist(ptf.translation, tf.translation) < 5.5);
     if open.0 && !near_booth {
         open.0 = false;
     }

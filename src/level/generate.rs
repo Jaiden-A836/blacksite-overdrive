@@ -77,8 +77,8 @@ fn carve_corridor(
 pub fn generate_shop(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     let (w, h) = (GRID_W, GRID_H);
     let mut tiles = vec![Tile::Wall; (w * h) as usize];
-    let rw = 18;
-    let rh = 12;
+    let rw = 14;
+    let rh = 10;
     let x0 = w / 2 - rw / 2;
     let z0 = h / 2 - rh / 2;
     let hall = Room {
@@ -126,8 +126,8 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     let (w, h) = (GRID_W, GRID_H);
     let mut tiles = vec![Tile::Wall; (w * h) as usize];
     let mut rooms: Vec<Room> = Vec::new();
-    // Fewer rooms, bigger volumes — less hallway sprawl.
-    let target = 5 + floor_idx.min(4) as usize;
+    // Compact arenas, short connectors — arena-FPS footprint, not sprawling sims.
+    let target = 4 + floor_idx.min(3) as usize;
 
     for attempt in 0..1100 {
         if rooms.len() >= target {
@@ -136,21 +136,21 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         let first = rooms.is_empty();
         let roll = rng.gen::<f32>();
         let (rw, rh) = if first {
-            (11, 11)
-        } else if roll < 0.38 {
-            // Big open arenas.
-            (rng.gen_range(16..=22), rng.gen_range(14..=20))
+            (9, 9)
+        } else if roll < 0.36 {
+            // Open arenas (varied, but no warehouse-scale boxes).
+            (rng.gen_range(11..=15), rng.gen_range(10..=13))
         } else if roll < 0.62 {
             // Mid combat chambers.
-            (rng.gen_range(11..=15), rng.gen_range(10..=14))
+            (rng.gen_range(8..=11), rng.gen_range(8..=11))
         } else if roll < 0.78 {
             // Compact vertical pits for parkour fights.
-            (rng.gen_range(8..=11), rng.gen_range(8..=11))
+            (rng.gen_range(7..=9), rng.gen_range(7..=9))
         } else if rng.gen_bool(0.5) {
             // Wide bridge galleries (still walkable chambers, not tunnels).
-            (rng.gen_range(16..=22), rng.gen_range(6..=8))
+            (rng.gen_range(12..=16), rng.gen_range(5..=7))
         } else {
-            (rng.gen_range(6..=8), rng.gen_range(16..=22))
+            (rng.gen_range(5..=7), rng.gen_range(12..=16))
         };
 
         // Prefer packing near an existing room so connectors stay short.
@@ -159,23 +159,23 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         } else {
             let anchor = &rooms[rng.gen_range(0..rooms.len())];
             let side = rng.gen_range(0..4);
-            let gap = rng.gen_range(2..=5);
+            let gap = rng.gen_range(1..=3);
             let (ax, az) = match side {
                 0 => (
-                    anchor.x0 - rw - gap + rng.gen_range(0..3),
+                    anchor.x0 - rw - gap + rng.gen_range(0..2),
                     anchor.z0 + rng.gen_range(-2..3),
                 ),
                 1 => (
-                    anchor.x1 + gap - rng.gen_range(0..3),
+                    anchor.x1 + gap - rng.gen_range(0..2),
                     anchor.z0 + rng.gen_range(-2..3),
                 ),
                 2 => (
                     anchor.x0 + rng.gen_range(-2..3),
-                    anchor.z0 - rh - gap + rng.gen_range(0..3),
+                    anchor.z0 - rh - gap + rng.gen_range(0..2),
                 ),
                 _ => (
                     anchor.x0 + rng.gen_range(-2..3),
-                    anchor.z1 + gap - rng.gen_range(0..3),
+                    anchor.z1 + gap - rng.gen_range(0..2),
                 ),
             };
             (ax.clamp(2, w - rw - 2), az.clamp(2, h - rh - 2))
@@ -209,20 +209,20 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             .min_by_key(|&j| center_dist(&rooms[i], &rooms[j]))
             .unwrap_or(0);
         let dist = center_dist(&rooms[i], &rooms[j]);
-        // Wide short connectors; insert a mid chamber on long spans.
-        let width = if dist <= 10 {
-            rng.gen_range(4..=5)
-        } else if dist <= 18 {
-            4
-        } else {
+        // Short connectors; insert a mid chamber only on longer spans.
+        let width = if dist <= 8 {
+            rng.gen_range(3..=4)
+        } else if dist <= 14 {
             3
+        } else {
+            2
         };
         let a = rooms[i].center_cell();
         let b = rooms[j].center_cell();
-        if dist > 16 {
+        if dist > 12 {
             let mid = ((a.0 + b.0) / 2, (a.1 + b.1) / 2);
-            let jw = rng.gen_range(5..=7);
-            let jh = rng.gen_range(5..=7);
+            let jw = rng.gen_range(4..=6);
+            let jh = rng.gen_range(4..=6);
             let jx0 = (mid.0 - jw / 2).clamp(2, w - jw - 2);
             let jz0 = (mid.1 - jh / 2).clamp(2, h - jh - 2);
             for z in jz0..jz0 + jh {
@@ -238,7 +238,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         }
     }
     // A couple of extra loops so arenas interconnect like Ultrakill hubs.
-    for _ in 0..3 {
+    for _ in 0..2 {
         if rooms.len() < 2 {
             break;
         }
@@ -249,7 +249,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
                 &mut tiles,
                 rooms[a].center_cell(),
                 rooms[b].center_cell(),
-                rng.gen_range(3..=5),
+                rng.gen_range(2..=4),
                 rng.gen_bool(0.5),
             );
         }
@@ -289,17 +289,17 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
             level.rooms[i].x1 - level.rooms[i].x0,
             level.rooms[i].z1 - level.rooms[i].z0,
         );
-        let gallery = rw.max(rh) >= 14 && rw.min(rh) <= 8;
+        let gallery = rw.max(rh) >= 12 && rw.min(rh) <= 7;
         let kind = if i == 0 {
             RoomKind::Start
         } else if i == exit_room {
             RoomKind::Exit
-        } else if area >= 140 || gallery || (area >= 100 && rng.gen_bool(0.55)) {
+        } else if area >= 95 || gallery || (area >= 72 && rng.gen_bool(0.55)) {
             RoomKind::Arena
-        } else if !cache_done && area <= 80 {
+        } else if !cache_done && area <= 55 {
             cache_done = true;
             RoomKind::Cache
-        } else if !elite_done && area <= 110 && rng.gen_bool(0.6) {
+        } else if !elite_done && area <= 80 && rng.gen_bool(0.6) {
             elite_done = true;
             RoomKind::Elite
         } else if rng.gen_bool(0.18) {

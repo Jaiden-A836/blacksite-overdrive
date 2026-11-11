@@ -1,14 +1,14 @@
 //! Procedural retro item / terminal sprites on Doom-style upright billboards.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageSampler, ImageSamplerDescriptor, ImageFilterMode};
+use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::assets::GameAssets;
 use crate::core::GameCamera;
-use crate::shop::ShopOffer;
 use crate::pickups::PickupKind;
+use crate::shop::ShopOffer;
 use crate::weapons::{GrenadeKind, WeaponFamily, WeaponKind};
 
 const N: usize = 48;

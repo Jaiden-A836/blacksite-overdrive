@@ -198,8 +198,8 @@ fn entrance_throats(level: &Level, room: &Room) -> Vec<Vec<(i32, i32)>> {
     throats
 }
 
-/// Seal Storage / Elite / Cache rooms with smashable doors across every entrance throat.
-pub(super) fn place_doors(level: &mut Level, _rng: &mut StdRng) {
+/// Seal Storage / Elite / Cache rooms with 1–2 smashable doorways (not whole throats).
+pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
     let start = level.rooms[level.start_room].center_cell();
     let sealed: Vec<usize> = level
         .rooms
@@ -216,14 +216,22 @@ pub(super) fn place_doors(level: &mut Level, _rng: &mut StdRng) {
     for room_idx in sealed {
         let room = level.rooms[room_idx].clone();
         let mut throats = entrance_throats(level, &room);
-        // Skip merged arena-scale gaps; only seal compact doorway mouths.
-        throats.retain(|t| (1..=6).contains(&t.len()));
+        // Skip gallery-scale merges; only seal compact doorway mouths.
+        throats.retain(|t| (1..=5).contains(&t.len()));
         if throats.is_empty() {
             continue;
         }
-        // Narrowest first so true doorways win over wide galleries.
+        // Narrowest first so true doorways win over wide openings.
         throats.sort_by_key(|t| t.len());
-        for throat in throats {
+        // At most two smashable entrances; wall the rest shut.
+        let door_slots = if throats.len() > 1 && rng.gen_bool(0.4) {
+            2
+        } else {
+            1
+        };
+        let (door_throats, wall_throats) = throats.split_at(door_slots.min(throats.len()));
+
+        for throat in wall_throats {
             if throat
                 .iter()
                 .any(|&(x, z)| (x - start.0).abs() < 2 && (z - start.1).abs() < 2)
@@ -234,8 +242,38 @@ pub(super) fn place_doors(level: &mut Level, _rng: &mut StdRng) {
                 .iter()
                 .map(|&(x, z)| level.tiles[(z * GRID_W + x) as usize])
                 .collect();
-            for &(x, z) in &throat {
-                level.tiles[(z * GRID_W + x) as usize] = Tile::Door;
+            for &(x, z) in throat {
+                level.tiles[(z * GRID_W + x) as usize] = Tile::Wall;
+            }
+            let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+            if reachable(&level.tiles, start) != open_count {
+                for (&(x, z), &t) in throat.iter().zip(&previous) {
+                    level.tiles[(z * GRID_W + x) as usize] = t;
+                }
+            }
+        }
+
+        for throat in door_throats {
+            if throat
+                .iter()
+                .any(|&(x, z)| (x - start.0).abs() < 2 && (z - start.1).abs() < 2)
+            {
+                continue;
+            }
+            // Width scales with the opening: 1-wide stays 1, wider mouths get a 2-cell door.
+            let door_w = if throat.len() >= 2 { 2 } else { 1 };
+            let start_i = (throat.len() - door_w) / 2;
+            let previous: Vec<_> = throat
+                .iter()
+                .map(|&(x, z)| level.tiles[(z * GRID_W + x) as usize])
+                .collect();
+            for (i, &(x, z)) in throat.iter().enumerate() {
+                let tile = if i >= start_i && i < start_i + door_w {
+                    Tile::Door
+                } else {
+                    Tile::Wall
+                };
+                level.tiles[(z * GRID_W + x) as usize] = tile;
             }
             let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
             if reachable(&level.tiles, start) != open_count {

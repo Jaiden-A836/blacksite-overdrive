@@ -1,5 +1,17 @@
 # Gameplay systems
 
+## Floor scale
+
+Combat floors use a compact 44×44 cell grid with fewer, tighter rooms (arenas roughly 11–15 cells across). Layouts favor short connectors over sprawling warehouses so fights stay close and readable.
+
+## Doors
+
+Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Each doorway is 1–2 cells wide (wider openings get a 2-cell door centered in the throat; leftover mouth is walled). Door meshes span the full ceiling height.
+
+## Tactical map
+
+The HUD includes a fog-of-war minimap (top-right). Explored tiles stay revealed; the compass arrow in Mission Uplink remains for exit/hostile bearing.
+
 ## Black Market (shop floors)
 
 Shop floors are safe Ultrakill-style vendor rooms.

@@ -12,18 +12,18 @@ use crate::progression::Progress;
 use super::FloorState;
 
 pub(crate) fn hp_scale(diff: f32) -> f32 {
-    1.0 + 0.035 * diff
+    1.0 + 0.028 * diff
 }
 
 pub(crate) fn dmg_scale(diff: f32) -> f32 {
-    (1.0 + 0.02 * diff).min(1.9)
+    (1.0 + 0.016 * diff).min(1.7)
 }
 
 pub fn difficulty(stats: &RunStats, progress: &Progress) -> f32 {
-    stats.floor.saturating_sub(1) as f32 * 0.65
-        + (progress.level.saturating_sub(1)) as f32 * 0.18
-        + stats.time / 150.0 * 0.35
-        + stats.kills as f32 / 100.0
+    stats.floor.saturating_sub(1) as f32 * 0.55
+        + (progress.level.saturating_sub(1)) as f32 * 0.15
+        + stats.time / 180.0 * 0.3
+        + stats.kills as f32 / 120.0
 }
 
 fn enemy_cost(k: EnemyKind) -> f32 {

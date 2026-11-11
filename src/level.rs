@@ -20,8 +20,8 @@ pub use mesh::LevelMeshes;
 pub use texture::make_texture;
 pub use theme::{Theme, THEMES};
 
-pub const GRID_W: i32 = 64;
-pub const GRID_H: i32 = 64;
+pub const GRID_W: i32 = 44;
+pub const GRID_H: i32 = 44;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tile {
@@ -91,7 +91,6 @@ pub struct Level {
     pub tiles: Vec<Tile>,
     pub rooms: Vec<Room>,
     pub theme: usize,
-    #[allow(dead_code)]
     pub floor_idx: u32,
     pub start_room: usize,
     pub exit_room: usize,
@@ -591,6 +590,7 @@ mod tests {
                 })
                 .collect();
             for room in sealed {
+                let mut door_cells = Vec::new();
                 for z in 0..level.h {
                     for x in 0..level.w {
                         if level.tile(x, z) != Tile::Door {
@@ -615,8 +615,32 @@ mod tests {
                             !room.contains(cell_center(x, z)),
                             "door ({x},{z}) should be outside room interior for seed {seed}"
                         );
+                        door_cells.push((x, z));
                     }
                 }
+                // Group into runs; sealed rooms get at most two doorways, each ≤2 cells.
+                let mut runs = 0;
+                let mut seen = std::collections::HashSet::new();
+                for &(x, z) in &door_cells {
+                    if !seen.insert((x, z)) {
+                        continue;
+                    }
+                    runs += 1;
+                    let mut len = 1;
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let (mut cx, mut cz) = (x + dx, z + dz);
+                        while door_cells.contains(&(cx, cz)) && seen.insert((cx, cz)) {
+                            len += 1;
+                            cx += dx;
+                            cz += dz;
+                        }
+                    }
+                    assert!(
+                        len <= 2,
+                        "doorway wider than 2 cells ({len}) for seed {seed}"
+                    );
+                }
+                assert!(runs <= 2, "sealed room has {runs} doorways for seed {seed}");
             }
         }
     }

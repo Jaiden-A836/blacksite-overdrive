@@ -8,6 +8,7 @@ use bevy::core_pipeline::core_3d::graph::{Core3d, Node3d};
 use bevy::core_pipeline::fullscreen_vertex_shader::fullscreen_shader_vertex_state;
 use bevy::ecs::query::QueryItem;
 use bevy::image::ImageSampler;
+use bevy::picking::prelude::Pickable;
 use bevy::prelude::*;
 use bevy::render::extract_component::{
     ComponentUniforms, DynamicUniformIndex, ExtractComponent, ExtractComponentPlugin,
@@ -21,7 +22,6 @@ use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice};
 use bevy::render::view::ViewTarget;
 use bevy::render::RenderApp;
-use bevy::picking::prelude::Pickable;
 use bevy::ui::FocusPolicy;
 
 const PS2_POST_SHADER: Handle<Shader> = weak_handle!("a7c91e2b-4f08-4d55-9e1a-6b2c8d0f3a11");

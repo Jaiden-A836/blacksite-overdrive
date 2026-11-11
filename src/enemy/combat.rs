@@ -10,8 +10,8 @@ use crate::core::{
     horizontal, CameraFx, EnemyKind, Explode, Hit, HitKind, Kill, PlaySfx, Vitals, GRAVITY,
 };
 use crate::fx::{self, GoreBudget};
-use crate::level::Level;
 use crate::item_sprites::ItemSprites;
+use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
 
 #[allow(clippy::too_many_arguments)]

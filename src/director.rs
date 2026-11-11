@@ -19,11 +19,11 @@ use crate::core::{
 use crate::doors::spawn_door;
 use crate::enemy::{spawn_enemy, Enemy, EnemySprites, PlayerField};
 use crate::fx::GoreBudget;
+use crate::item_sprites::ItemSprites;
 use crate::level::{self, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
-use crate::item_sprites::ItemSprites;
 use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shop_terminal};
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
@@ -216,22 +216,16 @@ fn generate_floor(
             theme.trim[2] * 0.7,
         ),
     );
-    for z in 0..level.h {
-        for x in 0..level.w {
-            if level.tile(x, z) != level::Tile::Door {
-                continue;
-            }
-            let secret = level.secret_doors.contains(&(x, z));
-            spawn_door(
-                &mut commands,
-                &assets,
-                door_mat.clone(),
-                door_trim.clone(),
-                (x, z),
-                secret,
-                &level,
-            );
-        }
+    for (cells, secret) in crate::doors::door_runs(&level) {
+        spawn_door(
+            &mut commands,
+            &assets,
+            door_mat.clone(),
+            door_trim.clone(),
+            &cells,
+            secret,
+            &level,
+        );
     }
 
     // Props.
@@ -356,13 +350,7 @@ fn generate_floor(
             let Some(at) = level.random_floor_in(room, &mut rng, 0) else {
                 continue;
             };
-            spawn_pickup(
-                &mut commands,
-                &assets,
-                &env.items,
-                PickupKind::Armor,
-                at,
-            );
+            spawn_pickup(&mut commands, &assets, &env.items, PickupKind::Armor, at);
             spawn_pickup(
                 &mut commands,
                 &assets,
@@ -415,7 +403,7 @@ fn generate_floor(
 
     // Encounters (skipped on shop floors).
     let mut total = 0;
-    let base_budget = 3.2 + diff * 1.15;
+    let base_budget = 2.7 + diff * 0.95;
     floor_state.ambush_done = vec![false; level.rooms.len()];
     floor_state.wave2_done = vec![false; level.rooms.len()];
     floor_state.arena_alive = vec![0; level.rooms.len()];
@@ -423,14 +411,14 @@ fn generate_floor(
         for (i, room) in level.rooms.iter().enumerate() {
             let budget = match room.kind {
                 RoomKind::Start | RoomKind::Cache | RoomKind::Secret | RoomKind::Shop => continue,
-                RoomKind::Arena => base_budget * 1.2,
-                RoomKind::Exit => base_budget * 0.9,
-                RoomKind::Storage => base_budget * 0.6,
+                RoomKind::Arena => base_budget * 1.15,
+                RoomKind::Exit => base_budget * 0.85,
+                RoomKind::Storage => base_budget * 0.55,
                 RoomKind::Elite | RoomKind::Combat => {
-                    base_budget * (0.7 + room.area() as f32 / 120.0)
+                    base_budget * (0.65 + room.area() as f32 / 95.0)
                 }
             };
-            let squad = encounters::compose_encounter(&mut rng, diff, budget.min(26.0), room.kind);
+            let squad = encounters::compose_encounter(&mut rng, diff, budget.min(20.0), room.kind);
             for (kind, elite) in squad {
                 let margin = if matches!(
                     kind,
@@ -467,7 +455,7 @@ fn generate_floor(
             }
         }
         // A few wanderers already awake in the corridors keep the pace up on later floors.
-        for _ in 0..(floor.min(6)) {
+        for _ in 0..(floor.min(4)) {
             let room = &level.rooms[rng.gen_range(1..level.rooms.len())];
             if matches!(room.kind, RoomKind::Secret | RoomKind::Shop) {
                 continue;
@@ -590,7 +578,7 @@ fn floor_logic(
     let diff = encounters::difficulty(&stats, &progress);
 
     let alive = enemies.iter().count() as u32;
-    let needed = (floor.total as f32 * 0.65).ceil() as u32;
+    let needed = (floor.total as f32 * 0.55).ceil() as u32;
     let dead = floor.total.saturating_sub(alive);
     if floor.is_shop && !floor.exit_open {
         floor.exit_open = true;
@@ -630,7 +618,7 @@ fn floor_logic(
                     &mut floor,
                     &mut rng,
                     diff,
-                    5.0 + diff * 1.0,
+                    4.0 + diff * 0.85,
                     ptf.translation,
                     &assets.cyan,
                 );
@@ -651,7 +639,7 @@ fn floor_logic(
                         &mut floor,
                         &mut rng,
                         diff,
-                        4.5 + diff * 0.85,
+                        3.4 + diff * 0.7,
                         ptf.translation,
                         &assets.magenta,
                     );

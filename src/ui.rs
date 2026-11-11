@@ -2,6 +2,7 @@
 
 mod hud;
 mod menu;
+mod minimap;
 mod overlays;
 mod shop_ui;
 mod style;
@@ -13,6 +14,7 @@ use bevy::window::{CursorGrabMode, PrimaryWindow};
 
 use crate::core::{AppState, BotMode, Phase, Player};
 use crate::director::{FloorState, GenRequest};
+use crate::doors::Door;
 use crate::shop::{ShopCatalogOpen, ShopTerminal};
 
 use hud::{spawn_hud, HudRoot};
@@ -171,13 +173,109 @@ fn shop_smoke(
     }
 }
 
+/// Face a smashable door and capture proof shots when `BLACKSITE_DOOR=1`.
+#[allow(clippy::too_many_arguments)]
+fn door_smoke(
+    mut commands: Commands,
+    time: Res<Time>,
+    state: Res<State<AppState>>,
+    level: Option<Res<crate::level::Level>>,
+    doors: Query<(&Transform, &Door)>,
+    mut player: Query<(&mut Transform, &mut Player), Without<Door>>,
+    bot: Option<Res<BotMode>>,
+    mut next: ResMut<NextState<AppState>>,
+    mut exit: EventWriter<AppExit>,
+    mut faced: Local<bool>,
+    mut shots: Local<usize>,
+) {
+    if std::env::var("BLACKSITE_DOOR").is_err() {
+        return;
+    }
+    if bot.is_none() && *state.get() == AppState::Menu && time.elapsed_secs() > 1.0 {
+        next.set(AppState::Run);
+    }
+    if !*faced {
+        let Some(level) = level.as_ref() else {
+            return;
+        };
+        // Prefer multi-cell corridor seals so width + height are both visible.
+        let mut best: Option<(&Transform, &Door)> = None;
+        for (tf, door) in &doors {
+            if best
+                .as_ref()
+                .is_none_or(|(_, d)| door.cells.len() > d.cells.len())
+            {
+                best = Some((tf, door));
+            }
+        }
+        let Some((dtf, door)) = best else {
+            return;
+        };
+        if let Ok((mut ptf, mut pl)) = player.single_mut() {
+            let (cx, cz) = door.cells[0];
+            let mut stand = None;
+            for (dx, dz) in [
+                (0, 2),
+                (0, -2),
+                (2, 0),
+                (-2, 0),
+                (0, 3),
+                (0, -3),
+                (3, 0),
+                (-3, 0),
+            ] {
+                let (nx, nz) = (cx + dx, cz + dz);
+                if level.walkable(nx, nz) {
+                    stand = Some(crate::level::cell_center(nx, nz));
+                    break;
+                }
+            }
+            let Some(stand) = stand else {
+                return;
+            };
+            ptf.translation = stand;
+            let d = dtf.translation - ptf.translation;
+            pl.yaw = (-d.x).atan2(-d.z);
+            pl.pitch = 0.18;
+            println!(
+                "[DOOR] cells={} height={:.2} secret={}",
+                door.cells.len(),
+                door.height,
+                door.secret
+            );
+            *faced = true;
+        }
+    }
+    if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
+        let marks = [1.0, 1.8, 2.6];
+        if *shots < marks.len() && time.elapsed_secs() > marks[*shots] + 2.5 {
+            let path = format!("{dir}/door_{:02}.png", *shots);
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path));
+            *shots += 1;
+        }
+    }
+    let limit: f32 = std::env::var("BLACKSITE_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8.0);
+    if *faced && time.elapsed_secs() > limit && bot.is_none() {
+        println!("[DOOR] smoke finished");
+        exit.write(AppExit::Success);
+    }
+}
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HighScore>()
-            .add_systems(Startup, load_highscore)
-            .add_systems(Update, (cursor_control, button_visuals, shop_smoke))
+            .add_systems(Startup, (load_highscore, minimap::setup_minimap))
+            .add_systems(
+                Update,
+                (cursor_control, button_visuals, shop_smoke, door_smoke),
+            )
             .add_systems(OnEnter(AppState::Menu), spawn_menu)
             .add_systems(OnExit(AppState::Menu), despawn_all::<MenuUi>)
             .add_systems(Update, menu_actions.run_if(in_state(AppState::Menu)))
@@ -197,6 +295,9 @@ impl Plugin for UiPlugin {
                 Update,
                 (
                     hud::hud_update.run_if(
+                        in_state(AppState::Run).and(resource_exists::<crate::level::Level>),
+                    ),
+                    minimap::minimap_update.run_if(
                         in_state(AppState::Run).and(resource_exists::<crate::level::Level>),
                     ),
                     hud::hud_family_clicks.run_if(in_state(AppState::Run)),

@@ -7,8 +7,8 @@ use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{Explode, Hit, LevelEntity, PlaySfx, Player, Sim, GRAVITY, PLAYER_RADIUS};
 use crate::fx;
-use crate::level::Level;
 use crate::item_sprites::ItemSprites;
+use crate::level::Level;
 use crate::pickups::{spawn_pickup, PickupKind};
 
 #[derive(Component)]

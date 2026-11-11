@@ -11,6 +11,7 @@ use crate::level::THEMES;
 use crate::progression::{Combo, Progress, Wallet};
 use crate::weapons::{Arsenal, GrenadeLoadout, MeleeState, WeaponFamily};
 
+use super::minimap::{spawn_minimap_panel, Minimap};
 use super::style::{
     button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, DIM_GREEN, GREEN,
     HUD_PANEL, METER_TRACK, MUTED, RED,
@@ -117,7 +118,7 @@ fn meter(parent: &mut ChildSpawnerCommands, title: &str, color: Color, bar: HudB
         });
 }
 
-pub fn spawn_hud(mut commands: Commands) {
+pub fn spawn_hud(mut commands: Commands, map: Res<Minimap>) {
     commands
         .spawn((
             Node {
@@ -129,6 +130,7 @@ pub fn spawn_hud(mut commands: Commands) {
             HudRoot,
         ))
         .with_children(|root| {
+            spawn_minimap_panel(root, &map);
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -366,7 +368,7 @@ pub fn hud_update(
             *vis = arsenal_vis;
         }
     }
-    let needed = (floor.total as f32 * 0.65).ceil() as u32;
+    let needed = (floor.total as f32 * 0.55).ceil() as u32;
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
     let def = kind.def();
