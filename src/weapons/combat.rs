@@ -772,11 +772,12 @@ pub(super) fn melee_attack(
     }
 
     // Auto-fire heavy once fully charged and held a beat longer.
-    let auto_heavy = melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD + 0.18;
+    let auto_heavy =
+        melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD + super::melee::HEAVY_AUTO_EXTRA;
     let release = input.melee_released || auto_heavy;
     if !release || pl.melee_cd > 0.0 {
         if melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD {
-            cam_fx.banner = "HEAVY PUNCH READY".into();
+            cam_fx.banner = "SHOTGUN BLAST READY".into();
             cam_fx.banner_t = cam_fx.banner_t.max(0.15);
         }
         return;
@@ -792,57 +793,52 @@ pub(super) fn melee_attack(
     };
     melee.anim_heavy = heavy;
 
-    let range = if heavy { 4.8 } else { 3.5 };
-    let cone = if heavy { 0.12 } else { 0.32 };
+    // Heavy: slightly longer reach + wide arc. Quick: close stun.
+    let range = if heavy { 5.9 } else { 3.5 };
+    let cone = if heavy { 0.22 } else { 0.32 };
 
     if heavy {
-        pl.melee_cd = 0.72;
-        arsenal.melee_t = 0.42;
-        arsenal.kick = arsenal.kick.max(0.55);
-        sfx.write(PlaySfx::loud(Sfx::Shotgun, 0.95));
-        sfx.write(PlaySfx::loud(Sfx::Melee, 1.1));
-        cam_fx.punch(0.28, 4.5);
-        cam_fx.say("SHOTGUN PUNCH");
-        let base = 38.0 * up.melee * if vitals.dmg_boost > 0.0 { 1.6 } else { 1.0 };
-        // Cone blast — several pellets through the fist.
-        for i in 0..7 {
-            let a = (i as f32 - 3.0) * 0.09;
-            let dir = (Quat::from_rotation_y(a) * forward).normalize_or_zero();
-            let mut best: Option<(Entity, Vec3, f32)> = None;
-            for (entity, tf, en) in &enemies {
-                if en.hp <= 0.0 {
-                    continue;
-                }
-                let center = tf.translation + Vec3::Y * en.height * 0.5;
-                let to = center - origin;
-                let dist = to.length();
-                if dist > range + en.radius || to.normalize_or_zero().dot(dir) < cone {
-                    continue;
-                }
-                if best.is_none_or(|(_, _, d)| dist < d) {
-                    best = Some((entity, center, dist));
-                }
+        // Slow free shotgun blast — ok damage, wide radius, long recovery.
+        pl.melee_cd = 1.45;
+        arsenal.melee_t = 0.55;
+        arsenal.kick = arsenal.kick.max(0.7);
+        sfx.write(PlaySfx::loud(Sfx::Shotgun, 0.9));
+        sfx.write(PlaySfx::loud(Sfx::Melee, 1.05));
+        cam_fx.punch(0.32, 5.2);
+        cam_fx.say("FIST BLAST");
+        let base = 58.0 * up.melee * if vitals.dmg_boost > 0.0 { 1.35 } else { 1.0 };
+        // Wide fan — hit every foe in the blast cone once (no ammo).
+        let mut hit_any = false;
+        for (entity, tf, en) in &enemies {
+            if en.hp <= 0.0 {
+                continue;
             }
-            if let Some((entity, center, _)) = best {
-                hits.write(Hit {
-                    target: entity,
-                    damage: base,
-                    dir: (flat + Vec3::Y * 0.15).normalize_or_zero(),
-                    knockback: 18.0,
-                    headshot: false,
-                    point: center,
-                    kind: HitKind::Melee,
-                });
+            let center = tf.translation + Vec3::Y * en.height * 0.5;
+            let to = center - origin;
+            let dist = to.length();
+            if dist > range + en.radius || to.normalize_or_zero().dot(forward) < cone {
+                continue;
             }
+            hit_any = true;
+            let falloff = (1.0 - (dist / (range + en.radius)).clamp(0.0, 1.0) * 0.35).max(0.55);
+            hits.write(Hit {
+                target: entity,
+                damage: base * falloff,
+                dir: (flat + Vec3::Y * 0.15).normalize_or_zero(),
+                knockback: 14.0,
+                headshot: false,
+                point: center,
+                kind: HitKind::Melee,
+            });
         }
         for (entity, tf, p) in &props {
             let to = tf.translation - origin;
-            if to.length() < range + p.radius && to.normalize_or_zero().dot(forward) > 0.2 {
+            if to.length() < range + p.radius && to.normalize_or_zero().dot(forward) > cone {
                 hits.write(Hit {
                     target: entity,
-                    damage: base * 1.2,
+                    damage: base * 1.1,
                     dir: flat,
-                    knockback: 22.0,
+                    knockback: 18.0,
                     headshot: false,
                     point: tf.translation,
                     kind: HitKind::Melee,
@@ -851,10 +847,10 @@ pub(super) fn melee_attack(
         }
         for (entity, tf, d) in &doors {
             let to = tf.translation - origin;
-            if to.length() < range + d.radius && to.normalize_or_zero().dot(forward) > 0.2 {
+            if to.length() < range + d.radius && to.normalize_or_zero().dot(forward) > cone {
                 hits.write(Hit {
                     target: entity,
-                    damage: base,
+                    damage: base * 0.85,
                     dir: flat,
                     knockback: 0.0,
                     headshot: false,
@@ -862,6 +858,9 @@ pub(super) fn melee_attack(
                     kind: HitKind::Melee,
                 });
             }
+        }
+        if hit_any {
+            cam_fx.shake(0.28);
         }
         return;
     }

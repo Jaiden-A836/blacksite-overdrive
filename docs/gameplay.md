@@ -2,7 +2,7 @@
 
 ## Combat loop
 
-Weapons fire from a single ammo pool (Doom-style — no magazine reload). Hold **R** for the chainsaw while fuel lasts; chainsaw kills refund mostly ammo, a little health, and solid XP. Low-HP / staggered enemies flash amber — press **F** in range for a glory kill (best health + XP). Tap **F** otherwise for a stun punch; hold **F** for the heavy shotgun punch.
+Weapons fire from a single ammo pool (Doom-style — no magazine reload). Hold **R** for the chainsaw while fuel lasts; chainsaw kills refund mostly ammo, a little health, and solid XP. Low-HP / staggered enemies flash amber — press **F** in range for a glory kill (best health + XP). Tap **F** otherwise for a stun punch; hold **F** for a slow, ammo-free wide shotgun fist blast (longer charge + long recovery, middling damage, slightly longer reach).
 
 ## Floor scale
 

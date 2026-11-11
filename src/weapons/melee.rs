@@ -1,11 +1,13 @@
-//! Fist combat: F stuns / glory-kills; hold F for a heavy shotgun blast.
+//! Fist combat: F stuns / glory-kills; hold F for a slow wide shotgun blast.
 
 use bevy::prelude::*;
 
 use crate::core::PlayerInput;
 
 /// Charge threshold (seconds) before a held punch becomes the heavy blast.
-pub const HEAVY_HOLD: f32 = 0.32;
+pub const HEAVY_HOLD: f32 = 0.85;
+/// Extra hold after full charge before auto-fire.
+pub const HEAVY_AUTO_EXTRA: f32 = 0.35;
 const PARRY_WINDOW: f32 = 0.26;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
