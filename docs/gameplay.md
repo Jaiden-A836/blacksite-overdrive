@@ -7,7 +7,7 @@ How a run of BLACKSITE: OVERDRIVE works. For the code behind these systems, see 
 A run is an endless sequence of procedurally generated sectors. Each sector is a compact 44×44-cell facility of rooms joined by short corridors.
 
 - **Objective** — kill 55% of the sector's enemies to unlock the exit portal (it turns green), then walk into it. Arena reinforcements count toward the total.
-- **Sector clear** — moving on awards a score and coin bounty, restores 40% health, 20 armor, 40% ammo and some grenades.
+- **Sector clear** — moving on awards a score and a modest coin bounty (`12 + sector×2`), restores 40% health, 20 armor, 40% ammo and some grenades.
 - **Difficulty** — rises with sector depth, your level, time survived and kills. Higher difficulty unlocks tougher enemy types, bigger squads, more health and damage, and elite variants.
 - **Lives** — you start with 3 extra lives (cap 3). Hitting 0 HP spends one life, restores 60% health, some armor and brief invulnerability. True death only happens at 0 lives and shows the results screen. The best score is saved.
 
@@ -107,7 +107,7 @@ Twenty-one enemy types appear as difficulty rises.
 - **XP and levels** — kills grant XP. Each level pauses the game for a choice of three upgrades. Upgrades stack.
 - **Combo** — kills within 4.5 seconds build a multiplier of up to ×5 on score. Long streaks grant a temporary damage boost, ammo and health.
 - **Style** — melee, slide, dash, slam, chainsaw, parry and glory kills earn bonus score.
-- **Coins** — every kill pays coins, spent at the Black Market.
+- **Coins** — every kill pays a small coin bounty (fodder ~1–3, elites ×3). Sector clears and shop arrivals add a modest bonus. Starting wallet is 10. Income is tuned so the Black Market forces choices rather than buying out the catalog.
 
 ## Pickups
 

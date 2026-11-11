@@ -14,16 +14,16 @@ pub struct Wallet {
 
 pub fn coin_value(kind: EnemyKind, elite: bool) -> u32 {
     let base = match kind {
-        EnemyKind::Swarm => 3,
-        EnemyKind::Grunt | EnemyKind::Rusher | EnemyKind::Leaper | EnemyKind::Crawler => 6,
-        EnemyKind::Stalker | EnemyKind::Phantom | EnemyKind::Bomber => 9,
-        EnemyKind::Spitter | EnemyKind::Drone | EnemyKind::Flayer => 10,
-        EnemyKind::Marksman | EnemyKind::Berserker | EnemyKind::Sentry | EnemyKind::Virt => 14,
-        EnemyKind::Shield | EnemyKind::Cannon => 18,
-        EnemyKind::Bruiser => 22,
-        EnemyKind::Heavy => 28,
-        EnemyKind::Warden => 36,
-        EnemyKind::Goliath => 55,
+        EnemyKind::Swarm => 1,
+        EnemyKind::Grunt | EnemyKind::Rusher | EnemyKind::Leaper | EnemyKind::Crawler => 3,
+        EnemyKind::Stalker | EnemyKind::Phantom | EnemyKind::Bomber => 4,
+        EnemyKind::Spitter | EnemyKind::Drone | EnemyKind::Flayer => 5,
+        EnemyKind::Marksman | EnemyKind::Berserker | EnemyKind::Sentry | EnemyKind::Virt => 7,
+        EnemyKind::Shield | EnemyKind::Cannon => 9,
+        EnemyKind::Bruiser => 11,
+        EnemyKind::Heavy => 14,
+        EnemyKind::Warden => 18,
+        EnemyKind::Goliath => 28,
     };
     if elite {
         base * 3

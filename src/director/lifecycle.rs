@@ -36,7 +36,7 @@ pub(crate) fn reset_run(
     *saw = Chainsaw::default();
     *nades = GrenadeLoadout::default();
     *combo = Combo::default();
-    *wallet = Wallet { coins: 15 };
+    *wallet = Wallet { coins: 10 };
     *cam_fx = CameraFx::default();
     let mut rng = rand::thread_rng();
     let next_shop_floor = if std::env::var("BLACKSITE_SHOP").is_ok() {
@@ -96,7 +96,7 @@ pub(crate) fn transition_tick(
     if before < 1.6 && floor.transition_t >= 1.6 && !gen.0 {
         // Clearing a floor rewards a bounty and a partial resupply.
         stats.score += 500 * stats.floor as u64;
-        let payout = ((25 + stats.floor * 4) as f32 * up.coin_mult).round() as u32;
+        let payout = ((12 + stats.floor * 2) as f32 * up.coin_mult).round() as u32;
         wallet.coins = wallet.coins.saturating_add(payout);
         vitals.hp = (vitals.hp + vitals.max_hp * 0.4).min(vitals.max_hp);
         vitals.armor = (vitals.armor + 20.0).min(vitals.max_armor);

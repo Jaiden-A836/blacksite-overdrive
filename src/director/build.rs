@@ -117,7 +117,7 @@ pub(super) fn generate_floor(
     let level = if is_shop {
         // Schedule the next shop 3–5 floors out, and pay a visiting stipend.
         floor_state.next_shop_floor = floor + rng.gen_range(3..=5);
-        env.wallet.coins = env.wallet.coins.saturating_add(20 + floor * 3);
+        env.wallet.coins = env.wallet.coins.saturating_add(8 + floor * 2);
         level::generate_shop(floor, theme_idx, &mut rng)
     } else {
         level::generate(floor, theme_idx, &mut rng)
