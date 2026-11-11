@@ -23,7 +23,9 @@ use crate::progression::{Progress, Upgrades, Wallet};
 use crate::projectile::ProjectilePool;
 use crate::props::{spawn_barrel, spawn_crate};
 use crate::render::{retro_textured, RetroMaterial};
-use crate::shop::{roll_stock, shop_terminal_pos, spawn_shop_terminal, ShopStock};
+use crate::shop::{
+    roll_stock, shop_terminal_pos, spawn_shop_terminal, ShopRerolls, ShopStock,
+};
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 /// Order in which weapon caches hand out new guns as floors progress.
@@ -147,9 +149,11 @@ pub(super) fn generate_floor(
             &env.up,
             &mut rng,
         )));
+        commands.insert_resource(ShopRerolls::default());
         0
     } else {
         commands.insert_resource(ShopStock::default());
+        commands.insert_resource(ShopRerolls::default());
         spawn_loot(&mut commands, &assets, &env.items, &level, floor, &mut rng);
         spawn_encounters(&mut spawner, &level, floor, difficulty, &mut rng)
     };

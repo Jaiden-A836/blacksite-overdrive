@@ -30,6 +30,12 @@ pub enum ShopOffer {
     SawFuel,
     /// +1 extra life (up to max).
     ExtraLife,
+    /// +25 max armor and fill armor.
+    MaxArmor,
+    /// Refill every owned grenade type to max.
+    NadeCrate,
+    /// Heal 50% max HP and grant brief invulnerability.
+    StimPack,
 }
 
 impl ShopOffer {
@@ -46,6 +52,9 @@ impl ShopOffer {
             Self::MaxHp => "+25 MAX HP".into(),
             Self::SawFuel => "SAW FUEL +2".into(),
             Self::ExtraLife => "EXTRA LIFE".into(),
+            Self::MaxArmor => "+25 MAX ARMOR".into(),
+            Self::NadeCrate => "NADE CRATE".into(),
+            Self::StimPack => "STIM PACK".into(),
         }
     }
 
@@ -78,6 +87,9 @@ impl ShopOffer {
             Self::MaxHp => 75,
             Self::SawFuel => 55,
             Self::ExtraLife => 120,
+            Self::MaxArmor => 70,
+            Self::NadeCrate => 60,
+            Self::StimPack => 45,
         }
     }
 }
@@ -86,11 +98,24 @@ impl ShopOffer {
 pub struct ShopListing {
     pub offer: ShopOffer,
     pub cost: u32,
+    /// Marked deal — already discounted in `cost`.
+    pub deal: bool,
 }
 
 /// Current Black Market stock. Populated on shop floors; empty otherwise.
 #[derive(Resource, Default)]
 pub struct ShopStock(pub Vec<ShopListing>);
+
+/// How many times the player has rerolled stock on this shop floor.
+#[derive(Resource, Default)]
+pub struct ShopRerolls(pub u32);
+
+/// Base coin cost for the first catalog reroll; each reroll adds this again.
+pub const SHOP_REROLL_BASE: u32 = 18;
+
+pub fn reroll_cost(rerolls: u32) -> u32 {
+    SHOP_REROLL_BASE.saturating_add(rerolls.saturating_mul(12))
+}
 
 #[derive(Component)]
 pub struct ShopTerminal;
@@ -119,6 +144,9 @@ pub fn roll_stock(
         ShopOffer::DamageBoost,
         ShopOffer::SpeedBoost,
         ShopOffer::MaxHp,
+        ShopOffer::MaxArmor,
+        ShopOffer::NadeCrate,
+        ShopOffer::StimPack,
         ShopOffer::SawFuel,
     ];
     if vitals.lives < vitals.max_lives {
@@ -139,11 +167,25 @@ pub fn roll_stock(
         pool.push(ShopOffer::Upgrade(id));
     }
     pool.shuffle(rng);
-    pool.truncate(5);
+    pool.truncate(7);
+    let deal_idx = if pool.is_empty() {
+        None
+    } else {
+        Some(rng.gen_range(0..pool.len()))
+    };
     pool.into_iter()
-        .map(|o| ShopListing {
-            offer: o,
-            cost: price(o, up),
+        .enumerate()
+        .map(|(i, o)| {
+            let deal = deal_idx == Some(i);
+            let mut cost = price(o, up);
+            if deal {
+                cost = ((cost as f32) * 0.75).round().max(1.0) as u32;
+            }
+            ShopListing {
+                offer: o,
+                cost,
+                deal,
+            }
         })
         .collect()
 }
@@ -241,6 +283,7 @@ pub struct Checkout<'w, 's> {
     cam_fx: ResMut<'w, CameraFx>,
     sfx: EventWriter<'w, PlaySfx>,
     stock: ResMut<'w, ShopStock>,
+    rerolls: ResMut<'w, ShopRerolls>,
 }
 
 impl Checkout<'_, '_> {
@@ -290,9 +333,20 @@ impl Checkout<'_, '_> {
                     return false;
                 }
             }
+            ShopOffer::MaxArmor => {
+                vitals.max_armor += 25.0;
+                vitals.armor = vitals.max_armor;
+            }
+            ShopOffer::NadeCrate => self.nades.add_ammo_all(1.0),
+            ShopOffer::StimPack => {
+                vitals.hp = (vitals.hp + vitals.max_hp * 0.5).min(vitals.max_hp);
+                vitals.invuln = vitals.invuln.max(2.5);
+                self.cam_fx.heal = 0.55;
+            }
         }
+        let tag = if listing.deal { "DEAL " } else { "" };
         self.cam_fx
-            .say(format!("BOUGHT: {}", listing.offer.label()));
+            .say(format!("BOUGHT: {tag}{}", listing.offer.label()));
         self.sfx.write(PlaySfx::ui(Sfx::Pickup));
         self.fx.burst(
             &self.assets.gold,
@@ -308,6 +362,29 @@ impl Checkout<'_, '_> {
         if index < self.stock.0.len() {
             self.stock.0.remove(index);
         }
+        true
+    }
+
+    /// Pay to reshuffle the catalog. Cost rises with each reroll on this floor.
+    pub fn reroll(&mut self) -> bool {
+        let cost = reroll_cost(self.rerolls.0);
+        if self.wallet.coins < cost {
+            self.cam_fx.say(format!("NEED {cost} COINS"));
+            self.sfx.write(PlaySfx::ui(Sfx::Empty));
+            return false;
+        }
+        self.wallet.coins -= cost;
+        self.rerolls.0 += 1;
+        let mut rng = rand::thread_rng();
+        self.stock.0 = roll_stock(
+            &self.arsenal,
+            &self.nades,
+            &self.vitals,
+            &self.upgrades,
+            &mut rng,
+        );
+        self.cam_fx.say(format!("STOCK REROLLED (-{cost}c)"));
+        self.sfx.write(PlaySfx::ui(Sfx::UiSelect));
         true
     }
 }
@@ -394,6 +471,7 @@ impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShopCatalogOpen>()
             .init_resource::<ShopStock>()
+            .init_resource::<ShopRerolls>()
             .add_systems(
                 Update,
                 (clear_catalog_off_shop, shop_interact)

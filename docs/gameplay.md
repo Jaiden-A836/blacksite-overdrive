@@ -130,7 +130,8 @@ Pickups are floating billboard icons that magnetize toward you when usable. Heal
 Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies, no crates or barrels, an open exit, and the normal HUD stays visible.
 
 - Aim at the **CRT terminal** and press left mouse to open the catalog. Click a stock row with left mouse to buy it. `Esc` or walking away closes it.
-- Stock is five random offers: full heal, armor, ammo, timed boosts, +25 max health, saw fuel, extra life (when under the cap), weapons, grenades and upgrade chips.
+- Stock is **seven** random offers drawn from: full heal, armor, ammo, stim pack, timed boosts, +25 max health/armor, nade crate, saw fuel, extra life (when under the cap), weapons, grenades and upgrade chips.
+- One listing per stock roll is a **DEAL** (25% off). Use **Reroll Stock** to reshuffle for coins (cost starts at 18c and rises each reroll on that floor).
 
 ## HUD
 

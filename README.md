@@ -12,7 +12,7 @@ Fight through randomly built facility sectors, chain kills into combo multiplier
 - **Close combat** — stun punch, charged fist blast, projectile parry, glory kills on staggered enemies, and a charge-limited chainsaw.
 - **21 enemy types** — rushers, marksmen, bombers, shield bearers, flyers, wall-crawlers, turrets and bosses, each with distinct behavior, plus elite variants.
 - **Run progression** — XP levels with a pick-one-of-three upgrade draft (20 upgrades), combo scoring, style bonuses, three extra lives before true death, and a saved high score.
-- **Black Market floors** — safe shop sectors with a CRT terminal catalog (aim + LMB to open, click rows to buy).
+- **Black Market floors** — safe shop sectors with a CRT terminal catalog (aim + LMB to open, click rows to buy, deals and paid stock rerolls).
 - **Retro presentation** — Doom-style billboard sprites, an icon-first HUD with a fog-of-war minimap, and a PS2/CRT post-processing stack.
 
 ## Requirements

@@ -97,7 +97,7 @@ A few custom `SystemParam` types bundle the resources that always travel togethe
 | `Fx` | `fx` | Every world-space effect: `burst`, `tracer`, `gore_burst`, `kill_burst`, decals, flashes |
 | `Projectiles` | `projectile` | Pooled spawning of enemy bolts, rockets, grenades and the BFG orb |
 | `EnemySpawner` | `enemy` | Enemy construction scaled to the current difficulty |
-| `Checkout` | `shop` | A purchase from the CRT catalog UI |
+| `Checkout` | `shop` | A purchase or stock reroll from the CRT catalog UI |
 
 Each of these holds mutable access to its own resources. A system must not also request those resources directly (for example `Fx` together with `ResMut<FxPool>`); Bevy rejects the conflict at startup.
 

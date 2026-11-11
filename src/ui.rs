@@ -149,7 +149,9 @@ impl Plugin for UiPlugin {
                     shop_ui::shop_ui_sync
                         .run_if(in_state(AppState::Run).and(resource_exists::<FloorState>)),
                     shop_ui::shop_wallet_text.run_if(in_state(AppState::Run)),
+                    shop_ui::shop_reroll_text.run_if(in_state(AppState::Run)),
                     shop_ui::shop_ui_buy.run_if(in_state(AppState::Run)),
+                    shop_ui::shop_ui_reroll.run_if(in_state(AppState::Run)),
                 ),
             )
             .add_systems(OnEnter(Phase::Paused), overlays::spawn_pause)
