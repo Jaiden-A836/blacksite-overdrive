@@ -56,6 +56,9 @@ pub(super) struct HurtOverlay;
 #[derive(Component, Clone, Copy)]
 pub(super) struct HudFamilyBtn(WeaponFamily);
 
+#[derive(Component)]
+pub(super) struct HudArsenalPanel;
+
 #[derive(SystemParam)]
 pub(super) struct HudGear<'w> {
     arsenal: Res<'w, Arsenal>,
@@ -207,12 +210,15 @@ pub fn spawn_hud(mut commands: Commands) {
                 p.spawn((label("", 13.0, CYAN), HudText::Boosts));
             });
 
-            // Weapon
-            root.spawn(hud_panel(Node {
-                width: Val::Px(300.0),
-                max_width: Val::Percent(42.0),
-                ..frame(None, Some(14.0), None, Some(14.0))
-            }))
+            // Weapon (hidden on shop floors so the catalog cannot ghost over it)
+            root.spawn((
+                hud_panel(Node {
+                    width: Val::Px(300.0),
+                    max_width: Val::Percent(42.0),
+                    ..frame(None, Some(14.0), None, Some(14.0))
+                }),
+                HudArsenalPanel,
+            ))
             .with_children(|p| {
                 p.spawn(label("ARSENAL", 11.0, DIM_GREEN));
                 p.spawn((label("", 20.0, AMBER), HudText::WeaponName));
@@ -345,10 +351,21 @@ pub fn hud_update(
     mut texts: Query<(&HudText, &mut Text, &mut TextColor)>,
     mut bars: Query<(&HudBar, &mut Node, &mut BackgroundColor)>,
     mut hurt: Query<&mut BackgroundColor, (With<HurtOverlay>, Without<HudBar>)>,
+    mut arsenal_panel: Query<&mut Visibility, With<HudArsenalPanel>>,
 ) {
     let Ok((ptf, pl)) = player.single() else {
         return;
     };
+    let arsenal_vis = if floor.is_shop {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
+    for mut vis in &mut arsenal_panel {
+        if *vis != arsenal_vis {
+            *vis = arsenal_vis;
+        }
+    }
     let needed = (floor.total as f32 * 0.65).ceil() as u32;
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
@@ -541,7 +558,7 @@ pub fn hud_update(
                 write_text(
                     &mut text,
                     if floor.is_shop {
-                        "SHOP MODE  ·  click catalog to buy".to_string()
+                        "SHOP  ·  LMB terminal for catalog  ·  aim + LMB buys stock".to_string()
                     } else {
                         "tap G cycle nade  ·  hold G throw  ·  tap F punch/parry  ·  hold F heavy"
                             .to_string()

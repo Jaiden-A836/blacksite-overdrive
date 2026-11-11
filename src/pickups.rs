@@ -1,4 +1,4 @@
-//! Floating pickups: health, armor, ammo, temporary boosts and weapons.
+//! Floating billboard pickups: health, armor, ammo, boosts, weapons, grenades.
 
 use bevy::prelude::*;
 
@@ -6,6 +6,7 @@ use crate::assets::GameAssets;
 use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, Sim, Vitals};
 use crate::fx;
+use crate::item_sprites::{attach_billboard, ItemBillboard, ItemIcon, ItemSprites};
 use crate::progression::Upgrades;
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
@@ -28,32 +29,31 @@ pub struct Pickup {
     pub base_y: f32,
 }
 
-pub fn spawn_pickup(commands: &mut Commands, assets: &GameAssets, kind: PickupKind, pos: Vec3) {
-    let (mat, size) = match kind {
-        PickupKind::Health => (assets.green.clone(), 0.42),
-        PickupKind::Armor => (assets.cyan.clone(), 0.42),
-        PickupKind::Ammo => (assets.gold.clone(), 0.38),
-        PickupKind::DamageBoost => (assets.red.clone(), 0.4),
-        PickupKind::SpeedBoost => (assets.white.clone(), 0.4),
-        PickupKind::Weapon(_) => (assets.gold.clone(), 0.6),
-        PickupKind::Grenade(GrenadeKind::Frag) => (assets.gold.clone(), 0.36),
-        PickupKind::Grenade(GrenadeKind::Sticky) => (assets.magenta.clone(), 0.36),
-        PickupKind::Grenade(GrenadeKind::Cluster) => (assets.fire.clone(), 0.36),
-        PickupKind::Grenade(GrenadeKind::Concussion) => (assets.cyan.clone(), 0.36),
-    };
-    let base_y = pos.y + 0.8;
-    commands.spawn((
-        Mesh3d(assets.cube.clone()),
-        MeshMaterial3d(mat),
-        Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)).with_scale(Vec3::splat(size)),
-        Pickup {
-            kind,
-            phase: pos.x * 1.7 + pos.z,
-            age: 0.0,
-            base_y,
-        },
-        LevelEntity,
-    ));
+pub fn spawn_pickup(
+    commands: &mut Commands,
+    assets: &GameAssets,
+    sprites: &ItemSprites,
+    kind: PickupKind,
+    pos: Vec3,
+) {
+    let icon = ItemIcon::from_pickup(kind);
+    let base_y = pos.y + 0.55;
+    commands
+        .spawn((
+            Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)),
+            Visibility::default(),
+            Pickup {
+                kind,
+                phase: pos.x * 1.7 + pos.z,
+                age: 0.0,
+                base_y,
+            },
+            ItemBillboard,
+            LevelEntity,
+        ))
+        .with_children(|p| {
+            attach_billboard(p, assets, sprites, icon);
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -91,7 +91,6 @@ fn pickup_update(
         } else {
             6.0
         };
-        // Don't magnetize unusable pickups — they used to glue green cubes to the player.
         if usable && pk.age > 0.4 && dist < magnet {
             let pull = (1.0 - dist / magnet) * 26.0 + 4.0;
             tf.translation += to_player / dist.max(0.01) * pull * dt;
@@ -99,7 +98,6 @@ fn pickup_update(
         } else {
             tf.translation.y = pk.base_y + (t * 2.5 + pk.phase).sin() * 0.12;
         }
-        tf.rotate_y(dt * 2.2);
         if dist > 1.3 {
             continue;
         }

@@ -8,6 +8,7 @@ use crate::audio::Sfx;
 use crate::core::{Explode, Hit, LevelEntity, PlaySfx, Player, Sim, GRAVITY, PLAYER_RADIUS};
 use crate::fx;
 use crate::level::Level;
+use crate::item_sprites::ItemSprites;
 use crate::pickups::{spawn_pickup, PickupKind};
 
 #[derive(Component)]
@@ -135,6 +136,7 @@ fn prop_hits(
     mut commands: Commands,
     mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
+    items: Res<ItemSprites>,
     mut hits: EventReader<Hit>,
     mut explosions: EventWriter<Explode>,
     mut sfx: EventWriter<PlaySfx>,
@@ -205,7 +207,13 @@ fn prop_hits(
                 None
             };
             if let Some(kind) = drop {
-                spawn_pickup(&mut commands, &assets, kind, Vec3::new(pos.x, 0.0, pos.z));
+                spawn_pickup(
+                    &mut commands,
+                    &assets,
+                    &items,
+                    kind,
+                    Vec3::new(pos.x, 0.0, pos.z),
+                );
             }
         }
     }

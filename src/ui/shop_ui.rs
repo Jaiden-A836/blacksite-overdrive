@@ -6,12 +6,10 @@ use crate::assets::GameAssets;
 use crate::core::{CameraFx, PlaySfx, Vitals};
 use crate::director::FloorState;
 use crate::progression::{Upgrades, Wallet};
-use crate::shop::{buy_good, ShopGood};
+use crate::shop::{buy_good, ShopCatalogOpen, ShopGood};
 use crate::weapons::{Arsenal, GrenadeLoadout};
 
-use super::style::{
-    button_chrome, hud_panel, just_clicked, label, BtnTone, AMBER, CYAN, GREEN, MUTED,
-};
+use super::style::{button_chrome, just_clicked, label, BtnTone, AMBER, CYAN, GREEN, MUTED};
 
 #[derive(Component)]
 pub struct ShopUiRoot;
@@ -28,13 +26,15 @@ pub(super) struct ShopWalletText;
 pub fn shop_ui_sync(
     mut commands: Commands,
     floor: Res<FloorState>,
+    catalog: Res<ShopCatalogOpen>,
     wallet: Res<Wallet>,
     goods: Query<(Entity, &ShopGood)>,
     root: Query<Entity, With<ShopUiRoot>>,
     list: Query<Entity, With<ShopList>>,
-    mut last: Local<Vec<Entity>>,
+    mut last: Local<Vec<(Entity, u32)>>,
 ) {
-    if !floor.is_shop {
+    // Catalog only while the CRT terminal is in use.
+    if !floor.is_shop || !catalog.0 {
         for e in &root {
             commands.entity(e).despawn();
         }
@@ -42,78 +42,86 @@ pub fn shop_ui_sync(
         return;
     }
 
-    let mut ids: Vec<Entity> = goods.iter().map(|(e, _)| e).collect();
-    ids.sort_by_key(|e| e.to_bits());
-    let changed = ids != *last;
+    let mut stock: Vec<(Entity, u32)> = goods.iter().map(|(e, g)| (e, g.cost)).collect();
+    stock.sort_by_key(|(e, _)| e.to_bits());
+    let changed = stock != *last;
 
     if root.is_empty() {
         spawn_shop_root(&mut commands, wallet.coins);
-        *last = Vec::new();
+        // List children are filled next frame once ShopList exists.
+        return;
     }
 
     if !changed && !list.is_empty() {
         return;
     }
-    *last = ids;
+    *last = stock;
 
-    if let Ok(list_e) = list.single() {
-        commands.entity(list_e).despawn_related::<Children>();
-        let stock: Vec<(Entity, String, u32)> = goods
-            .iter()
-            .map(|(e, g)| (e, g.offer.label(), g.cost))
-            .collect();
-        commands.entity(list_e).with_children(|list| {
-            if stock.is_empty() {
-                list.spawn(label("STOCK CLEARED - HEAD TO EXIT", 14.0, MUTED));
-                return;
-            }
-            for (entity, name, cost) in stock {
-                list.spawn((
-                    button_chrome(BtnTone::Primary),
-                    ShopBuyBtn(entity),
+    let Ok(list_e) = list.single() else {
+        return;
+    };
+
+    commands.entity(list_e).despawn_related::<Children>();
+    let rows: Vec<(Entity, String, u32)> = goods
+        .iter()
+        .map(|(e, g)| (e, g.offer.label(), g.cost))
+        .collect();
+    commands.entity(list_e).with_children(|list| {
+        if rows.is_empty() {
+            list.spawn(label("STOCK CLEARED - HEAD TO EXIT", 14.0, MUTED));
+            return;
+        }
+        for (entity, name, cost) in rows {
+            list.spawn((
+                button_chrome(BtnTone::Primary),
+                ShopBuyBtn(entity),
+                Node {
+                    width: Val::Percent(100.0),
+                    min_height: Val::Px(52.0),
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    column_gap: Val::Px(10.0),
+                    ..default()
+                },
+            ))
+            .with_children(|row| {
+                row.spawn((
+                    label(name, 15.0, GREEN),
                     Node {
-                        width: Val::Percent(100.0),
-                        min_height: Val::Px(52.0),
-                        flex_direction: FlexDirection::Row,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                        border: UiRect::all(Val::Px(1.0)),
-                        column_gap: Val::Px(10.0),
+                        flex_grow: 1.0,
                         ..default()
                     },
-                ))
-                .with_children(|row| {
-                    row.spawn((
-                        label(name, 15.0, GREEN),
-                        Node {
-                            flex_grow: 1.0,
-                            ..default()
-                        },
-                    ));
-                    row.spawn(label(format!("{cost}c"), 16.0, AMBER));
-                    row.spawn(label("BUY", 14.0, CYAN));
-                });
-            }
-        });
-    }
+                ));
+                row.spawn(label(format!("{cost}c"), 16.0, AMBER));
+                row.spawn(label("BUY", 14.0, CYAN));
+            });
+        }
+    });
 }
 
 fn spawn_shop_root(commands: &mut Commands, coins: u32) {
     commands
         .spawn((
-            hud_panel(Node {
+            // Solid panel — translucent HUD chrome was ghosting arsenal text underneath.
+            Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(14.0),
-                top: Val::Percent(22.0),
+                top: Val::Percent(18.0),
+                bottom: Val::Px(168.0),
                 width: Val::Px(320.0),
-                max_height: Val::Percent(58.0),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(Val::Px(12.0)),
                 row_gap: Val::Px(8.0),
                 border: UiRect::all(Val::Px(2.0)),
                 ..default()
-            }),
+            },
+            BackgroundColor(Color::srgb(0.02, 0.07, 0.04)),
+            BorderColor(super::style::DIM_GREEN),
+            // Escape HUD/CRT stacking so the catalog never ghosts other chrome.
+            GlobalZIndex(1000),
             ShopUiRoot,
         ))
         .with_children(|p| {
@@ -122,7 +130,7 @@ fn spawn_shop_root(commands: &mut Commands, coins: u32) {
                 label(format!("WALLET  {coins}c"), 13.0, CYAN),
                 ShopWalletText,
             ));
-            p.spawn(label("click an item to purchase", 11.0, MUTED));
+            p.spawn(label("click an item · Esc closes terminal", 11.0, MUTED));
             p.spawn((
                 Node {
                     width: Val::Percent(100.0),

@@ -11,6 +11,7 @@ use crate::core::{
 };
 use crate::fx::{self, GoreBudget};
 use crate::level::Level;
+use crate::item_sprites::ItemSprites;
 use crate::pickups::{spawn_pickup, PickupKind};
 
 #[allow(clippy::too_many_arguments)]
@@ -18,6 +19,7 @@ pub(super) fn enemy_hits(
     mut commands: Commands,
     mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
+    items: Res<ItemSprites>,
     level: Res<Level>,
     vitals: Res<Vitals>,
     mut gore: ResMut<GoreBudget>,
@@ -181,6 +183,7 @@ pub(super) fn enemy_hits(
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &items,
                 PickupKind::Grenade(nade),
                 pos + Vec3::Y * 0.4,
             );
@@ -248,6 +251,7 @@ pub(super) fn enemy_hits(
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &items,
                 kind,
                 Vec3::new(pos.x, 0.0, pos.z) + offset,
             );

@@ -22,8 +22,8 @@ fn gather_input(
     scroll: Res<AccumulatedMouseScroll>,
     settings: Res<Settings>,
     cam_fx: Res<CameraFx>,
-    floor: Option<Res<crate::director::FloorState>>,
     phase: Option<Res<State<Phase>>>,
+    catalog: Option<Res<crate::shop::ShopCatalogOpen>>,
     bot: Option<Res<BotMode>>,
     mut input: ResMut<PlayerInput>,
 ) {
@@ -53,7 +53,11 @@ fn gather_input(
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));
-    let pointer = crate::ui::pointer_ui_active(&keys, floor.as_deref(), phase.as_deref());
+    let pointer = crate::ui::pointer_ui_active(
+        &keys,
+        phase.as_deref(),
+        catalog.as_ref().is_some_and(|c| c.0),
+    );
     let look = if pointer {
         Vec2::ZERO
     } else {

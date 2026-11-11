@@ -6,11 +6,14 @@ mod overlays;
 mod shop_ui;
 mod style;
 
+use bevy::app::AppExit;
 use bevy::prelude::*;
+use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::{CursorGrabMode, PrimaryWindow};
 
-use crate::core::{AppState, BotMode, Phase};
+use crate::core::{AppState, BotMode, Phase, Player};
 use crate::director::{FloorState, GenRequest};
+use crate::shop::{ShopCatalogOpen, ShopTerminal};
 
 use hud::{spawn_hud, HudRoot};
 use menu::{menu_actions, spawn_menu, MenuUi};
@@ -38,10 +41,12 @@ pub(crate) fn despawn_all<T: Component>(mut commands: Commands, q: Query<Entity,
 }
 
 /// True when the player should use a free mouse cursor over UI.
+///
+/// World look stays locked on shop floors until the CRT terminal is opened.
 pub fn pointer_ui_active(
     keys: &ButtonInput<KeyCode>,
-    floor: Option<&FloorState>,
     phase: Option<&State<Phase>>,
+    catalog_open: bool,
 ) -> bool {
     let overlay = phase.is_some_and(|p| {
         matches!(
@@ -50,21 +55,25 @@ pub fn pointer_ui_active(
         )
     });
     // Tab is an intentional free-cursor peek; hold only (not a sticky unlock).
-    overlay || floor.is_some_and(|f| f.is_shop) || keys.pressed(KeyCode::Tab)
+    overlay || catalog_open || keys.pressed(KeyCode::Tab)
 }
 
 fn cursor_control(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     state: Res<State<AppState>>,
     phase: Option<Res<State<Phase>>>,
-    floor: Option<Res<FloorState>>,
     keys: Res<ButtonInput<KeyCode>>,
+    catalog: Option<Res<ShopCatalogOpen>>,
     bot: Option<Res<BotMode>>,
 ) {
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
-    let pointer = pointer_ui_active(&keys, floor.as_deref(), phase.as_deref());
+    let pointer = pointer_ui_active(
+        &keys,
+        phase.as_deref(),
+        catalog.as_ref().is_some_and(|c| c.0),
+    );
     let want_lock = bot.is_none()
         && *state.get() == AppState::Run
         && phase.is_some_and(|p| *p.get() == Phase::Playing)
@@ -85,13 +94,90 @@ fn cursor_control(
     }
 }
 
+/// Auto-enter a shop floor and capture proof shots when `BLACKSITE_SHOP=1`.
+#[allow(clippy::too_many_arguments)]
+fn shop_smoke(
+    mut commands: Commands,
+    time: Res<Time>,
+    state: Res<State<AppState>>,
+    floor: Option<Res<FloorState>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    terminals: Query<&Transform, (With<ShopTerminal>, Without<Player>)>,
+    mut player: Query<(&mut Transform, &mut Player), Without<ShopTerminal>>,
+    bot: Option<Res<BotMode>>,
+    mut next: ResMut<NextState<AppState>>,
+    mut exit: EventWriter<AppExit>,
+    mut armed: Local<bool>,
+    mut shots: Local<usize>,
+    mut logged: Local<bool>,
+    mut faced: Local<bool>,
+) {
+    if std::env::var("BLACKSITE_SHOP").is_err() {
+        return;
+    }
+    // Bot already drives the menu; this path is for mouse-lock verification without BotMode.
+    if bot.is_none() && *state.get() == AppState::Menu && time.elapsed_secs() > 1.2 {
+        next.set(AppState::Run);
+    }
+    let Some(floor) = floor else {
+        return;
+    };
+    if !floor.is_shop {
+        return;
+    }
+    if !*faced {
+        if let (Ok((mut ptf, mut pl)), Ok(term)) = (player.single_mut(), terminals.single()) {
+            // Stand beyond the stock row so CRT + pedestals share the view.
+            let stand = term.translation + Vec3::new(0.0, 0.0, 8.5);
+            ptf.translation.x = stand.x;
+            ptf.translation.z = stand.z;
+            let d = term.translation - ptf.translation;
+            pl.yaw = (-d.x).atan2(-d.z);
+            pl.pitch = 0.08;
+            *faced = true;
+        }
+    }
+    if !*logged {
+        if let Ok(window) = windows.single() {
+            println!(
+                "[SHOP] cursor grab={:?} visible={} terminals={}",
+                window.cursor_options.grab_mode,
+                window.cursor_options.visible,
+                terminals.iter().count()
+            );
+            *logged = true;
+        }
+    }
+    if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
+        let marks = [0.8, 1.4, 2.0, 2.6];
+        if *shots < marks.len() && time.elapsed_secs() > marks[*shots] + 3.0 {
+            let path = format!("{dir}/shop_{:02}.png", *shots);
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path));
+            *shots += 1;
+        }
+    }
+    let limit: f32 = std::env::var("BLACKSITE_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(10.0);
+    if !*armed && floor.is_shop {
+        *armed = true;
+    }
+    if *armed && time.elapsed_secs() > limit && bot.is_none() {
+        println!("[SHOP] smoke finished");
+        exit.write(AppExit::Success);
+    }
+}
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HighScore>()
             .add_systems(Startup, load_highscore)
-            .add_systems(Update, (cursor_control, button_visuals))
+            .add_systems(Update, (cursor_control, button_visuals, shop_smoke))
             .add_systems(OnEnter(AppState::Menu), spawn_menu)
             .add_systems(OnExit(AppState::Menu), despawn_all::<MenuUi>)
             .add_systems(Update, menu_actions.run_if(in_state(AppState::Menu)))
@@ -144,5 +230,29 @@ impl Plugin for UiPlugin {
                 overlays::transition_text.run_if(in_state(Phase::Transition)),
             );
         let _ = GenRequest::default;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shop_keeps_mouse_locked_until_terminal() {
+        let keys = ButtonInput::<KeyCode>::default();
+        assert!(
+            !pointer_ui_active(&keys, None, false),
+            "shop floor alone must not unlock the cursor"
+        );
+        assert!(
+            pointer_ui_active(&keys, None, true),
+            "CRT terminal catalog should free the cursor"
+        );
+        let mut held = ButtonInput::<KeyCode>::default();
+        held.press(KeyCode::Tab);
+        assert!(
+            pointer_ui_active(&held, None, false),
+            "Tab should still free the cursor"
+        );
     }
 }

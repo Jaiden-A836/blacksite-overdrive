@@ -21,6 +21,7 @@ use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice};
 use bevy::render::view::ViewTarget;
 use bevy::render::RenderApp;
+use bevy::picking::prelude::Pickable;
 use bevy::ui::FocusPolicy;
 
 const PS2_POST_SHADER: Handle<Shader> = weak_handle!("a7c91e2b-4f08-4d55-9e1a-6b2c8d0f3a11");
@@ -108,6 +109,8 @@ fn spawn_crt_overlay(mut commands: Commands, mut images: ResMut<Assets<Image>>) 
         },
         ZIndex(900),
         FocusPolicy::Pass,
+        // Fullscreen chrome must not steal UI hits / hover from HUD or shop.
+        Pickable::IGNORE,
     ));
 
     // Soft CRT corner shade.
@@ -122,6 +125,7 @@ fn spawn_crt_overlay(mut commands: Commands, mut images: ResMut<Assets<Image>>) 
         BackgroundColor(Color::srgba(0.02, 0.05, 0.03, 0.08)),
         ZIndex(901),
         FocusPolicy::Pass,
+        Pickable::IGNORE,
     ));
 }
 

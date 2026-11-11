@@ -37,8 +37,13 @@ pub(crate) fn reset_run(
     *wallet = Wallet { coins: 15 };
     *cam_fx = CameraFx::default();
     let mut rng = rand::thread_rng();
+    let next_shop_floor = if std::env::var("BLACKSITE_SHOP").is_ok() {
+        1
+    } else {
+        rng.gen_range(3..=4)
+    };
     *floor = FloorState {
-        next_shop_floor: rng.gen_range(3..=4),
+        next_shop_floor,
         ..default()
     };
     commands.insert_resource(RunSeed {

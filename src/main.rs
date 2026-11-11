@@ -8,6 +8,7 @@ mod director;
 mod doors;
 mod enemy;
 mod fx;
+mod item_sprites;
 mod level;
 mod pickups;
 mod player;
@@ -127,6 +128,7 @@ fn main() {
         projectile::ProjectilePlugin,
         props::PropPlugin,
         doors::DoorPlugin,
+        item_sprites::ItemSpritePlugin,
         pickups::PickupPlugin,
         shop::ShopPlugin,
         progression::ProgressionPlugin,

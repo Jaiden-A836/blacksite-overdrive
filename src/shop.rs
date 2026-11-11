@@ -1,4 +1,4 @@
-//! Intermittent shop floors with a shopkeeper counter and purchasable goods.
+//! Shop floors: Ultrakill-style terminal + billboarded stock on pedestals.
 
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
@@ -8,6 +8,7 @@ use crate::assets::{glow, matte, GameAssets};
 use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, PlayerInput, Sim, Vitals};
 use crate::fx;
+use crate::item_sprites::{attach_billboard, ItemBillboard, ItemIcon, ItemSprites};
 use crate::level::{cell_center, Level};
 use crate::progression::{apply_upgrade, roll_choices, UpgradeId, Upgrades, Wallet};
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
@@ -70,7 +71,11 @@ pub struct ShopGood {
 }
 
 #[derive(Component)]
-pub struct Shopkeeper;
+pub struct ShopTerminal;
+
+/// Catalog overlay is only open after using the world terminal (Ultrakill-style).
+#[derive(Resource, Default)]
+pub struct ShopCatalogOpen(pub bool);
 
 pub fn price(offer: ShopOffer, up: &Upgrades) -> u32 {
     ((offer.base_cost() as f32) * up.shop_discount)
@@ -111,52 +116,79 @@ pub fn roll_stock(
     pool.into_iter().map(|o| (o, price(o, up))).collect()
 }
 
-pub fn spawn_shopkeeper(
+pub fn spawn_shop_terminal(
     commands: &mut Commands,
     assets: &GameAssets,
+    sprites: &ItemSprites,
     materials: &mut Assets<StandardMaterial>,
     pos: Vec3,
 ) {
-    let body = matte(materials, Color::srgb(0.12, 0.1, 0.09));
-    let trim = glow(materials, Color::srgb(0.95, 0.7, 0.2));
-    let eyes = glow(materials, Color::srgb(0.2, 1.0, 0.55));
+    let body = matte(materials, Color::srgb(0.16, 0.18, 0.15));
+    let trim = glow(materials, Color::srgb(0.35, 1.0, 0.55));
+    let accent = glow(materials, Color::srgb(1.0, 0.75, 0.2));
     commands
         .spawn((
-            Transform::from_translation(pos + Vec3::Y * 0.95),
+            Transform::from_translation(pos),
             Visibility::default(),
-            Shopkeeper,
+            ShopTerminal,
             LevelEntity,
         ))
         .with_children(|p| {
+            // Pedestal / desk
+            // Desk body
             p.spawn((
                 Mesh3d(assets.cube.clone()),
                 MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(0.7, 1.4, 0.45)),
+                Transform::from_xyz(0.0, 0.45, 0.2).with_scale(Vec3::new(2.0, 0.9, 1.15)),
             ));
             p.spawn((
                 Mesh3d(assets.cube.clone()),
                 MeshMaterial3d(body),
-                Transform::from_xyz(0.0, 0.95, 0.0).with_scale(Vec3::new(0.45, 0.45, 0.45)),
+                Transform::from_xyz(0.0, 0.08, 0.2).with_scale(Vec3::new(2.3, 0.18, 1.35)),
+            ));
+            // Neon rail + status lamp
+            p.spawn((
+                Mesh3d(assets.cube.clone()),
+                MeshMaterial3d(trim.clone()),
+                Transform::from_xyz(0.0, 0.92, -0.2).with_scale(Vec3::new(1.7, 0.08, 0.14)),
             ));
             p.spawn((
                 Mesh3d(assets.cube.clone()),
-                MeshMaterial3d(eyes),
-                Transform::from_xyz(0.0, 0.98, -0.24).with_scale(Vec3::new(0.28, 0.1, 0.08)),
-            ));
-            p.spawn((
-                Mesh3d(assets.cube.clone()),
-                MeshMaterial3d(trim),
-                Transform::from_xyz(0.0, -0.55, -0.55).with_scale(Vec3::new(2.4, 0.7, 0.7)),
+                MeshMaterial3d(accent),
+                Transform::from_xyz(0.8, 0.92, 0.25).with_scale(Vec3::new(0.22, 0.1, 0.22)),
             ));
             p.spawn((
                 PointLight {
-                    color: Color::srgb(1.0, 0.85, 0.4),
-                    intensity: 280_000.0,
-                    range: 10.0,
+                    color: Color::srgb(0.45, 1.0, 0.6),
+                    intensity: 380_000.0,
+                    range: 11.0,
                     shadows_enabled: false,
                     ..default()
                 },
-                Transform::from_xyz(0.0, 1.4, -0.2),
+                Transform::from_xyz(0.0, 1.9, 0.15),
+            ));
+        });
+    // CRT face billboard (yaw-locks to the player).
+    let size = ItemIcon::Terminal.world_size();
+    commands
+        .spawn((
+            Transform::from_translation(pos + Vec3::new(0.0, 1.05 + size.y * 0.5, 0.05)),
+            Visibility::default(),
+            ItemBillboard,
+            LevelEntity,
+        ))
+        .with_children(|p| {
+            // Bezel
+            p.spawn((
+                Mesh3d(assets.cube.clone()),
+                MeshMaterial3d(trim),
+                Transform::from_xyz(0.0, 0.0, -0.05)
+                    .with_scale(Vec3::new(size.x * 1.12, size.y * 1.12, 0.12)),
+            ));
+            p.spawn((
+                Mesh3d(assets.quad.clone()),
+                MeshMaterial3d(sprites.mat(ItemIcon::Terminal)),
+                Transform::from_xyz(0.0, 0.0, 0.02).with_scale(Vec3::new(size.x, size.y, 1.0)),
             ));
         });
 }
@@ -164,32 +196,28 @@ pub fn spawn_shopkeeper(
 pub fn spawn_shop_good(
     commands: &mut Commands,
     assets: &GameAssets,
+    sprites: &ItemSprites,
     offer: ShopOffer,
     cost: u32,
     pos: Vec3,
 ) {
-    let mat = match offer {
-        ShopOffer::Heal | ShopOffer::MaxHp => assets.green.clone(),
-        ShopOffer::Armor => assets.cyan.clone(),
-        ShopOffer::Ammo => assets.gold.clone(),
-        ShopOffer::DamageBoost => assets.red.clone(),
-        ShopOffer::SpeedBoost => assets.white.clone(),
-        ShopOffer::Weapon(_) => assets.gold.clone(),
-        ShopOffer::Grenade(_) => assets.fire.clone(),
-        ShopOffer::Upgrade(_) => assets.magenta.clone(),
-    };
-    let base_y = pos.y + 0.9;
-    commands.spawn((
-        Mesh3d(assets.cube.clone()),
-        MeshMaterial3d(mat),
-        Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)).with_scale(Vec3::splat(0.55)),
-        ShopGood { offer, cost },
-        ShopFloat {
-            base_y,
-            phase: pos.x * 1.3 + pos.z,
-        },
-        LevelEntity,
-    ));
+    let icon = ItemIcon::from_offer(offer);
+    let base_y = pos.y + 0.55;
+    commands
+        .spawn((
+            Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)),
+            Visibility::default(),
+            ShopGood { offer, cost },
+            ShopFloat {
+                base_y,
+                phase: pos.x * 1.3 + pos.z,
+            },
+            ItemBillboard,
+            LevelEntity,
+        ))
+        .with_children(|p| {
+            attach_billboard(p, assets, sprites, icon);
+        });
 }
 
 /// Apply a shop purchase for `entity`. Returns false if the buy failed.
@@ -267,12 +295,24 @@ pub fn buy_good(
     true
 }
 
+fn aiming_near(eye: Vec3, dir: Vec3, target: Vec3, max_dist: f32, radius: f32) -> bool {
+    let to = target - eye;
+    let dist = to.length();
+    if dist > max_dist || dist < 0.05 {
+        return false;
+    }
+    let t = to.dot(dir).clamp(0.0, max_dist);
+    (eye + dir * t).distance(target) <= radius
+}
+
 #[allow(clippy::too_many_arguments)]
-fn shop_purchase(
+fn shop_interact(
     mut commands: Commands,
     mut fx: ResMut<crate::fx::FxPool>,
     assets: Res<GameAssets>,
     input: Res<PlayerInput>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut open: ResMut<ShopCatalogOpen>,
     mut upgrades: ResMut<Upgrades>,
     mut wallet: ResMut<Wallet>,
     mut vitals: ResMut<Vitals>,
@@ -280,42 +320,93 @@ fn shop_purchase(
     mut nades: ResMut<GrenadeLoadout>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
-    player: Query<&Transform, With<Player>>,
+    player: Query<(&Transform, &Player)>,
+    terminals: Query<&Transform, With<ShopTerminal>>,
     goods: Query<(Entity, &Transform, &ShopGood), Without<Player>>,
 ) {
-    if !(input.melee || input.fire_pressed) {
+    if keys.just_pressed(KeyCode::Escape) && open.0 {
+        open.0 = false;
+        cam_fx.say("TERMINAL CLOSED");
         return;
     }
-    let Ok(ptf) = player.single() else {
+
+    let Ok((ptf, pl)) = player.single() else {
         return;
     };
-    let center = ptf.translation + Vec3::Y * 0.9;
-    let Some((e, tf, good)) = goods
-        .iter()
-        .filter(|(_, tf, _)| center.distance(tf.translation) <= 2.2)
-        .min_by(|a, b| {
-            center
-                .distance(a.1.translation)
-                .total_cmp(&center.distance(b.1.translation))
-        })
-    else {
+    let eye = pl.eye_pos(ptf.translation);
+    let dir = pl.look_dir();
+
+    // Walk away from the booth → close catalog.
+    let near_booth = terminals.iter().any(|tf| {
+        horizontal_dist(ptf.translation, tf.translation) < 5.5
+    });
+    if open.0 && !near_booth {
+        open.0 = false;
+    }
+
+    if open.0 {
+        // Catalog UI owns LMB while open.
         return;
-    };
-    buy_good(
-        &mut commands,
-        &mut fx,
-        &assets,
-        e,
-        good,
-        tf.translation,
-        &mut upgrades,
-        &mut wallet,
-        &mut vitals,
-        &mut arsenal,
-        &mut nades,
-        &mut cam_fx,
-        &mut sfx,
-    );
+    }
+
+    if !(input.fire_pressed || input.melee) {
+        return;
+    }
+
+    // Prefer world stock under the crosshair.
+    let mut best_good: Option<(Entity, Vec3, ShopGood, f32)> = None;
+    for (e, tf, good) in &goods {
+        let aim = tf.translation + Vec3::Y * 0.35;
+        if !aiming_near(eye, dir, aim, 4.5, 0.85) {
+            continue;
+        }
+        let d = eye.distance(aim);
+        if best_good.as_ref().is_none_or(|b| d < b.3) {
+            best_good = Some((
+                e,
+                tf.translation,
+                ShopGood {
+                    offer: good.offer,
+                    cost: good.cost,
+                },
+                d,
+            ));
+        }
+    }
+    if let Some((e, pos, good, _)) = best_good {
+        buy_good(
+            &mut commands,
+            &mut fx,
+            &assets,
+            e,
+            &good,
+            pos,
+            &mut upgrades,
+            &mut wallet,
+            &mut vitals,
+            &mut arsenal,
+            &mut nades,
+            &mut cam_fx,
+            &mut sfx,
+        );
+        return;
+    }
+
+    // Use the CRT terminal to open the catalog.
+    let on_terminal = terminals.iter().any(|tf| {
+        let screen = tf.translation + Vec3::Y * 1.5;
+        aiming_near(eye, dir, screen, 5.0, 1.15)
+            && horizontal_dist(ptf.translation, tf.translation) < 4.5
+    });
+    if on_terminal && input.fire_pressed {
+        open.0 = true;
+        cam_fx.say("BLACK MARKET ONLINE");
+        sfx.write(PlaySfx::ui(Sfx::UiSelect));
+    }
+}
+
+fn horizontal_dist(a: Vec3, b: Vec3) -> f32 {
+    Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
 #[derive(Component)]
@@ -326,10 +417,17 @@ struct ShopFloat {
 
 fn shop_bob(time: Res<Time>, mut goods: Query<(&mut Transform, &ShopFloat)>) {
     let t = time.elapsed_secs();
-    let dt = time.delta_secs();
     for (mut tf, float) in &mut goods {
         tf.translation.y = float.base_y + (t * 2.2 + float.phase).sin() * 0.1;
-        tf.rotate_y(dt * 1.8);
+    }
+}
+
+fn clear_catalog_off_shop(
+    floor: Option<Res<crate::director::FloorState>>,
+    mut open: ResMut<ShopCatalogOpen>,
+) {
+    if floor.is_none_or(|f| !f.is_shop) {
+        open.0 = false;
     }
 }
 
@@ -338,10 +436,11 @@ pub fn shop_counter_cells(level: &Level) -> (Vec3, Vec<Vec3>) {
     let room = &level.rooms[level.start_room];
     let cx = (room.x0 + room.x1) / 2;
     let cz = (room.z0 + room.z1) / 2;
-    let keeper = cell_center(cx, cz - 1);
+    // Terminal toward the -Z wall; stock lined up in front so both read in one view.
+    let keeper = cell_center(cx, cz - 3);
     let pedestals = [-4, -2, 0, 2, 4]
         .into_iter()
-        .map(|dx| cell_center(cx + dx, cz + 2))
+        .map(|dx| cell_center(cx + dx, cz - 1))
         .collect();
     (keeper, pedestals)
 }
@@ -350,9 +449,11 @@ pub struct ShopPlugin;
 
 impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<ShopCatalogOpen>().add_systems(
             Update,
-            (shop_bob, shop_purchase).chain().in_set(Sim::Resolve),
+            (clear_catalog_off_shop, shop_bob, shop_interact)
+                .chain()
+                .in_set(Sim::Resolve),
         );
     }
 }

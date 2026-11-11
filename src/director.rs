@@ -23,7 +23,8 @@ use crate::level::{self, Level, RoomKind, THEMES};
 use crate::pickups::{spawn_pickup, PickupKind};
 use crate::progression::{Progress, Upgrades, Wallet};
 use crate::props::{spawn_barrel, spawn_crate};
-use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shopkeeper};
+use crate::item_sprites::ItemSprites;
+use crate::shop::{self, roll_stock, spawn_shop_good, spawn_shop_terminal};
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 /// Set to request a fresh floor to be generated next frame.
@@ -75,6 +76,7 @@ struct GenEnv<'w> {
     up: Res<'w, Upgrades>,
     wallet: ResMut<'w, Wallet>,
     sprites: Res<'w, EnemySprites>,
+    items: Res<'w, ItemSprites>,
     gore: ResMut<'w, GoreBudget>,
     fx_pool: ResMut<'w, crate::fx::FxPool>,
     proj_pool: ResMut<'w, crate::projectile::ProjectilePool>,
@@ -311,16 +313,24 @@ fn generate_floor(
             } else {
                 *spot
             };
-            spawn_pickup(&mut commands, &assets, PickupKind::Weapon(kind), at);
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &env.items,
+                PickupKind::Weapon(kind),
+                at,
+            );
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                &env.items,
                 PickupKind::Ammo,
                 at + Vec3::new(1.5, 0.0, 0.0),
             );
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &env.items,
                 PickupKind::Health,
                 at + Vec3::new(-1.5, 0.0, 0.0),
             );
@@ -333,6 +343,7 @@ fn generate_floor(
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &env.items,
                 PickupKind::Grenade(nade),
                 at + Vec3::new(0.0, 0.0, 1.4),
             );
@@ -345,16 +356,24 @@ fn generate_floor(
             let Some(at) = level.random_floor_in(room, &mut rng, 0) else {
                 continue;
             };
-            spawn_pickup(&mut commands, &assets, PickupKind::Armor, at);
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &env.items,
+                PickupKind::Armor,
+                at,
+            );
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                &env.items,
                 PickupKind::Ammo,
                 at + Vec3::new(1.2, 0.0, 0.0),
             );
             spawn_pickup(
                 &mut commands,
                 &assets,
+                &env.items,
                 PickupKind::Health,
                 at + Vec3::new(-1.2, 0.0, 0.0),
             );
@@ -367,18 +386,30 @@ fn generate_floor(
                 5 => PickupKind::Grenade(GrenadeKind::Cluster),
                 _ => PickupKind::Weapon(WeaponKind::Plasma),
             };
-            spawn_pickup(&mut commands, &assets, bonus, at + Vec3::new(0.0, 0.0, 1.3));
+            spawn_pickup(
+                &mut commands,
+                &assets,
+                &env.items,
+                bonus,
+                at + Vec3::new(0.0, 0.0, 1.3),
+            );
         }
     }
 
-    // Shop stock / shopkeeper (safe floor).
+    // Shop stock / CRT terminal (safe floor).
     if is_shop {
         let (keeper_pos, pedestals) = shop::shop_counter_cells(&level);
-        spawn_shopkeeper(&mut commands, &assets, &mut env.materials, keeper_pos);
+        spawn_shop_terminal(
+            &mut commands,
+            &assets,
+            &env.items,
+            &mut env.materials,
+            keeper_pos,
+        );
         let stock = roll_stock(&env.arsenal, &env.nades, &env.up, &mut rng);
         for (i, (offer, cost)) in stock.into_iter().enumerate() {
             let pos = pedestals.get(i).copied().unwrap_or(keeper_pos);
-            spawn_shop_good(&mut commands, &assets, offer, cost, pos);
+            spawn_shop_good(&mut commands, &assets, &env.items, offer, cost, pos);
         }
     }
 
