@@ -24,6 +24,8 @@ pub enum ShopOffer {
     Grenade(GrenadeKind),
     Upgrade(UpgradeId),
     MaxHp,
+    /// +2 chainsaw fuel charges.
+    SawFuel,
 }
 
 impl ShopOffer {
@@ -38,6 +40,7 @@ impl ShopOffer {
             Self::Grenade(k) => format!("NADE: {}", k.name()),
             Self::Upgrade(u) => format!("CHIP: {}", u.name()),
             Self::MaxHp => "+25 MAX HP".into(),
+            Self::SawFuel => "SAW FUEL +2".into(),
         }
     }
 
@@ -60,6 +63,7 @@ impl ShopOffer {
             Self::Grenade(GrenadeKind::Concussion) => 45,
             Self::Upgrade(_) => 95,
             Self::MaxHp => 75,
+            Self::SawFuel => 55,
         }
     }
 }
@@ -96,6 +100,8 @@ pub fn roll_stock(
         ShopOffer::DamageBoost,
         ShopOffer::SpeedBoost,
         ShopOffer::MaxHp,
+        ShopOffer::SawFuel,
+        ShopOffer::SawFuel,
     ];
     for kind in WeaponKind::ALL {
         if !arsenal.slots[kind.index()].owned || rng.gen_bool(0.35) {
@@ -277,6 +283,9 @@ pub fn buy_good(
         ShopOffer::MaxHp => {
             vitals.max_hp += 25.0;
             vitals.hp = (vitals.hp + 25.0).min(vitals.max_hp);
+        }
+        ShopOffer::SawFuel => {
+            saw.add_charges(2);
         }
     }
     cam_fx.say(format!("BOUGHT: {}", good.offer.label()));

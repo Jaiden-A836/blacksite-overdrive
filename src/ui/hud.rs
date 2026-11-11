@@ -812,7 +812,7 @@ pub fn hud_update(
     } else {
         0.0
     };
-    let fuel_ratio = gear.saw.fuel / gear.saw.max_fuel.max(1.0);
+    let fuel_ratio = gear.saw.ratio();
     let punch = if gear.melee.charge_ratio() >= 1.0 {
         "FIST BLAST READY"
     } else if gear.melee.holding {
@@ -880,7 +880,7 @@ pub fn hud_update(
                 write_text_color(&mut color, if slot.ammo == 0 { RED } else { GREEN });
             }
             HudText::Fuel => {
-                write_text(&mut text, format!("{:.0}", gear.saw.fuel));
+                write_text(&mut text, format!("{}", gear.saw.charges));
                 write_text_color(
                     &mut color,
                     if gear.saw.sawing {

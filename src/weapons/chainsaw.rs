@@ -1,51 +1,56 @@
-//! Fuel-limited chainsaw (hold R). Primary ammo recovery tool.
+//! Charge-limited chainsaw (hold R to rev; spends one charge on contact).
 
 use bevy::prelude::*;
 
 use crate::audio::Sfx;
-use crate::core::{CameraFx, Hit, HitKind, PlaySfx, Player, PlayerInput, Vitals};
-use crate::doors::Door;
+use crate::core::{CameraFx, EnemyKind, Hit, HitKind, PlaySfx, Player, PlayerInput};
 use crate::enemy::Enemy;
 use crate::progression::Upgrades;
-use crate::props::Prop;
 
 use super::arsenal::Arsenal;
 
-pub const BASE_MAX_FUEL: f32 = 100.0;
-const DRAIN_PER_SEC: f32 = 26.0;
-const TICK: f32 = 0.11;
-const RANGE: f32 = 2.55;
-const BASE_DAMAGE: f32 = 32.0;
+/// Starting / base fuel charges (Doom-style uses).
+pub const BASE_CHARGES: u32 = 3;
+const RANGE: f32 = 2.85;
+/// Non-bosses die instantly; bosses take a chunk of max HP.
+const BOSS_HP_FRAC: f32 = 0.22;
+const BOSS_FLAT: f32 = 160.0;
+const ATTACK_CD: f32 = 0.55;
 
 #[derive(Resource)]
 pub struct Chainsaw {
-    pub fuel: f32,
-    pub max_fuel: f32,
-    pub tick: f32,
+    pub charges: u32,
+    pub max_charges: u32,
     pub anim_t: f32,
+    pub attack_cd: f32,
+    /// True while R is held and at least one charge remains (viewmodel revving).
     pub sawing: bool,
 }
 
 impl Default for Chainsaw {
     fn default() -> Self {
         Self {
-            fuel: BASE_MAX_FUEL,
-            max_fuel: BASE_MAX_FUEL,
-            tick: 0.0,
+            charges: BASE_CHARGES,
+            max_charges: BASE_CHARGES,
             anim_t: 0.0,
+            attack_cd: 0.0,
             sawing: false,
         }
     }
 }
 
 impl Chainsaw {
-    pub fn refill_frac(&mut self, frac: f32) {
-        self.fuel = (self.fuel + self.max_fuel * frac).min(self.max_fuel);
+    pub fn add_charges(&mut self, n: u32) {
+        self.charges = (self.charges + n).min(self.max_charges);
     }
 
-    pub fn grow_tank(&mut self, add: f32, refill_frac: f32) {
-        self.max_fuel += add;
-        self.refill_frac(refill_frac);
+    pub fn grow_max(&mut self, add: u32, refill: u32) {
+        self.max_charges = self.max_charges.saturating_add(add);
+        self.add_charges(refill);
+    }
+
+    pub fn ratio(&self) -> f32 {
+        self.charges as f32 / self.max_charges.max(1) as f32
     }
 }
 
@@ -56,12 +61,15 @@ pub fn is_executable(en: &Enemy) -> bool {
     en.hp > 0.0 && (en.hp / en.max_hp <= EXEC_FRAC || en.stagger > 0.15)
 }
 
+pub fn is_boss_kind(kind: EnemyKind) -> bool {
+    matches!(kind, EnemyKind::Warden | EnemyKind::Goliath)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn chainsaw_attack(
     time: Res<Time>,
     input: Res<PlayerInput>,
     up: Res<Upgrades>,
-    vitals: Res<Vitals>,
     mut saw: ResMut<Chainsaw>,
     mut arsenal: ResMut<Arsenal>,
     mut cam_fx: ResMut<CameraFx>,
@@ -69,42 +77,46 @@ pub(super) fn chainsaw_attack(
     mut hits: EventWriter<Hit>,
     mut player: Query<(&Transform, &mut Player)>,
     enemies: Query<(Entity, &Transform, &Enemy)>,
-    props: Query<(Entity, &Transform, &Prop), Without<Enemy>>,
-    doors: Query<(Entity, &Transform, &Door)>,
 ) {
     let dt = time.delta_secs();
     saw.anim_t = (saw.anim_t - dt).max(0.0);
-    saw.tick = (saw.tick - dt).max(0.0);
+    saw.attack_cd = (saw.attack_cd - dt).max(0.0);
 
     let Ok((ptf, mut pl)) = player.single_mut() else {
         saw.sawing = false;
         return;
     };
 
-    let want = input.chainsaw_held && saw.fuel > 0.5 && arsenal.finisher_t <= 0.0;
-    if !want {
+    if arsenal.finisher_t > 0.0 {
         saw.sawing = false;
         return;
     }
 
-    saw.sawing = true;
-    saw.fuel = (saw.fuel - DRAIN_PER_SEC * dt / up.chainsaw.max(0.5)).max(0.0);
-    saw.anim_t = saw.anim_t.max(0.12);
-    arsenal.melee_t = arsenal.melee_t.max(0.12);
-    cam_fx.muzzle = cam_fx.muzzle.max(0.25);
-    cam_fx.shake(0.08);
-
-    if saw.tick > 0.0 {
+    if !input.chainsaw_held {
+        saw.sawing = false;
         return;
     }
-    saw.tick = TICK;
+    if saw.charges == 0 {
+        saw.sawing = false;
+        return;
+    }
+
+    // Hold R: keep the saw up/running until an enemy is in range.
+    saw.sawing = true;
+    saw.anim_t = saw.anim_t.max(0.12);
+    arsenal.melee_t = arsenal.melee_t.max(0.12);
+    cam_fx.muzzle = cam_fx.muzzle.max(0.18);
+    cam_fx.shake(0.04);
+
+    if saw.attack_cd > 0.0 {
+        return;
+    }
 
     let origin = pl.eye_pos(ptf.translation);
     let forward = pl.look_dir();
     let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
-    let dmg = BASE_DAMAGE * up.melee * if vitals.dmg_boost > 0.0 { 1.35 } else { 1.0 };
 
-    let mut best: Option<(Entity, Vec3, f32)> = None;
+    let mut best: Option<(Entity, Vec3, f32, bool, f32)> = None;
     for (entity, tf, en) in &enemies {
         if en.hp <= 0.0 {
             continue;
@@ -115,57 +127,46 @@ pub(super) fn chainsaw_attack(
         if dist > RANGE + en.radius || to.normalize_or_zero().dot(forward) < 0.28 {
             continue;
         }
-        if best.is_none_or(|(_, _, d)| dist < d) {
-            best = Some((entity, center, dist));
+        if best.is_none_or(|(_, _, d, _, _)| dist < d) {
+            best = Some((
+                entity,
+                center,
+                dist,
+                is_boss_kind(en.kind),
+                en.hp.max(en.max_hp),
+            ));
         }
     }
 
-    if let Some((entity, center, _)) = best {
-        sfx.write(PlaySfx::loud(Sfx::Melee, 0.85));
-        cam_fx.say("CHAINSAW");
-        hits.write(Hit {
-            target: entity,
-            damage: dmg,
-            dir: (flat + Vec3::Y * 0.1).normalize_or_zero(),
-            knockback: 4.5,
-            headshot: false,
-            point: center,
-            kind: HitKind::Chainsaw,
-        });
-        pl.melee_cd = pl.melee_cd.max(0.05);
+    let Some((entity, center, _, boss, hp)) = best else {
         return;
-    }
+    };
 
-    for (entity, tf, p) in &props {
-        let to = tf.translation - origin;
-        if to.length() < RANGE + p.radius && to.normalize_or_zero().dot(forward) > 0.25 {
-            hits.write(Hit {
-                target: entity,
-                damage: dmg * 0.9,
-                dir: flat,
-                knockback: 8.0,
-                headshot: false,
-                point: tf.translation,
-                kind: HitKind::Chainsaw,
-            });
-            sfx.write(PlaySfx::ui(Sfx::Melee));
-            return;
-        }
-    }
-    for (entity, tf, d) in &doors {
-        let to = tf.translation - origin;
-        if to.length() < RANGE + d.radius && to.normalize_or_zero().dot(forward) > 0.25 {
-            hits.write(Hit {
-                target: entity,
-                damage: dmg,
-                dir: flat,
-                knockback: 0.0,
-                headshot: false,
-                point: tf.translation,
-                kind: HitKind::Chainsaw,
-            });
-            sfx.write(PlaySfx::ui(Sfx::Melee));
-            return;
-        }
-    }
+    // Spend one charge on contact (Doom-style use).
+    saw.charges = saw.charges.saturating_sub(1);
+    saw.attack_cd = ATTACK_CD;
+    saw.anim_t = saw.anim_t.max(0.45);
+    arsenal.melee_t = arsenal.melee_t.max(0.35);
+    cam_fx.shake(0.22);
+    cam_fx.punch(0.28, 4.5);
+
+    let damage = if boss {
+        (hp * BOSS_HP_FRAC + BOSS_FLAT) * up.melee.max(0.5)
+    } else {
+        // Instant kill for standard fodder.
+        hp * 20.0 + 9_999.0
+    };
+
+    sfx.write(PlaySfx::loud(Sfx::Melee, 1.0));
+    cam_fx.say(if boss { "SAW HIT" } else { "CHAINSAW" });
+    hits.write(Hit {
+        target: entity,
+        damage,
+        dir: (flat + Vec3::Y * 0.12).normalize_or_zero(),
+        knockback: if boss { 7.0 } else { 11.0 },
+        headshot: false,
+        point: center,
+        kind: HitKind::Chainsaw,
+    });
+    pl.melee_cd = pl.melee_cd.max(0.12);
 }

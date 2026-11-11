@@ -33,9 +33,6 @@ pub struct GameAssets {
     pub debris: Handle<StandardMaterial>,
     pub gold: Handle<StandardMaterial>,
     pub magenta: Handle<StandardMaterial>,
-    pub gun_dark: Handle<StandardMaterial>,
-    pub gun_mid: Handle<StandardMaterial>,
-    pub head: Handle<StandardMaterial>,
 }
 
 pub fn glow(materials: &mut Assets<StandardMaterial>, color: Color) -> Handle<StandardMaterial> {
@@ -96,27 +93,6 @@ pub fn setup_assets(
         debris: matte(&mut materials, Color::srgb(0.3, 0.28, 0.25)),
         gold: glow(&mut materials, Color::srgb(1.0, 0.78, 0.15)),
         magenta: glow(&mut materials, Color::srgb(1.0, 0.15, 0.85)),
-        gun_dark: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.1, 0.1, 0.12),
-            perceptual_roughness: 0.45,
-            metallic: 0.82,
-            reflectance: 0.35,
-            ..default()
-        }),
-        gun_mid: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.28, 0.3, 0.33),
-            perceptual_roughness: 0.55,
-            metallic: 0.65,
-            reflectance: 0.28,
-            ..default()
-        }),
-        head: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.22, 0.18, 0.16),
-            perceptual_roughness: 0.85,
-            metallic: 0.05,
-            reflectance: 0.08,
-            ..default()
-        }),
     };
     commands.insert_resource(assets);
 }

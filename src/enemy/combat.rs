@@ -244,6 +244,14 @@ pub(super) fn enemy_hits(
             drops.push(PickupKind::Ammo);
             drops.push(PickupKind::Armor);
         }
+        if crate::weapons::chainsaw::is_boss_kind(en.kind) {
+            // Bosses always drop saw fuel.
+            drops.push(PickupKind::SawFuel);
+            drops.push(PickupKind::SawFuel);
+        } else if rng.gen_bool(0.07) {
+            // Occasional floor fuel.
+            drops.push(PickupKind::SawFuel);
+        }
         if hit.kind == HitKind::Finisher {
             // Glory kills: heavy health payout, light ammo.
             drops.push(PickupKind::Health);

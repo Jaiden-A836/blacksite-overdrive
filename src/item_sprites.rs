@@ -31,8 +31,9 @@ pub enum ItemIcon {
     NadeCluster,
     NadeConc,
     Terminal,
-    /// HUD-only glyphs (also usable as world billboards if needed).
+    /// HUD / viewmodel glyphs (also usable as world billboards if needed).
     Chainsaw,
+    Fist,
     Coin,
     Xp,
     Dash,
@@ -50,6 +51,7 @@ impl ItemIcon {
             PickupKind::SpeedBoost => Self::Speed,
             PickupKind::Weapon(w) => Self::from_weapon(w),
             PickupKind::Grenade(g) => Self::from_grenade(g),
+            PickupKind::SawFuel => Self::Chainsaw,
         }
     }
 
@@ -64,6 +66,7 @@ impl ItemIcon {
             ShopOffer::Upgrade(_) => Self::Chip,
             ShopOffer::Weapon(w) => Self::from_weapon(w),
             ShopOffer::Grenade(g) => Self::from_grenade(g),
+            ShopOffer::SawFuel => Self::Chainsaw,
         }
     }
 
@@ -84,8 +87,22 @@ impl ItemIcon {
         match self {
             Self::Terminal => Vec2::new(1.85, 2.15),
             Self::Heavy => Vec2::new(1.05, 0.95),
+            Self::Chainsaw => Vec2::new(1.15, 0.7),
+            Self::Fist => Vec2::new(0.75, 0.85),
             Self::Sidearm | Self::Scatter | Self::Assault => Vec2::new(0.95, 0.8),
             _ => Vec2::new(0.85, 0.85),
+        }
+    }
+
+    /// First-person viewmodel sprite size (camera-local units).
+    pub fn view_size(self) -> Vec2 {
+        match self {
+            Self::Chainsaw => Vec2::new(0.78, 0.48),
+            Self::Fist => Vec2::new(0.46, 0.52),
+            _ => {
+                let w = self.world_size();
+                Vec2::new(w.x * 0.35, w.y * 0.35)
+            }
         }
     }
 
@@ -107,6 +124,7 @@ impl ItemIcon {
 pub struct ItemSprites {
     mats: Vec<(ItemIcon, Handle<StandardMaterial>)>,
     imgs: Vec<(ItemIcon, Handle<Image>)>,
+    guns: Vec<(WeaponKind, Handle<StandardMaterial>)>,
 }
 
 impl ItemSprites {
@@ -125,6 +143,29 @@ impl ItemSprites {
             .find(|(k, _)| *k == icon)
             .map(|(_, h)| h.clone())
             .unwrap_or_else(|| self.imgs[0].1.clone())
+    }
+
+    pub fn gun_mat(&self, kind: WeaponKind) -> Handle<StandardMaterial> {
+        self.guns
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, h)| h.clone())
+            .unwrap_or_else(|| self.guns[0].1.clone())
+    }
+
+    pub fn gun_view_size(&self, kind: WeaponKind) -> Vec2 {
+        match kind {
+            WeaponKind::Pistol | WeaponKind::Revolver => Vec2::new(0.42, 0.34),
+            WeaponKind::HandCannon => Vec2::new(0.48, 0.36),
+            WeaponKind::Smg => Vec2::new(0.52, 0.34),
+            WeaponKind::Rifle | WeaponKind::Plasma => Vec2::new(0.62, 0.34),
+            WeaponKind::Shotgun | WeaponKind::SuperShotgun => Vec2::new(0.58, 0.32),
+            WeaponKind::Flamethrower => Vec2::new(0.56, 0.38),
+            WeaponKind::Sniper => Vec2::new(0.72, 0.30),
+            WeaponKind::Launcher => Vec2::new(0.58, 0.40),
+            WeaponKind::Minigun => Vec2::new(0.64, 0.42),
+            WeaponKind::Bfg => Vec2::new(0.70, 0.46),
+        }
     }
 }
 
@@ -155,6 +196,7 @@ pub fn setup_item_sprites(
         ItemIcon::NadeConc,
         ItemIcon::Terminal,
         ItemIcon::Chainsaw,
+        ItemIcon::Fist,
         ItemIcon::Coin,
         ItemIcon::Xp,
         ItemIcon::Dash,
@@ -166,22 +208,31 @@ pub fn setup_item_sprites(
     for icon in icons {
         let handle = images.add(paint_icon(icon));
         imgs.push((icon, handle.clone()));
-        mats.push((
-            icon,
-            materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                base_color_texture: Some(handle),
-                emissive: LinearRgba::rgb(0.35, 0.4, 0.3),
-                alpha_mode: AlphaMode::Mask(0.35),
-                unlit: true,
-                cull_mode: None,
-                reflectance: 0.0,
-                perceptual_roughness: 1.0,
-                ..default()
-            }),
-        ));
+        mats.push((icon, sprite_mat(&mut materials, handle)));
     }
-    commands.insert_resource(ItemSprites { mats, imgs });
+    let mut guns = Vec::with_capacity(WeaponKind::ALL.len());
+    for kind in WeaponKind::ALL {
+        let handle = images.add(paint_gun(kind));
+        guns.push((kind, sprite_mat(&mut materials, handle)));
+    }
+    commands.insert_resource(ItemSprites { mats, imgs, guns });
+}
+
+fn sprite_mat(
+    materials: &mut Assets<StandardMaterial>,
+    handle: Handle<Image>,
+) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(handle),
+        emissive: LinearRgba::rgb(0.35, 0.4, 0.3),
+        alpha_mode: AlphaMode::Mask(0.35),
+        unlit: true,
+        cull_mode: None,
+        reflectance: 0.0,
+        perceptual_roughness: 1.0,
+        ..default()
+    })
 }
 
 /// Spawn an upright item billboard as a child (local origin at feet).
@@ -344,18 +395,8 @@ fn paint_icon(icon: ItemIcon) -> Image {
             fill_rect(&mut px, 20, 36, 8, 4, [45, 50, 48, 255]);
             fill_rect(&mut px, 12, 40, 24, 5, [30, 34, 32, 255]);
         }
-        ItemIcon::Chainsaw => {
-            fill_rect(&mut px, 8, 20, 28, 10, [50, 55, 48, 255]);
-            fill_rect(&mut px, 10, 22, 24, 6, [70, 80, 60, 255]);
-            for i in 0..7 {
-                let x = 12 + i * 3;
-                fill_rect(&mut px, x, 18, 2, 4, [220, 200, 80, 255]);
-                fill_rect(&mut px, x, 28, 2, 4, [220, 200, 80, 255]);
-            }
-            fill_rect(&mut px, 30, 16, 10, 16, [40, 120, 55, 255]);
-            fill_rect(&mut px, 32, 18, 6, 12, [80, 200, 100, 255]);
-            fill_rect(&mut px, 34, 20, 3, 4, [20, 40, 25, 255]);
-        }
+        ItemIcon::Chainsaw => paint_chainsaw(&mut px),
+        ItemIcon::Fist => paint_fist(&mut px),
         ItemIcon::Coin => {
             fill_ellipse(&mut px, 24, 24, 14, 14, [140, 100, 20, 255]);
             fill_ellipse(&mut px, 24, 24, 11, 11, [230, 190, 50, 255]);
@@ -391,6 +432,161 @@ fn paint_icon(icon: ItemIcon) -> Image {
             fill_rect(&mut px, 23, 14, 2, 10, [80, 220, 140, 255]);
             fill_rect(&mut px, 23, 23, 8, 2, [200, 240, 180, 255]);
             fill_rect(&mut px, 22, 8, 4, 4, [180, 200, 160, 255]);
+        }
+    }
+    nearest_image(px)
+}
+
+/// Human clenched fist (knuckles toward camera) — left-hand viewmodel.
+fn paint_fist(px: &mut [u8]) {
+    let skin = [210, 160, 120, 255];
+    let mid = [180, 120, 90, 255];
+    let dark = [120, 75, 55, 255];
+    let knuckle = [235, 200, 170, 255];
+    // Wrist / cuff
+    fill_rect(px, 18, 34, 14, 10, dark);
+    fill_rect(px, 19, 32, 12, 4, [60, 55, 50, 255]);
+    // Palm block (clenched)
+    fill_rect(px, 14, 18, 22, 16, skin);
+    fill_rect(px, 16, 20, 18, 12, mid);
+    // Thumb tucked along side
+    fill_rect(px, 8, 20, 7, 12, skin);
+    fill_rect(px, 9, 22, 5, 8, mid);
+    // Four knuckle fingers (tight fist, not open)
+    fill_rect(px, 15, 10, 5, 10, skin);
+    fill_rect(px, 21, 8, 5, 12, skin);
+    fill_rect(px, 27, 8, 5, 12, skin);
+    fill_rect(px, 33, 10, 5, 10, skin);
+    fill_rect(px, 16, 10, 3, 3, knuckle);
+    fill_rect(px, 22, 8, 3, 3, knuckle);
+    fill_rect(px, 28, 8, 3, 3, knuckle);
+    fill_rect(px, 34, 10, 3, 3, knuckle);
+    // Crease / shadow
+    fill_rect(px, 20, 24, 12, 2, dark);
+    hatch(px, 14, 18, 22, 16, dark, 6);
+}
+
+/// Doom-style modern chainsaw silhouette (engine + bar + teeth).
+fn paint_chainsaw(px: &mut [u8]) {
+    let body = [200, 70, 35, 255];
+    let body_hi = [240, 120, 50, 255];
+    let bar = [70, 75, 70, 255];
+    let bar_hi = [120, 125, 115, 255];
+    let tooth = [230, 220, 180, 255];
+    let grip = [40, 40, 38, 255];
+    // Long guide bar
+    fill_rect(px, 2, 18, 30, 10, bar);
+    fill_rect(px, 4, 20, 26, 6, bar_hi);
+    for i in 0..9 {
+        let x = 4 + i * 3;
+        fill_rect(px, x, 16, 2, 3, tooth);
+        fill_rect(px, x + 1, 27, 2, 3, tooth);
+    }
+    // Engine / housing (Doom orange)
+    fill_rect(px, 28, 12, 16, 22, body);
+    fill_rect(px, 30, 14, 12, 10, body_hi);
+    fill_rect(px, 32, 16, 6, 4, [30, 30, 28, 255]);
+    // Rear handle + front grip
+    fill_rect(px, 36, 30, 8, 10, grip);
+    fill_rect(px, 24, 26, 6, 8, grip);
+    fill_rect(px, 40, 14, 4, 6, [255, 200, 60, 255]); // status lamp
+    hatch(px, 28, 12, 16, 22, [140, 40, 20, 255], 5);
+}
+
+/// Side-view FP gun billboard (barrel points left toward center of view).
+fn paint_gun(kind: WeaponKind) -> Image {
+    let mut px = vec![0u8; N * N * 4];
+    let dark = [30, 34, 32, 255];
+    let mid = [70, 80, 75, 255];
+    let light = [140, 150, 140, 255];
+    let accent = [220, 180, 60, 255];
+    let glow = [80, 220, 140, 255];
+    match kind {
+        WeaponKind::Pistol => {
+            fill_rect(&mut px, 10, 20, 26, 8, mid);
+            fill_rect(&mut px, 8, 22, 8, 4, light);
+            fill_rect(&mut px, 28, 24, 8, 14, dark);
+            fill_rect(&mut px, 30, 18, 6, 6, accent);
+        }
+        WeaponKind::Revolver => {
+            fill_rect(&mut px, 8, 20, 24, 8, mid);
+            fill_ellipse(&mut px, 28, 22, 8, 8, light);
+            fill_rect(&mut px, 32, 26, 8, 12, dark);
+            fill_rect(&mut px, 10, 18, 6, 4, accent);
+        }
+        WeaponKind::HandCannon => {
+            fill_rect(&mut px, 6, 18, 28, 10, mid);
+            fill_rect(&mut px, 6, 20, 10, 6, light);
+            fill_rect(&mut px, 30, 24, 10, 14, dark);
+            fill_rect(&mut px, 20, 14, 8, 6, accent);
+        }
+        WeaponKind::Smg => {
+            fill_rect(&mut px, 6, 20, 30, 8, mid);
+            fill_rect(&mut px, 4, 22, 10, 4, light);
+            fill_rect(&mut px, 22, 28, 6, 12, dark);
+            fill_rect(&mut px, 28, 16, 10, 6, accent);
+            fill_rect(&mut px, 18, 28, 4, 10, dark);
+        }
+        WeaponKind::Rifle => {
+            fill_rect(&mut px, 2, 20, 36, 7, mid);
+            fill_rect(&mut px, 2, 22, 12, 3, light);
+            fill_rect(&mut px, 24, 26, 6, 12, dark);
+            fill_rect(&mut px, 18, 14, 10, 6, accent);
+            fill_rect(&mut px, 30, 16, 8, 4, dark);
+        }
+        WeaponKind::Shotgun => {
+            fill_rect(&mut px, 4, 22, 34, 6, mid);
+            fill_rect(&mut px, 4, 20, 34, 4, light);
+            fill_rect(&mut px, 28, 26, 8, 12, dark);
+            fill_rect(&mut px, 18, 16, 8, 6, accent);
+        }
+        WeaponKind::SuperShotgun => {
+            fill_rect(&mut px, 4, 18, 32, 5, mid);
+            fill_rect(&mut px, 4, 24, 32, 5, mid);
+            fill_rect(&mut px, 4, 20, 10, 3, light);
+            fill_rect(&mut px, 4, 26, 10, 3, light);
+            fill_rect(&mut px, 30, 22, 10, 14, dark);
+            fill_rect(&mut px, 20, 12, 8, 6, accent);
+        }
+        WeaponKind::Plasma => {
+            fill_rect(&mut px, 6, 18, 30, 12, mid);
+            fill_rect(&mut px, 4, 20, 10, 8, glow);
+            fill_rect(&mut px, 28, 26, 8, 12, dark);
+            fill_rect(&mut px, 18, 12, 10, 6, accent);
+        }
+        WeaponKind::Flamethrower => {
+            fill_rect(&mut px, 8, 16, 24, 16, mid);
+            fill_rect(&mut px, 4, 20, 10, 8, [255, 140, 40, 255]);
+            fill_rect(&mut px, 28, 28, 10, 10, dark);
+            fill_rect(&mut px, 18, 10, 8, 6, accent);
+        }
+        WeaponKind::Sniper => {
+            fill_rect(&mut px, 0, 22, 40, 5, mid);
+            fill_rect(&mut px, 0, 23, 14, 3, light);
+            fill_rect(&mut px, 26, 14, 10, 8, accent);
+            fill_rect(&mut px, 30, 26, 6, 12, dark);
+            fill_rect(&mut px, 18, 18, 6, 4, dark);
+        }
+        WeaponKind::Launcher => {
+            fill_rect(&mut px, 6, 16, 28, 14, mid);
+            fill_ellipse(&mut px, 10, 23, 8, 8, light);
+            fill_rect(&mut px, 30, 26, 10, 12, dark);
+            fill_rect(&mut px, 20, 10, 8, 6, accent);
+        }
+        WeaponKind::Minigun => {
+            fill_rect(&mut px, 10, 16, 20, 16, mid);
+            for i in 0..4 {
+                fill_rect(&mut px, 2, 16 + i * 4, 12, 3, light);
+            }
+            fill_rect(&mut px, 28, 28, 10, 10, dark);
+            fill_rect(&mut px, 22, 10, 8, 6, accent);
+        }
+        WeaponKind::Bfg => {
+            fill_rect(&mut px, 8, 12, 28, 22, mid);
+            fill_ellipse(&mut px, 14, 22, 10, 10, glow);
+            fill_rect(&mut px, 30, 28, 12, 12, dark);
+            fill_rect(&mut px, 22, 8, 10, 6, accent);
+            hatch(&mut px, 8, 12, 28, 22, dark, 5);
         }
     }
     nearest_image(px)

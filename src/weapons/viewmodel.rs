@@ -1,11 +1,12 @@
-//! First-person gun mesh, melee hand, and muzzle flash.
+//! First-person billboard guns, left-hand fist, floating chainsaw, and muzzle flash.
 
 use bevy::prelude::*;
 
 use super::arsenal::Arsenal;
-use super::defs::WeaponKind;
+use super::melee::MeleeState;
 use crate::assets::GameAssets;
 use crate::core::{CameraFx, GameCamera, Player, RunEntity};
+use crate::item_sprites::{ItemIcon, ItemSprites};
 
 #[derive(Component)]
 pub struct ViewModel {
@@ -21,185 +22,40 @@ pub(super) struct MuzzleLight;
 #[derive(Component)]
 pub(super) struct GunRoot;
 
+/// Left-hand 2D fist billboard (punch / charge / blast).
 #[derive(Component)]
-pub(super) struct HandRoot;
+pub(super) struct FistRoot;
 
-const VIEW_BASE: Vec3 = Vec3::new(0.27, -0.27, -0.55);
-const HAND_BASE: Vec3 = Vec3::new(0.22, -0.32, -0.42);
+/// Floating chainsaw billboard (no hand) — left side while sawing.
+#[derive(Component)]
+pub(super) struct SawRoot;
 
-fn viewmodel_parts(kind: WeaponKind) -> (Vec<(Vec3, Vec3, u8)>, f32) {
-    match kind {
-        WeaponKind::Pistol => (
-            vec![
-                (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.06, 0.07, 0.3), 0),
-                (Vec3::new(0.0, 0.02, -0.08), Vec3::new(0.045, 0.04, 0.16), 1),
-                (Vec3::new(0.0, -0.09, 0.08), Vec3::new(0.05, 0.13, 0.07), 1),
-                (Vec3::new(0.0, 0.045, -0.05), Vec3::new(0.02, 0.02, 0.02), 2),
-                (Vec3::new(0.035, 0.0, 0.02), Vec3::new(0.015, 0.03, 0.08), 0),
-            ],
-            -0.17,
-        ),
-        WeaponKind::Revolver => (
-            vec![
-                (Vec3::new(0.0, 0.02, -0.02), Vec3::new(0.07, 0.08, 0.34), 0),
-                (Vec3::new(0.0, 0.06, 0.02), Vec3::new(0.1, 0.1, 0.12), 2),
-                (Vec3::new(0.0, -0.1, 0.1), Vec3::new(0.05, 0.14, 0.08), 1),
-                (
-                    Vec3::new(0.0, 0.04, -0.22),
-                    Vec3::new(0.035, 0.035, 0.22),
-                    1,
-                ),
-            ],
-            -0.3,
-        ),
-        WeaponKind::HandCannon => (
-            vec![
-                (Vec3::new(0.0, 0.02, -0.05), Vec3::new(0.09, 0.1, 0.38), 0),
-                (Vec3::new(0.0, -0.1, 0.1), Vec3::new(0.06, 0.16, 0.09), 1),
-                (Vec3::new(0.0, 0.08, -0.1), Vec3::new(0.04, 0.04, 0.12), 2),
-            ],
-            -0.28,
-        ),
-        WeaponKind::Smg => (
-            vec![
-                (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.07, 0.09, 0.4), 0),
-                (Vec3::new(0.0, -0.12, 0.04), Vec3::new(0.04, 0.16, 0.06), 1),
-                (Vec3::new(0.0, -0.07, 0.14), Vec3::new(0.05, 0.1, 0.06), 1),
-                (Vec3::new(0.0, 0.0, -0.3), Vec3::new(0.03, 0.03, 0.2), 1),
-                (Vec3::new(0.0, 0.065, 0.0), Vec3::new(0.03, 0.03, 0.25), 2),
-            ],
-            -0.42,
-        ),
-        WeaponKind::Rifle => (
-            vec![
-                (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.07, 0.1, 0.55), 0),
-                (Vec3::new(0.0, 0.0, -0.45), Vec3::new(0.035, 0.035, 0.38), 1),
-                (Vec3::new(0.0, -0.1, 0.0), Vec3::new(0.05, 0.16, 0.08), 1),
-                (Vec3::new(0.0, -0.02, 0.4), Vec3::new(0.06, 0.12, 0.28), 1),
-                (Vec3::new(0.0, 0.08, -0.05), Vec3::new(0.04, 0.05, 0.2), 2),
-            ],
-            -0.66,
-        ),
-        WeaponKind::Shotgun => (
-            vec![
-                (Vec3::new(0.0, 0.0, -0.1), Vec3::new(0.06, 0.06, 0.8), 1),
-                (Vec3::new(0.0, -0.06, -0.08), Vec3::new(0.05, 0.05, 0.7), 0),
-                (Vec3::new(0.0, -0.06, -0.22), Vec3::new(0.08, 0.07, 0.22), 2),
-                (Vec3::new(0.0, -0.03, 0.4), Vec3::new(0.07, 0.12, 0.3), 1),
-            ],
-            -0.52,
-        ),
-        WeaponKind::SuperShotgun => (
-            vec![
-                (Vec3::new(0.04, 0.0, -0.1), Vec3::new(0.05, 0.05, 0.75), 1),
-                (Vec3::new(-0.04, 0.0, -0.1), Vec3::new(0.05, 0.05, 0.75), 1),
-                (Vec3::new(0.0, -0.05, -0.05), Vec3::new(0.12, 0.08, 0.35), 0),
-                (Vec3::new(0.0, -0.02, 0.38), Vec3::new(0.08, 0.14, 0.28), 2),
-            ],
-            -0.5,
-        ),
-        WeaponKind::Plasma => (
-            vec![
-                (Vec3::new(0.0, 0.0, -0.05), Vec3::new(0.1, 0.12, 0.5), 0),
-                (Vec3::new(0.0, 0.0, -0.45), Vec3::new(0.08, 0.08, 0.35), 2),
-                (Vec3::new(0.0, -0.1, 0.05), Vec3::new(0.05, 0.14, 0.08), 1),
-                (Vec3::new(0.0, 0.1, -0.1), Vec3::new(0.06, 0.05, 0.18), 2),
-            ],
-            -0.62,
-        ),
-        WeaponKind::Flamethrower => (
-            vec![
-                (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.12, 0.14, 0.45), 0),
-                (Vec3::new(0.0, 0.02, -0.4), Vec3::new(0.09, 0.09, 0.35), 1),
-                (Vec3::new(0.0, -0.12, 0.05), Vec3::new(0.08, 0.16, 0.12), 1),
-                (Vec3::new(0.0, 0.12, -0.05), Vec3::new(0.1, 0.08, 0.2), 2),
-            ],
-            -0.58,
-        ),
-        WeaponKind::Sniper => (
-            vec![
-                (Vec3::new(0.0, 0.0, -0.1), Vec3::new(0.07, 0.1, 0.6), 0),
-                (Vec3::new(0.0, 0.0, -0.7), Vec3::new(0.035, 0.035, 0.7), 1),
-                (Vec3::new(0.0, 0.1, -0.1), Vec3::new(0.06, 0.06, 0.28), 2),
-                (Vec3::new(0.0, -0.02, 0.4), Vec3::new(0.07, 0.14, 0.3), 1),
-            ],
-            -1.05,
-        ),
-        WeaponKind::Launcher => (
-            vec![
-                (Vec3::new(0.0, 0.02, -0.15), Vec3::new(0.17, 0.17, 0.85), 1),
-                (Vec3::new(0.0, 0.02, -0.6), Vec3::new(0.2, 0.2, 0.1), 2),
-                (Vec3::new(0.0, -0.13, 0.05), Vec3::new(0.05, 0.14, 0.07), 0),
-                (Vec3::new(0.0, 0.14, -0.1), Vec3::new(0.04, 0.05, 0.2), 0),
-            ],
-            -0.68,
-        ),
-        WeaponKind::Minigun => (
-            vec![
-                (Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.14, 0.14, 0.4), 0),
-                (
-                    Vec3::new(0.035, 0.035, -0.4),
-                    Vec3::new(0.035, 0.035, 0.5),
-                    1,
-                ),
-                (
-                    Vec3::new(-0.035, 0.035, -0.4),
-                    Vec3::new(0.035, 0.035, 0.5),
-                    1,
-                ),
-                (
-                    Vec3::new(0.035, -0.035, -0.4),
-                    Vec3::new(0.035, 0.035, 0.5),
-                    1,
-                ),
-                (
-                    Vec3::new(-0.035, -0.035, -0.4),
-                    Vec3::new(0.035, 0.035, 0.5),
-                    1,
-                ),
-                (Vec3::new(0.0, 0.12, 0.05), Vec3::new(0.05, 0.08, 0.3), 2),
-            ],
-            -0.66,
-        ),
-        WeaponKind::Bfg => (
-            vec![
-                (Vec3::new(0.0, 0.04, -0.1), Vec3::new(0.22, 0.22, 0.7), 0),
-                (Vec3::new(0.0, 0.04, -0.55), Vec3::new(0.28, 0.28, 0.2), 2),
-                (Vec3::new(0.0, -0.14, 0.1), Vec3::new(0.08, 0.16, 0.12), 1),
-                (Vec3::new(0.0, 0.2, -0.05), Vec3::new(0.1, 0.08, 0.25), 2),
-            ],
-            -0.72,
-        ),
-    }
-}
+const VIEW_BASE: Vec3 = Vec3::new(0.30, -0.28, -0.52);
+/// Camera-local left fist rest pose.
+const FIST_BASE: Vec3 = Vec3::new(-0.26, -0.28, -0.42);
+/// Floating chainsaw rest pose (left).
+const SAW_BASE: Vec3 = Vec3::new(-0.30, -0.24, -0.48);
 
-fn hand_parts() -> Vec<(Vec3, Vec3, u8)> {
-    vec![
-        (Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.1, 0.12, 0.14), 3),
-        (Vec3::new(0.0, 0.02, -0.1), Vec3::new(0.08, 0.08, 0.1), 3),
-        (Vec3::new(0.0, -0.08, 0.04), Vec3::new(0.07, 0.1, 0.07), 1),
-        (Vec3::new(0.04, 0.04, -0.12), Vec3::new(0.03, 0.03, 0.04), 2),
-        (
-            Vec3::new(-0.04, 0.04, -0.12),
-            Vec3::new(0.03, 0.03, 0.04),
-            2,
-        ),
-    ]
-}
-
-fn mat_for(assets: &GameAssets, id: u8) -> Handle<StandardMaterial> {
-    match id {
-        0 => assets.gun_dark.clone(),
-        1 => assets.gun_mid.clone(),
-        2 => assets.gold.clone(),
-        _ => assets.head.clone(),
-    }
+fn spawn_sprite(
+    parent: &mut ChildSpawnerCommands,
+    assets: &GameAssets,
+    mat: Handle<StandardMaterial>,
+    size: Vec2,
+    flip_x: bool,
+) {
+    let sx = if flip_x { -size.x } else { size.x };
+    parent.spawn((
+        Mesh3d(assets.quad.clone()),
+        MeshMaterial3d(mat),
+        Transform::from_scale(Vec3::new(sx, size.y, 1.0)),
+    ));
 }
 
 pub(super) fn viewmodel_sync(
     mut commands: Commands,
     arsenal: Res<Arsenal>,
     assets: Res<GameAssets>,
+    sprites: Res<ItemSprites>,
     camera: Query<Entity, With<GameCamera>>,
     views: Query<(Entity, &ViewModel)>,
 ) {
@@ -213,8 +69,8 @@ pub(super) fn viewmodel_sync(
     for (e, _) in &views {
         commands.entity(e).despawn();
     }
-    let (parts, muzzle_z) = viewmodel_parts(arsenal.kind());
-    let hands = hand_parts();
+    let kind = arsenal.kind();
+    let gun_size = sprites.gun_view_size(kind);
     let root = commands
         .spawn((
             Transform::from_translation(VIEW_BASE),
@@ -225,18 +81,11 @@ pub(super) fn viewmodel_sync(
         .with_children(|p| {
             p.spawn((Transform::default(), Visibility::default(), GunRoot))
                 .with_children(|gun| {
-                    for (offset, size, mat) in parts {
-                        gun.spawn((
-                            Mesh3d(assets.cube.clone()),
-                            MeshMaterial3d(mat_for(&assets, mat)),
-                            Transform::from_translation(offset).with_scale(size),
-                        ));
-                    }
+                    spawn_sprite(gun, &assets, sprites.gun_mat(kind), gun_size, false);
                     gun.spawn((
                         Mesh3d(assets.cube.clone()),
                         MeshMaterial3d(assets.spark.clone()),
-                        Transform::from_xyz(0.0, 0.0, muzzle_z - 0.05)
-                            .with_scale(Vec3::splat(0.14)),
+                        Transform::from_xyz(-0.18, 0.06, -0.02).with_scale(Vec3::splat(0.1)),
                         Visibility::Hidden,
                         MuzzleFlash,
                     ));
@@ -248,23 +97,37 @@ pub(super) fn viewmodel_sync(
                             shadows_enabled: false,
                             ..default()
                         },
-                        Transform::from_xyz(0.0, 0.05, muzzle_z - 0.3),
+                        Transform::from_xyz(-0.12, 0.05, -0.05),
                         MuzzleLight,
                     ));
                 });
             p.spawn((
-                Transform::from_translation(HAND_BASE - VIEW_BASE),
+                Transform::from_translation(FIST_BASE - VIEW_BASE),
                 Visibility::Hidden,
-                HandRoot,
+                FistRoot,
             ))
             .with_children(|hand| {
-                for (offset, size, mat) in hands {
-                    hand.spawn((
-                        Mesh3d(assets.cube.clone()),
-                        MeshMaterial3d(mat_for(&assets, mat)),
-                        Transform::from_translation(offset).with_scale(size),
-                    ));
-                }
+                spawn_sprite(
+                    hand,
+                    &assets,
+                    sprites.mat(ItemIcon::Fist),
+                    ItemIcon::Fist.view_size(),
+                    false,
+                );
+            });
+            p.spawn((
+                Transform::from_translation(SAW_BASE - VIEW_BASE),
+                Visibility::Hidden,
+                SawRoot,
+            ))
+            .with_children(|saw| {
+                spawn_sprite(
+                    saw,
+                    &assets,
+                    sprites.mat(ItemIcon::Chainsaw),
+                    ItemIcon::Chainsaw.view_size(),
+                    true,
+                );
             });
         })
         .id();
@@ -275,17 +138,45 @@ pub(super) fn viewmodel_sync(
 pub(super) fn viewmodel_anim(
     time: Res<Time>,
     arsenal: Res<Arsenal>,
+    melee: Res<MeleeState>,
     saw: Res<super::Chainsaw>,
     cam_fx: Res<CameraFx>,
     player: Query<&Player>,
-    mut views: Query<&mut Transform, (With<ViewModel>, Without<GunRoot>, Without<HandRoot>)>,
+    mut views: Query<
+        &mut Transform,
+        (
+            With<ViewModel>,
+            Without<GunRoot>,
+            Without<FistRoot>,
+            Without<SawRoot>,
+        ),
+    >,
     mut guns: Query<
         (&mut Transform, &mut Visibility),
-        (With<GunRoot>, Without<ViewModel>, Without<HandRoot>),
+        (
+            With<GunRoot>,
+            Without<ViewModel>,
+            Without<FistRoot>,
+            Without<SawRoot>,
+        ),
     >,
-    mut hands: Query<
+    mut fists: Query<
         (&mut Transform, &mut Visibility),
-        (With<HandRoot>, Without<ViewModel>, Without<GunRoot>),
+        (
+            With<FistRoot>,
+            Without<ViewModel>,
+            Without<GunRoot>,
+            Without<SawRoot>,
+        ),
+    >,
+    mut saws: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<SawRoot>,
+            Without<ViewModel>,
+            Without<GunRoot>,
+            Without<FistRoot>,
+        ),
     >,
     mut flashes: Query<
         (&mut Visibility, &mut Transform),
@@ -294,7 +185,8 @@ pub(super) fn viewmodel_anim(
             Without<ViewModel>,
             Without<MuzzleLight>,
             Without<GunRoot>,
-            Without<HandRoot>,
+            Without<FistRoot>,
+            Without<SawRoot>,
         ),
     >,
     mut lights: Query<&mut PointLight, With<MuzzleLight>>,
@@ -317,7 +209,10 @@ pub(super) fn viewmodel_anim(
     let kind = arsenal.kind();
     let def = kind.def();
     let sawing = saw.sawing || saw.anim_t > 0.0;
-    let punching = arsenal.melee_t > 0.0 || arsenal.finisher_t > 0.0 || sawing;
+    let charging = melee.holding && arsenal.finisher_t <= 0.0 && !sawing;
+    let punching = arsenal.melee_t > 0.0 || arsenal.finisher_t > 0.0 || charging;
+    let busy = punching || sawing;
+
     let mut pos = VIEW_BASE;
     pos.x += (bob * 0.5).cos() * 0.014 * move_k;
     pos.y += bob.sin().abs() * 0.018 * move_k + (t * 1.3).sin() * 0.004;
@@ -340,7 +235,7 @@ pub(super) fn viewmodel_anim(
     tf.rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll);
 
     for (mut gtf, mut gvis) in &mut guns {
-        let vis = if punching {
+        let vis = if busy {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -348,59 +243,108 @@ pub(super) fn viewmodel_anim(
         if *gvis != vis {
             *gvis = vis;
         }
-        if gtf.rotation != Quat::IDENTITY {
-            gtf.rotation = Quat::IDENTITY;
-        }
-        if gtf.translation != Vec3::ZERO {
-            gtf.translation = Vec3::ZERO;
-        }
+        // Slight kick twist on the sprite itself.
+        let kick = arsenal.kick * 0.08;
+        gtf.translation = Vec3::new(kick * 0.04, kick * 0.02, kick * 0.06);
+        gtf.rotation = Quat::from_euler(EulerRot::YXZ, -kick * 0.15, kick * 0.2, kick * 0.1);
     }
 
-    for (mut htf, mut hvis) in &mut hands {
-        *hvis = if punching {
+    for (mut htf, mut hvis) in &mut fists {
+        let show = punching && !sawing;
+        *hvis = if show {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
-        let mut hpos = HAND_BASE - VIEW_BASE;
+        let mut hpos = FIST_BASE - VIEW_BASE;
         let mut hp = 0.0;
         let mut hy = 0.0;
         let mut hr = 0.0;
+        let mut scale = 1.0;
+
         if arsenal.finisher_t > 0.0 {
             let k = 1.0 - arsenal.finisher_t / 0.55;
             let swing = (k * std::f32::consts::PI).sin();
-            hpos.x -= swing * 0.55;
+            hpos.x -= swing * 0.18;
             hpos.y += swing * 0.22;
-            hpos.z -= swing * 0.55;
-            hy += swing * 1.6;
-            hr -= swing * 1.1;
-            hp -= swing * 0.45;
-        } else if sawing {
-            let buzz = (t * 42.0).sin();
-            hpos.z -= 0.42 + buzz.abs() * 0.06;
-            hpos.y += 0.04 + buzz * 0.02;
-            hpos.x -= 0.08;
-            hp -= 0.35 + buzz * 0.08;
-            hr += buzz * 0.25;
+            hpos.z -= swing * 0.62;
+            hy -= swing * 0.35;
+            hr += swing * 1.1;
+            hp -= swing * 0.55;
+            scale = 1.0 + swing * 0.35;
+        } else if charging {
+            let charge = melee.charge_ratio();
+            let ready = charge >= 1.0;
+            let tremble = (t * if ready { 28.0 } else { 18.0 }).sin() * (0.01 + charge * 0.025);
+            hpos.x -= 0.04 + charge * 0.08 + tremble;
+            hpos.y += 0.06 + charge * 0.14 + tremble * 0.4;
+            hpos.z += 0.08 - charge * 0.05;
+            hp -= 0.25 + charge * 0.55;
+            hr += 0.2 + charge * 0.55 + tremble * 2.0;
+            hy -= charge * 0.2;
+            scale = 1.0
+                + charge * 0.45
+                + if ready {
+                    (t * 10.0).sin().abs() * 0.08
+                } else {
+                    0.0
+                };
         } else if arsenal.melee_t > 0.0 {
-            let total: f32 = if arsenal.finisher_t > 0.0 { 0.32 } else { 0.28 };
+            let heavy = melee.anim_heavy;
+            let total: f32 = if heavy { 0.55 } else { 0.2 };
             let k = (1.0 - arsenal.melee_t / total.max(0.05)).clamp(0.0, 1.0);
-            let swing = (k * std::f32::consts::PI).sin();
-            // Heavy punch pulls further back then drives forward.
-            let heavy = arsenal.kick > 0.35;
-            let reach = if heavy { 0.72 } else { 0.5 };
-            hpos.z -= swing * reach;
-            hpos.y += swing * (if heavy { 0.14 } else { 0.08 });
-            hpos.x -= swing * (if heavy { 0.18 } else { 0.1 });
-            hp -= swing * (if heavy { 0.95 } else { 0.65 });
-            hr += swing * (if heavy { 0.55 } else { 0.3 })
+            if heavy {
+                let shove = (k * std::f32::consts::PI).sin();
+                let bloom = if k < 0.45 {
+                    (k / 0.45).sin()
+                } else {
+                    ((1.0 - k) / 0.55).clamp(0.0, 1.0)
+                };
+                hpos.z -= shove * 0.85;
+                hpos.y += shove * 0.1 - bloom * 0.04;
+                hpos.x -= shove * 0.06;
+                hp -= shove * 0.35;
+                hr += shove * 0.25;
+                scale = 1.0 + bloom * 1.15 + shove * 0.2;
+            } else {
+                let swing = (k * std::f32::consts::PI).sin();
+                hpos.z -= swing * 0.52;
+                hpos.y += swing * 0.08;
+                hpos.x -= swing * 0.05;
+                hp -= swing * 0.55;
+                hr += swing * 0.35;
+                scale = 1.0 + swing * 0.22;
+            }
         }
+
         htf.translation = hpos;
         htf.rotation = Quat::from_euler(EulerRot::YXZ, hy, hp, hr);
+        htf.scale = Vec3::splat(scale);
+    }
+
+    for (mut stf, mut svis) in &mut saws {
+        *svis = if sawing {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        let mut spos = SAW_BASE - VIEW_BASE;
+        let buzz = (t * 42.0).sin();
+        let spin = (t * 18.0).sin();
+        let striking = saw.anim_t > 0.2 && saw.attack_cd > ATTACK_VIS;
+        spos.z -= 0.18 + buzz.abs() * 0.05 + if striking { 0.22 } else { 0.0 };
+        spos.y += 0.02 + buzz * 0.015;
+        spos.x += spin * 0.012 - if striking { 0.06 } else { 0.0 };
+        let sp = -0.15 + buzz * 0.06;
+        let sy = 0.35 + spin * 0.08;
+        let sr = buzz * 0.2;
+        stf.translation = spos;
+        stf.rotation = Quat::from_euler(EulerRot::YXZ, sy, sp, sr);
+        stf.scale = Vec3::new(1.0 + buzz.abs() * 0.04, 1.0, 1.0);
     }
 
     for (mut vis, mut ftf) in &mut flashes {
-        let show = if cam_fx.muzzle > 0.4 && !punching {
+        let show = if cam_fx.muzzle > 0.4 && !busy {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -414,7 +358,7 @@ pub(super) fn viewmodel_anim(
         }
     }
     for mut light in &mut lights {
-        let intensity = if punching {
+        let intensity = if busy {
             0.0
         } else {
             cam_fx.muzzle * 1_100_000.0
@@ -424,3 +368,5 @@ pub(super) fn viewmodel_anim(
         }
     }
 }
+
+const ATTACK_VIS: f32 = 0.15;

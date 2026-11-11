@@ -338,7 +338,7 @@ pub(super) fn debug_actions(
                     let i = kind.index();
                     env.nades.slots[i].count = kind.def().max_count;
                 }
-                env.saw.fuel = env.saw.max_fuel;
+                env.saw.charges = env.saw.max_charges;
                 env.cam_fx.say("ARSENAL FULL");
             }
             DebugAction::KillAll => {

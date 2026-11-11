@@ -29,6 +29,9 @@ struct BotState {
     fire_toggle: bool,
     swap_t: f32,
     action_t: f32,
+    /// Cycles punch / charge / saw for viewmodel smoke shots.
+    view_demo_t: f32,
+    view_demo_phase: u8,
 }
 
 fn wrap(mut a: f32) -> f32 {
@@ -102,9 +105,17 @@ fn bot_input(
         st.fire_toggle = !st.fire_toggle;
         input.fire_pressed = input.fire_held && st.fire_toggle;
         if dist < 2.8 {
-            input.melee = true;
+            // Alternate punch vs chainsaw so viewmodels get smoke coverage.
+            if st.fire_toggle {
+                input.melee = true;
+                input.melee_held = true;
+                input.melee_released = true;
+            } else {
+                input.chainsaw_held = true;
+            }
+        } else if dist < 5.5 && rng.gen_bool(0.35) {
+            // Charge the hold-F fist blast from mid range.
             input.melee_held = true;
-            input.melee_released = st.fire_toggle;
         }
         if dist > 5.0 && dist < 22.0 && rng.gen_bool(0.012) {
             input.throw_grenade_held = true;
@@ -203,6 +214,28 @@ fn bot_input(
     } else if best.is_some() && slot.ammo < 8 {
         input.chainsaw_held = true;
     }
+
+    // When screenshotting, cycle fist charge / punch / saw so shots catch viewmodels.
+    if std::env::var_os("BLACKSITE_SHOTS").is_some() {
+        st.view_demo_t -= dt;
+        if st.view_demo_t <= 0.0 {
+            st.view_demo_phase = (st.view_demo_phase + 1) % 3;
+            st.view_demo_t = match st.view_demo_phase {
+                0 => 1.4,  // hold-F charge
+                1 => 0.55, // punch release
+                _ => 1.2,  // chainsaw
+            };
+        }
+        match st.view_demo_phase {
+            0 => input.melee_held = true,
+            1 => {
+                input.melee = true;
+                input.melee_held = false;
+                input.melee_released = true;
+            }
+            _ => input.chainsaw_held = true,
+        }
+    }
 }
 
 fn bot_menu(time: Res<Time>, mut next: ResMut<NextState<AppState>>) {
@@ -231,7 +264,9 @@ fn bot_report(
         .and_then(|s| s.parse().ok())
         .unwrap_or(60.0);
     if let Ok(dir) = std::env::var("BLACKSITE_SHOTS") {
-        let marks = [1.0, 5.0, 12.0, 20.0, 30.0, 45.0, 60.0, 80.0, 100.0, 140.0];
+        let marks = [
+            1.0, 3.5, 4.8, 6.2, 7.5, 9.0, 11.0, 12.5, 20.0, 30.0, 45.0, 60.0,
+        ];
         if *shots < marks.len() && now > marks[*shots] {
             let path = format!("{dir}/shot_{:02}.png", *shots);
             commands

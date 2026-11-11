@@ -109,12 +109,12 @@ impl UpgradeId {
         match self {
             Self::Damage => "+15% damage with all weapons",
             Self::Speed => "+8% movement speed",
-            Self::Chainsaw => "+35 chainsaw fuel cap, refill 40%",
+            Self::Chainsaw => "+1 saw fuel cap and +1 charge",
             Self::MaxHp => "+25 max HP and heal 25",
             Self::FireRate => "+12% fire rate",
             Self::Crit => "+8% crit chance (crits deal x2)",
             Self::Explosive => "+30% explosion damage and radius",
-            Self::Melee => "+50% fist / chainsaw damage",
+            Self::Melee => "+50% fist / boss-saw damage",
             Self::Ammo => "+25% ammo capacity, refill 30%",
             Self::DashCd => "-25% dash cooldown",
             Self::Xp => "+20% XP gain",
@@ -135,7 +135,7 @@ impl UpgradeId {
 pub struct Upgrades {
     pub damage: f32,
     pub speed: f32,
-    /// Chainsaw fuel efficiency / tank mult (>1 = slower drain).
+    /// Chainsaw upgrade rank (extra charge capacity scaling hint).
     pub chainsaw: f32,
     pub fire_rate: f32,
     pub crit: f32,
@@ -206,7 +206,7 @@ pub fn apply_upgrade(
         UpgradeId::Speed => up.speed += 0.08,
         UpgradeId::Chainsaw => {
             up.chainsaw += 0.2;
-            saw.grow_tank(35.0, 0.4);
+            saw.grow_max(1, 1);
         }
         UpgradeId::MaxHp => {
             vitals.max_hp += 25.0;

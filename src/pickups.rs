@@ -8,7 +8,7 @@ use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, Sim, Vitals};
 use crate::fx;
 use crate::item_sprites::{attach_billboard, ItemBillboard, ItemIcon, ItemSprites};
 use crate::progression::Upgrades;
-use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
+use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickupKind {
@@ -19,6 +19,8 @@ pub enum PickupKind {
     SpeedBoost,
     Weapon(WeaponKind),
     Grenade(GrenadeKind),
+    /// +1 chainsaw fuel charge.
+    SawFuel,
 }
 
 #[derive(Component)]
@@ -65,6 +67,7 @@ fn pickup_update(
     up: Res<Upgrades>,
     mut vitals: ResMut<Vitals>,
     mut arsenal: ResMut<Arsenal>,
+    mut saw: ResMut<Chainsaw>,
     mut nades: ResMut<GrenadeLoadout>,
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
@@ -84,6 +87,7 @@ fn pickup_update(
         let usable = match pk.kind {
             PickupKind::Health => vitals.hp < vitals.max_hp,
             PickupKind::Armor => vitals.armor < vitals.max_armor,
+            PickupKind::SawFuel => saw.charges < saw.max_charges,
             _ => true,
         };
         let magnet = if matches!(pk.kind, PickupKind::Weapon(_)) {
@@ -144,6 +148,15 @@ fn pickup_update(
                 nades.give(kind);
                 cam_fx.say(format!("ACQUIRED: {} NADE", kind.name()));
                 true
+            }
+            PickupKind::SawFuel => {
+                if saw.charges >= saw.max_charges {
+                    false
+                } else {
+                    saw.add_charges(1);
+                    cam_fx.say("SAW FUEL +1");
+                    true
+                }
             }
         };
         if used {
