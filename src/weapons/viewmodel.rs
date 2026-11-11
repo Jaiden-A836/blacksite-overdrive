@@ -1,4 +1,7 @@
 //! First-person billboard guns, left-hand fist, floating chainsaw, and muzzle flash.
+//!
+//! Sprites are painted with Doom 2 foreshortening (grip near, tip away) and the
+//! quads are pitched/yawed so they read as pointing into the world, not flat cards.
 
 use bevy::prelude::*;
 
@@ -30,11 +33,30 @@ pub(super) struct FistRoot;
 #[derive(Component)]
 pub(super) struct SawRoot;
 
-const VIEW_BASE: Vec3 = Vec3::new(0.30, -0.28, -0.52);
+/// Lower / more centered like classic Doom FP framing.
+const VIEW_BASE: Vec3 = Vec3::new(0.22, -0.34, -0.50);
 /// Camera-local left fist rest pose.
-const FIST_BASE: Vec3 = Vec3::new(-0.26, -0.28, -0.42);
+const FIST_BASE: Vec3 = Vec3::new(-0.28, -0.32, -0.40);
 /// Floating chainsaw rest pose (left).
-const SAW_BASE: Vec3 = Vec3::new(-0.30, -0.24, -0.48);
+const SAW_BASE: Vec3 = Vec3::new(-0.32, -0.28, -0.46);
+
+/// Doom lean: yaw toward screen center, pitch so the top of the sprite falls away.
+fn gun_pose(kick_yaw: f32, kick_pitch: f32, kick_roll: f32) -> Quat {
+    Quat::from_euler(
+        EulerRot::YXZ,
+        0.58 + kick_yaw,
+        -0.42 + kick_pitch,
+        -0.14 + kick_roll,
+    )
+}
+
+fn fist_pose(yaw: f32, pitch: f32, roll: f32) -> Quat {
+    Quat::from_euler(EulerRot::YXZ, -0.52 + yaw, -0.36 + pitch, 0.18 + roll)
+}
+
+fn saw_pose(yaw: f32, pitch: f32, roll: f32) -> Quat {
+    Quat::from_euler(EulerRot::YXZ, -0.55 + yaw, -0.32 + pitch, 0.12 + roll)
+}
 
 fn spawn_sprite(
     parent: &mut ChildSpawnerCommands,
@@ -81,11 +103,13 @@ pub(super) fn viewmodel_sync(
         .with_children(|p| {
             p.spawn((Transform::default(), Visibility::default(), GunRoot))
                 .with_children(|gun| {
+                    // Pose lives on the root so kick animation can multiply it.
                     spawn_sprite(gun, &assets, sprites.gun_mat(kind), gun_size, false);
+                    // Barrel tip is painted upper-left of the foreshortened sprite.
                     gun.spawn((
                         Mesh3d(assets.cube.clone()),
                         MeshMaterial3d(assets.spark.clone()),
-                        Transform::from_xyz(-0.18, 0.06, -0.02).with_scale(Vec3::splat(0.1)),
+                        Transform::from_xyz(-0.22, 0.10, -0.04).with_scale(Vec3::splat(0.1)),
                         Visibility::Hidden,
                         MuzzleFlash,
                     ));
@@ -97,7 +121,7 @@ pub(super) fn viewmodel_sync(
                             shadows_enabled: false,
                             ..default()
                         },
-                        Transform::from_xyz(-0.12, 0.05, -0.05),
+                        Transform::from_xyz(-0.16, 0.08, -0.08),
                         MuzzleLight,
                     ));
                 });
@@ -110,7 +134,7 @@ pub(super) fn viewmodel_sync(
                 spawn_sprite(
                     hand,
                     &assets,
-                    sprites.mat(ItemIcon::Fist),
+                    sprites.fist_view_mat(),
                     ItemIcon::Fist.view_size(),
                     false,
                 );
@@ -124,9 +148,9 @@ pub(super) fn viewmodel_sync(
                 spawn_sprite(
                     saw,
                     &assets,
-                    sprites.mat(ItemIcon::Chainsaw),
+                    sprites.saw_view_mat(),
                     ItemIcon::Chainsaw.view_size(),
-                    true,
+                    false,
                 );
             });
         })
@@ -243,10 +267,10 @@ pub(super) fn viewmodel_anim(
         if *gvis != vis {
             *gvis = vis;
         }
-        // Slight kick twist on the sprite itself.
         let kick = arsenal.kick * 0.08;
         gtf.translation = Vec3::new(kick * 0.04, kick * 0.02, kick * 0.06);
-        gtf.rotation = Quat::from_euler(EulerRot::YXZ, -kick * 0.15, kick * 0.2, kick * 0.1);
+        // Keep Doom lean; layer recoil on top so the gun still points into the scene.
+        gtf.rotation = gun_pose(-kick * 0.15, kick * 0.2, kick * 0.1);
     }
 
     for (mut htf, mut hvis) in &mut fists {
@@ -318,7 +342,7 @@ pub(super) fn viewmodel_anim(
         }
 
         htf.translation = hpos;
-        htf.rotation = Quat::from_euler(EulerRot::YXZ, hy, hp, hr);
+        htf.rotation = fist_pose(hy, hp, hr);
         htf.scale = Vec3::splat(scale);
     }
 
@@ -339,7 +363,7 @@ pub(super) fn viewmodel_anim(
         let sy = 0.35 + spin * 0.08;
         let sr = buzz * 0.2;
         stf.translation = spos;
-        stf.rotation = Quat::from_euler(EulerRot::YXZ, sy, sp, sr);
+        stf.rotation = saw_pose(sy, sp, sr);
         stf.scale = Vec3::new(1.0 + buzz.abs() * 0.04, 1.0, 1.0);
     }
 
