@@ -6,7 +6,7 @@ use crate::core::PlayerInput;
 
 /// Charge threshold (seconds) before a held punch becomes the heavy blast.
 pub const HEAVY_HOLD: f32 = 0.85;
-/// Extra hold after full charge before auto-fire.
+/// Extra hold after full charge before auto-fire (once per press).
 pub const HEAVY_AUTO_EXTRA: f32 = 0.35;
 const PARRY_WINDOW: f32 = 0.26;
 
@@ -22,6 +22,8 @@ pub struct MeleeState {
     /// Seconds F has been held this press.
     pub hold_t: f32,
     pub holding: bool,
+    /// After a heavy blast, F must be released before charging again.
+    pub needs_release: bool,
     /// Active window where incoming parryable projectiles can be deflected.
     pub parry_t: f32,
     /// Last punch flavor (drives viewmodel).
@@ -33,6 +35,14 @@ pub struct MeleeState {
 impl MeleeState {
     pub fn tick(&mut self, dt: f32, input: &PlayerInput) {
         self.parry_t = (self.parry_t - dt).max(0.0);
+        if self.needs_release {
+            self.holding = false;
+            self.hold_t = 0.0;
+            if !input.melee_held {
+                self.needs_release = false;
+            }
+            return;
+        }
         if input.melee_held {
             if !self.holding {
                 self.holding = true;

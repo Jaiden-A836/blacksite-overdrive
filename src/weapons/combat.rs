@@ -792,7 +792,7 @@ pub(super) fn melee_attack(
         }
     }
 
-    // Auto-fire heavy once fully charged and held a beat longer.
+    // Auto-fire heavy once when fully charged (still requires a fresh F press after).
     let auto_heavy =
         melee.holding && melee.hold_t >= super::melee::HEAVY_HOLD + super::melee::HEAVY_AUTO_EXTRA;
     let release = input.melee_released || auto_heavy;
@@ -814,13 +814,14 @@ pub(super) fn melee_attack(
     };
     melee.anim_heavy = heavy;
 
-    // Heavy: slightly longer reach + wide arc. Quick: close stun.
-    let range = if heavy { 5.9 } else { 3.5 };
-    let cone = if heavy { 0.22 } else { 0.32 };
+    // Heavy: longer reach + wider arc. Quick: close stun.
+    let range = if heavy { 6.6 } else { 3.5 };
+    let cone = if heavy { 0.02 } else { 0.32 };
 
     if heavy {
-        // Slow free shotgun blast — ok damage, wide radius, long recovery.
+        // Slow free shotgun blast — must release F before charging again.
         pl.melee_cd = 1.45;
+        melee.needs_release = true;
         arsenal.melee_t = 0.55;
         arsenal.kick = arsenal.kick.max(0.7);
         sfx.write(PlaySfx::loud(Sfx::Shotgun, 0.9));
