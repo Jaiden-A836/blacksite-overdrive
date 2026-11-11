@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use rand::{rngs::StdRng, Rng};
 
-use super::decorate::{decorate, place_doors, place_secrets};
+use super::decorate::{decorate, place_doors, place_secrets, place_start_airlock};
 use super::{Level, Room, RoomKind, Tile, GRID_H, GRID_W};
 
 pub(super) fn reachable(tiles: &[Tile], start: (i32, i32)) -> usize {
@@ -136,7 +136,12 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
         let first = rooms.is_empty();
         let roll = rng.gen::<f32>();
         let (rw, rh) = if first {
-            (9, 9)
+            // Floor 1: compact airlock spawn. Later floors keep a mid pad.
+            if floor_idx <= 1 {
+                (6, 6)
+            } else {
+                (9, 9)
+            }
         } else if roll < 0.36 {
             // Open arenas (varied, but no warehouse-scale boxes).
             (rng.gen_range(11..=15), rng.gen_range(10..=13))
@@ -316,6 +321,7 @@ pub fn generate(floor_idx: u32, theme: usize, rng: &mut StdRng) -> Level {
     }
 
     decorate(&mut level, rng);
+    place_start_airlock(&mut level, rng);
     place_doors(&mut level, rng);
     place_secrets(&mut level, rng);
     level

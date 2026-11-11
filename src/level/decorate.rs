@@ -198,6 +198,55 @@ fn entrance_throats(level: &Level, room: &Room) -> Vec<Vec<(i32, i32)>> {
     throats
 }
 
+fn seal_throat_door(level: &mut Level, start: (i32, i32), throat: &[(i32, i32)]) -> bool {
+    if throat.is_empty() {
+        return false;
+    }
+    if throat
+        .iter()
+        .any(|&(x, z)| (x - start.0).abs() < 2 && (z - start.1).abs() < 2)
+    {
+        return false;
+    }
+    // Width scales with the opening: 1-wide stays 1, wider mouths get a 2-cell door.
+    let door_w = if throat.len() >= 2 { 2 } else { 1 };
+    let start_i = (throat.len() - door_w) / 2;
+    let previous: Vec<_> = throat
+        .iter()
+        .map(|&(x, z)| level.tiles[(z * GRID_W + x) as usize])
+        .collect();
+    for (i, &(x, z)) in throat.iter().enumerate() {
+        let tile = if i >= start_i && i < start_i + door_w {
+            Tile::Door
+        } else {
+            Tile::Wall
+        };
+        level.tiles[(z * GRID_W + x) as usize] = tile;
+    }
+    let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
+    if reachable(&level.tiles, start) != open_count {
+        for (&(x, z), &t) in throat.iter().zip(&previous) {
+            level.tiles[(z * GRID_W + x) as usize] = t;
+        }
+        return false;
+    }
+    true
+}
+
+/// Floor-1 only: empty start pad sealed by a door on every corridor mouth.
+pub(super) fn place_start_airlock(level: &mut Level, _rng: &mut StdRng) {
+    if level.floor_idx != 1 {
+        return;
+    }
+    let start = level.rooms[level.start_room].center_cell();
+    let room = level.rooms[level.start_room].clone();
+    let mut throats = entrance_throats(level, &room);
+    throats.retain(|t| (1..=5).contains(&t.len()));
+    for throat in throats {
+        seal_throat_door(level, start, &throat);
+    }
+}
+
 /// Seal Storage / Elite / Cache rooms with 1–2 smashable doorways (not whole throats).
 pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
     let start = level.rooms[level.start_room].center_cell();
@@ -254,33 +303,7 @@ pub(super) fn place_doors(level: &mut Level, rng: &mut StdRng) {
         }
 
         for throat in door_throats {
-            if throat
-                .iter()
-                .any(|&(x, z)| (x - start.0).abs() < 2 && (z - start.1).abs() < 2)
-            {
-                continue;
-            }
-            // Width scales with the opening: 1-wide stays 1, wider mouths get a 2-cell door.
-            let door_w = if throat.len() >= 2 { 2 } else { 1 };
-            let start_i = (throat.len() - door_w) / 2;
-            let previous: Vec<_> = throat
-                .iter()
-                .map(|&(x, z)| level.tiles[(z * GRID_W + x) as usize])
-                .collect();
-            for (i, &(x, z)) in throat.iter().enumerate() {
-                let tile = if i >= start_i && i < start_i + door_w {
-                    Tile::Door
-                } else {
-                    Tile::Wall
-                };
-                level.tiles[(z * GRID_W + x) as usize] = tile;
-            }
-            let open_count = level.tiles.iter().filter(|&&t| is_open(t)).count();
-            if reachable(&level.tiles, start) != open_count {
-                for (&(x, z), &t) in throat.iter().zip(&previous) {
-                    level.tiles[(z * GRID_W + x) as usize] = t;
-                }
-            }
+            seal_throat_door(level, start, throat);
         }
     }
 }

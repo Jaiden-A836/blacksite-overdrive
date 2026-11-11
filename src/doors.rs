@@ -83,7 +83,6 @@ pub fn spawn_door(
     }
     let (x0, z0) = cells[0];
     let (x1, z1) = *cells.last().unwrap();
-    // Long edge follows the door-tile run; single cells orient against the passage.
     let along_x = if cells.len() > 1 {
         z0 == z1
     } else {
@@ -91,28 +90,35 @@ pub fn spawn_door(
         let open_z = (level.walkable(x0, z0 - 1) as i32) + (level.walkable(x0, z0 + 1) as i32);
         open_z >= open_x
     };
-    // Passage axis is perpendicular to the slab's long edge.
-    let span = cells.len() as f32 * CELL * 0.94;
-    let thick = 0.34;
-    let (sx, sz) = if along_x {
-        (span, thick)
-    } else {
-        (thick, span)
-    };
+    // Bite into adjoining wall faces so side gaps disappear.
+    let span = cells.len() as f32 * CELL + 0.28;
+    let thick = 0.5;
+    let height = WALL_H;
     let mid = if cells.len() == 1 {
         cell_center(x0, z0)
     } else {
         (cell_center(x0, z0) + cell_center(x1, z1)) * 0.5
     };
-    // Full wall height — matches facility ceiling mesh (avoid short half-doors).
-    let height = WALL_H;
     let radius = CELL * 0.55 * cells.len() as f32;
+
+    // Local X = along doorway; rotate 90° when the run spans Z.
+    let yaw = if along_x {
+        0.0
+    } else {
+        std::f32::consts::FRAC_PI_2
+    };
+
+    let jamb = 0.22;
+    let seam = 0.05;
+    let leaf_w = (span - jamb * 2.0 - seam) * 0.5;
+    let leaf_h = height - jamb * 1.35;
+    let leaf_d = thick * 0.78;
+
     commands
         .spawn((
-            Mesh3d(assets.cube.clone()),
-            MeshMaterial3d(material),
             Transform::from_translation(mid + Vec3::Y * (height * 0.5))
-                .with_scale(Vec3::new(sx, height, sz)),
+                .with_rotation(Quat::from_rotation_y(yaw)),
+            Visibility::default(),
             Door {
                 cells: cells.to_vec(),
                 hp: if secret {
@@ -126,19 +132,83 @@ pub fn spawn_door(
             },
             LevelEntity,
         ))
-        .with_children(|p| {
-            // Top lintel strip (local Y; parent scale stretches it into a thin band).
-            p.spawn((
-                Mesh3d(assets.cube.clone()),
-                MeshMaterial3d(trim.clone()),
-                Transform::from_xyz(0.0, 0.46, 0.0).with_scale(Vec3::new(1.05, 0.035, 1.08)),
-            ));
-            // Mid handle nub.
-            p.spawn((
-                Mesh3d(assets.cube.clone()),
-                MeshMaterial3d(trim),
-                Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(0.08, 0.04, 0.2)),
-            ));
+        .with_children(|root| {
+            let cube = |p: &mut ChildSpawnerCommands,
+                        mat: Handle<StandardMaterial>,
+                        pos: Vec3,
+                        scale: Vec3| {
+                p.spawn((
+                    Mesh3d(assets.cube.clone()),
+                    MeshMaterial3d(mat),
+                    Transform::from_translation(pos).with_scale(scale),
+                ));
+            };
+
+            // Dark body slab (fills the mouth edge-to-edge).
+            cube(
+                root,
+                material.clone(),
+                Vec3::ZERO,
+                Vec3::new(span, height, thick * 0.55),
+            );
+
+            // Dual leaves with a center seam.
+            let leaf_x = jamb + leaf_w * 0.5;
+            for sign in [-1.0_f32, 1.0] {
+                cube(
+                    root,
+                    material.clone(),
+                    Vec3::new(sign * leaf_x, -jamb * 0.15, thick * 0.12),
+                    Vec3::new(leaf_w, leaf_h, leaf_d),
+                );
+                // Recessed panel.
+                cube(
+                    root,
+                    material.clone(),
+                    Vec3::new(sign * leaf_x, -jamb * 0.35, thick * 0.28),
+                    Vec3::new(leaf_w * 0.72, leaf_h * 0.55, leaf_d * 0.35),
+                );
+            }
+
+            // Glowing jambs / lintel / sill (thin trim only).
+            cube(
+                root,
+                trim.clone(),
+                Vec3::new(-(span * 0.5 - jamb * 0.5), 0.0, 0.0),
+                Vec3::new(jamb, height, thick * 1.05),
+            );
+            cube(
+                root,
+                trim.clone(),
+                Vec3::new(span * 0.5 - jamb * 0.5, 0.0, 0.0),
+                Vec3::new(jamb, height, thick * 1.05),
+            );
+            cube(
+                root,
+                trim.clone(),
+                Vec3::new(0.0, height * 0.5 - jamb * 0.5, 0.0),
+                Vec3::new(span, jamb, thick * 1.1),
+            );
+            cube(
+                root,
+                trim.clone(),
+                Vec3::new(0.0, -(height * 0.5 - jamb * 0.35), 0.0),
+                Vec3::new(span * 0.96, jamb * 0.7, thick * 1.05),
+            );
+            // Center seam strip.
+            cube(
+                root,
+                trim.clone(),
+                Vec3::new(0.0, -jamb * 0.1, thick * 0.2),
+                Vec3::new(seam * 1.4, leaf_h * 0.95, leaf_d * 0.9),
+            );
+            // Handle.
+            cube(
+                root,
+                trim,
+                Vec3::new(leaf_x * 0.35, 0.0, thick * 0.55),
+                Vec3::new(0.1, height * 0.16, 0.12),
+            );
         });
 }
 

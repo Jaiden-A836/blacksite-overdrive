@@ -207,13 +207,13 @@ fn generate_floor(
     lighting::spawn_level_lights(&mut commands, &level, theme);
 
     // Smashable doors (corridor seals + secret entrances).
-    let door_mat = matte(&mut env.materials, Color::srgb(0.18, 0.16, 0.14));
+    let door_mat = matte(&mut env.materials, Color::srgb(0.12, 0.13, 0.14));
     let door_trim = glow(
         &mut env.materials,
         Color::srgb(
-            theme.trim[0] * 0.7,
-            theme.trim[1] * 0.7,
-            theme.trim[2] * 0.7,
+            theme.trim[0] * 0.85,
+            theme.trim[1] * 0.75,
+            theme.trim[2] * 0.55,
         ),
     );
     for (cells, secret) in crate::doors::door_runs(&level) {
@@ -254,13 +254,22 @@ fn generate_floor(
         }
     }
 
-    // Player placement.
+    // Player placement — hard-reset momentum so exit dashes don't carry over.
     let start = level.rooms[level.start_room].center();
     if let Ok((mut tf, mut pl)) = player.single_mut() {
         tf.translation = start;
         pl.vel = Vec3::ZERO;
+        pl.dash_t = 0.0;
+        pl.dash_cd = 0.0;
+        pl.slide_t = 0.0;
+        pl.slam_t = 0.0;
+        pl.wall_run_t = 0.0;
+        pl.wall_coyote = 0.0;
+        pl.air_time = 0.0;
+        pl.coyote = 0.0;
+        pl.jump_buffer = 0.0;
         pl.grounded = true;
-        pl.yaw = std::f32::consts::PI * 0.0;
+        pl.air_jumps = crate::core::AIR_JUMPS;
         // Face the exit room's direction.
         let exit = level.rooms[level.exit_room].center();
         let d = exit - start;
@@ -276,11 +285,15 @@ fn generate_floor(
                 cache_spots.push(room.center());
             }
         }
-        // Floor 1: place a single starter SMG pickup well clear of the spawn pad.
+        // Floor 1: starter SMG outside the empty airlock (first non-start room).
         if floor == 1 {
-            let start_room = &level.rooms[level.start_room];
-            let offset = Vec3::new(0.0, 0.0, CELL * 2.5);
-            cache_spots.insert(0, start_room.center() + offset);
+            if let Some(room) = level.rooms.iter().enumerate().find_map(|(i, r)| {
+                (i != level.start_room
+                    && !matches!(r.kind, RoomKind::Secret | RoomKind::Shop | RoomKind::Exit))
+                .then_some(r)
+            }) {
+                cache_spots.insert(0, room.center());
+            }
         }
         let order = [
             WeaponKind::Smg,
@@ -563,14 +576,14 @@ fn floor_logic(
     mut cam_fx: ResMut<CameraFx>,
     mut sfx: EventWriter<PlaySfx>,
     mut next_phase: ResMut<NextState<Phase>>,
-    player: Query<&Transform, With<Player>>,
+    mut player: Query<(&Transform, &mut Player)>,
     enemies: Query<&Enemy>,
     mut rings: Query<
         (&mut Transform, &mut MeshMaterial3d<StandardMaterial>),
         (With<PortalRing>, Without<Player>),
     >,
 ) {
-    let Ok(ptf) = player.single() else {
+    let Ok((ptf, mut pl)) = player.single_mut() else {
         return;
     };
     let dt = time.delta_secs();
@@ -656,6 +669,12 @@ fn floor_logic(
         )
         .length();
         if d < 2.0 {
+            // Kill carry-speed immediately so the next floor doesn't inherit a dash.
+            pl.vel = Vec3::ZERO;
+            pl.dash_t = 0.0;
+            pl.slide_t = 0.0;
+            pl.slam_t = 0.0;
+            pl.wall_run_t = 0.0;
             floor.transition_t = 0.0;
             next_phase.set(Phase::Transition);
         }

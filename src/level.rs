@@ -575,6 +575,46 @@ mod tests {
     }
 
     #[test]
+    fn floor_one_start_is_empty_airlock() {
+        for seed in 0..30u64 {
+            let mut rng = StdRng::seed_from_u64(seed * 19 + 5);
+            let level = generate(1, (seed % 6) as usize, &mut rng);
+            let start = &level.rooms[level.start_room];
+            assert_eq!(start.kind, RoomKind::Start);
+            assert!(
+                start.area() <= 49,
+                "floor-1 start should be compact, got area {} seed {seed}",
+                start.area()
+            );
+            let mut door_runs = 0;
+            for z in start.z0 - 1..=start.z1 {
+                for x in start.x0 - 1..=start.x1 {
+                    if level.tile(x, z) != Tile::Door {
+                        continue;
+                    }
+                    let outside =
+                        x == start.x0 - 1 || x == start.x1 || z == start.z0 - 1 || z == start.z1;
+                    if outside {
+                        door_runs += 1;
+                    }
+                }
+            }
+            assert!(
+                door_runs >= 1,
+                "floor-1 start needs at least one exit door (seed {seed})"
+            );
+            for z in start.z0..start.z1 {
+                for x in start.x0..start.x1 {
+                    assert_eq!(
+                        level.tile(x, z),
+                        Tile::Floor,
+                        "start interior must stay empty floor at ({x},{z}) seed {seed}"
+                    );
+                }
+            }
+        }
+    }
+
     fn sealed_room_doors_sit_on_outside_throats() {
         for seed in 0..40u64 {
             let mut rng = StdRng::seed_from_u64(seed * 17 + 3);

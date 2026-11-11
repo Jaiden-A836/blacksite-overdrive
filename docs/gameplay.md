@@ -4,9 +4,13 @@
 
 Combat floors use a compact 44×44 cell grid with fewer, tighter rooms (arenas roughly 11–15 cells across). Layouts favor short connectors over sprawling warehouses so fights stay close and readable.
 
+## Floor 1 airlock
+
+New runs begin in a small empty start pad. Every corridor mouth out of that room is sealed with a smashable door. Nothing else spawns inside the pad (props/enemies/pickups wait outside). Later floors keep the normal start layout.
+
 ## Doors
 
-Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Each doorway is 1–2 cells wide (wider openings get a 2-cell door centered in the throat; leftover mouth is walled). Door meshes span the full ceiling height.
+Sealed Storage / Elite / Cache rooms get **at most two** smashable doorways. Each doorway is 1–2 cells wide (wider openings get a 2-cell door centered in the throat; leftover mouth is walled). Door meshes are dual-leaf retro blast doors that span full ceiling height and seat into adjoining walls.
 
 ## Tactical map
 

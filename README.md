@@ -44,6 +44,7 @@ Menu: **W/S** (or arrows) to move, **Enter/Space** to confirm, **A/D** to adjust
 ## Features
 
 - Compact procedural floors with themed rooms, exits, ambushes, and arena clears
+- Floor-1 empty airlock spawn sealed by smashable blast doors
 - Fog-of-war tactical minimap (compass arrow kept for bearings)
 - Enemy roster as Doom-style billboard sprites (rushers, marksmen, heavies, bombers, elites)
 - Weapon arsenal with hitscan, shotguns, rockets, melee, and throwable grenades
