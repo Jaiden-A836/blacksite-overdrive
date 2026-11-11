@@ -20,6 +20,7 @@ use crate::shop::ShopCatalogOpen;
 use debug::DebugUi;
 use hud::{spawn_hud, HudRoot};
 use menu::{menu_actions, spawn_menu, MenuUi};
+use minimap::MapUi;
 use overlays::{DeadUi, LevelUpUi, PauseUi, TransitionUi};
 use shop_ui::ShopUiRoot;
 use style::button_visuals;
@@ -56,7 +57,7 @@ pub fn pointer_ui_active(
     let overlay = phase.is_some_and(|p| {
         matches!(
             *p.get(),
-            Phase::Paused | Phase::LevelUp | Phase::Dead | Phase::Transition
+            Phase::Paused | Phase::LevelUp | Phase::Map | Phase::Dead | Phase::Transition
         )
     });
     // Tab is an intentional free-cursor peek; hold only (not a sticky unlock).
@@ -129,6 +130,7 @@ impl Plugin for UiPlugin {
                 (
                     despawn_all::<HudRoot>,
                     despawn_all::<PauseUi>,
+                    despawn_all::<MapUi>,
                     despawn_all::<LevelUpUi>,
                     despawn_all::<DeadUi>,
                     despawn_all::<TransitionUi>,
@@ -157,6 +159,15 @@ impl Plugin for UiPlugin {
                 overlays::pause_input.run_if(in_state(Phase::Paused)),
             )
             .add_systems(Update, overlays::pause_toggle.run_if(crate::core::playing))
+            .add_systems(OnEnter(Phase::Map), minimap::spawn_full_map)
+            .add_systems(OnExit(Phase::Map), despawn_all::<MapUi>)
+            .add_systems(
+                Update,
+                (
+                    minimap::map_toggle.run_if(crate::core::playing),
+                    minimap::map_input.run_if(in_state(Phase::Map)),
+                ),
+            )
             .add_systems(
                 Update,
                 debug::debug_actions

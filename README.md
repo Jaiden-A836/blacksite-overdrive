@@ -53,8 +53,8 @@ cargo run
 | `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast |
 | `G` | Tap to cycle grenade type; hold and release to throw |
 | `Tab` (hold) | Free the mouse cursor |
-| `Esc` | Pause; close the shop terminal or debug console |
-| `M` | Return to the menu from the pause or game-over screen |
+| `Esc` | Pause; close the shop terminal, full map, or debug console |
+| `M` | Full-screen sector map (pauses); from pause/game-over, return to menu |
 | `` ` `` | Toggle the debug console |
 
 Menus are mouse-driven. On the level-up screen, `1`–`3` select a card and `Enter` confirms.

@@ -72,7 +72,7 @@ pub fn spawn_pause(mut commands: Commands) {
                 overlay_btn(p, PauseAction::Resume, "RESUME", BtnTone::Primary, GREEN);
                 overlay_btn(p, PauseAction::Abort, "ABORT TO MENU", BtnTone::Danger, RED);
                 p.spawn((
-                    label("ESC also resumes", 14.0, MUTED),
+                    label("ESC resumes  ·  M returns to menu", 14.0, MUTED),
                     TextLayout::new_with_justify(JustifyText::Center),
                     Node {
                         width: Val::Percent(100.0),

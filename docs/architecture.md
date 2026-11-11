@@ -52,7 +52,7 @@ Modules use the `name.rs` plus `name/` layout; there are no `mod.rs` files.
 Two state machines in `core.rs` gate everything:
 
 - `AppState` — `Menu`, `Run`, `Restart`. `Restart` immediately re-enters `Run` so a new run goes through the normal enter and exit hooks.
-- `Phase` — a sub-state of `Run`: `Playing`, `LevelUp`, `Paused`, `Transition`, `Dead`.
+- `Phase` — a sub-state of `Run`: `Playing`, `LevelUp`, `Paused`, `Map`, `Transition`, `Dead`.
 
 Gameplay only advances in `Phase::Playing` with a `Level` resource present. That condition is the `playing` run condition, applied to the whole simulation.
 

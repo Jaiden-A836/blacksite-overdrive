@@ -136,7 +136,7 @@ Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sect
 
 - **Top-left** — sector and theme, objective progress, and a compass arrow to the nearest enemy, the exit, or the shop terminal
 - **Top-center** — score and combo meter
-- **Top-right** — kills, time, level, coins and lives, with the fog-of-war minimap below
+- **Top-right** — kills, time, level, coins and lives, with the fog-of-war minimap below. Press `M` during play for a full-screen map (pauses the run; `M` / `Esc` closes).
 - **Bottom-left** — health, armor, XP bar and active boost timers
 - **Bottom-right** — current weapon, ammo, secondary-fire status, saw fuel, grenades, dash cooldown and the five family buttons (`1`–`5`)
 

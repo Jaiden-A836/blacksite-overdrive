@@ -1,15 +1,15 @@
-//! In-run fog-of-war minimap texture + HUD panel.
+//! In-run fog-of-war minimap texture + HUD panel and full-screen map.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 
-use crate::core::Player;
+use crate::core::{DebugCheats, Phase, Player};
 use crate::director::FloorState;
 use crate::level::{cell_of, Level, Tile, GRID_H, GRID_W};
 
-use super::style::{hud_panel, label, DIM_GREEN, MUTED};
+use super::style::{full_screen, glow_label, hud_panel, label, AMBER, DIM_GREEN, GREEN, MUTED};
 
 /// On-screen panel size (pixels).
 const MAP_PX: u32 = 156;
@@ -35,6 +35,12 @@ impl Minimap {
 
 #[derive(Component)]
 pub struct MinimapImage;
+
+#[derive(Component)]
+pub struct MapUi;
+
+/// On-screen size of the full-map image (pixels).
+const FULL_MAP_PX: f32 = 560.0;
 
 fn map_extent() -> u32 {
     VIEW as u32 * CELL_PX
@@ -113,8 +119,69 @@ pub fn spawn_minimap_panel(parent: &mut ChildSpawnerCommands, map: &Minimap) {
                     MinimapImage,
                 ));
             });
-            p.spawn(label("scout to clear fog", 9.0, MUTED));
+            p.spawn(label("M full map  ·  scout clears fog", 9.0, MUTED));
         });
+}
+
+pub fn spawn_full_map(mut commands: Commands, map: Res<Minimap>) {
+    commands
+        .spawn((full_screen(Color::srgba(0.0, 0.02, 0.0, 0.92)), MapUi))
+        .with_children(|root| {
+            root.spawn((
+                glow_label("SECTOR MAP", 36.0, GREEN),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+            root.spawn((
+                Node {
+                    width: Val::Px(FULL_MAP_PX + 16.0),
+                    height: Val::Px(FULL_MAP_PX + 16.0),
+                    padding: UiRect::all(Val::Px(8.0)),
+                    border: UiRect::all(Val::Px(3.0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.02, 0.05, 0.03)),
+                BorderColor(DIM_GREEN),
+            ))
+            .with_children(|frame| {
+                frame.spawn((
+                    ImageNode {
+                        image: map.image.clone(),
+                        color: Color::WHITE,
+                        ..default()
+                    },
+                    Node {
+                        width: Val::Px(FULL_MAP_PX),
+                        height: Val::Px(FULL_MAP_PX),
+                        ..default()
+                    },
+                ));
+            });
+            root.spawn((
+                label("M / ESC close  ·  gold = you  ·  green exit when open", 14.0, MUTED),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+            root.spawn((
+                label("GAME PAUSED", 12.0, AMBER),
+                TextLayout::new_with_justify(JustifyText::Center),
+            ));
+        });
+}
+
+pub fn map_toggle(keys: Res<ButtonInput<KeyCode>>, debug: Res<DebugCheats>, mut next: ResMut<NextState<Phase>>) {
+    if debug.open {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        next.set(Phase::Map);
+    }
+}
+
+pub fn map_input(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<Phase>>) {
+    if keys.just_pressed(KeyCode::KeyM) || keys.just_pressed(KeyCode::Escape) {
+        next.set(Phase::Playing);
+    }
 }
 
 fn put_px(px: &mut [u8], side: u32, x: i32, y: i32, rgba: [u8; 4]) {

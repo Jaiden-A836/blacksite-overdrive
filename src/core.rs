@@ -28,6 +28,8 @@ pub enum Phase {
     Playing,
     LevelUp,
     Paused,
+    /// Full-screen map overlay; simulation is frozen like pause.
+    Map,
     Transition,
     Dead,
 }
