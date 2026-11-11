@@ -164,7 +164,7 @@ pub struct PlayerInput {
     /// G held / released — tap cycles grenade, hold+release throws.
     pub throw_grenade_held: bool,
     pub throw_grenade_released: bool,
-    /// Digit 1-4 → weapon family (Ultrakill-style).
+    /// Digit 1-5 → weapon family (Ultrakill-style).
     pub select: Option<usize>,
     pub scroll: i32,
 }
@@ -339,7 +339,7 @@ impl EnemyKind {
         Self::Goliath,
     ];
 
-    /// Arena-tier enemies that resist instant kills and always drop saw fuel.
+    /// Arena-tier enemies that resist instant kills and drop guaranteed saw fuel.
     pub fn is_boss(self) -> bool {
         matches!(self, Self::Warden | Self::Goliath)
     }

@@ -57,10 +57,18 @@ impl ShopOffer {
             Self::DamageBoost => 30,
             Self::SpeedBoost => 28,
             Self::Weapon(WeaponKind::Bfg) => 160,
-            Self::Weapon(WeaponKind::Minigun | WeaponKind::Launcher | WeaponKind::Sniper) => 120,
-            Self::Weapon(WeaponKind::Revolver | WeaponKind::SuperShotgun | WeaponKind::Plasma) => {
-                90
-            }
+            Self::Weapon(
+                WeaponKind::Minigun
+                    | WeaponKind::Launcher
+                    | WeaponKind::Sniper
+                    | WeaponKind::ArcCaster,
+            ) => 120,
+            Self::Weapon(
+                WeaponKind::Revolver
+                    | WeaponKind::SuperShotgun
+                    | WeaponKind::Plasma
+                    | WeaponKind::Nailgun,
+            ) => 90,
             Self::Weapon(_) => 70,
             Self::Grenade(GrenadeKind::Frag) => 35,
             Self::Grenade(GrenadeKind::Sticky) => 50,

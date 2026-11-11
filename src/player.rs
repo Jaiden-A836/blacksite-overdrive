@@ -46,12 +46,13 @@ fn gather_input(
         axis.x -= 1.0;
     }
     let zoom = if cam_fx.zoom { 0.4 } else { 1.0 };
-    // Ultrakill-style: only 1-4 select weapon families (variants cycle on repeat / scroll).
+    // Ultrakill-style: 1-5 select weapon families (variants cycle on repeat / scroll).
     let select = [
         KeyCode::Digit1,
         KeyCode::Digit2,
         KeyCode::Digit3,
         KeyCode::Digit4,
+        KeyCode::Digit5,
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));

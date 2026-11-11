@@ -14,7 +14,7 @@ pub struct Slot {
 
 #[derive(Resource)]
 pub struct Arsenal {
-    pub slots: [Slot; 13],
+    pub slots: [Slot; 15],
     pub current: usize,
     pub cooldown: f32,
     pub swap_t: f32,
@@ -33,7 +33,7 @@ pub struct Arsenal {
 impl Default for Arsenal {
     fn default() -> Self {
         let mut a = Self {
-            slots: [Slot::default(); 13],
+            slots: [Slot::default(); 15],
             current: 0,
             cooldown: 0.0,
             swap_t: 0.0,

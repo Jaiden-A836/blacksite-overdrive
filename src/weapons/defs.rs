@@ -17,22 +17,26 @@ pub enum WeaponKind {
     Launcher,
     Minigun,
     Bfg,
+    Nailgun,
+    ArcCaster,
 }
 
-/// Four Ultrakill-style weapon families selected with keys 1-4.
+/// Five Ultrakill-style weapon families selected with keys 1-5 (three guns each).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WeaponFamily {
     Sidearm = 0,
     Scatter = 1,
     Assault = 2,
-    Heavy = 3,
+    Special = 3,
+    Heavy = 4,
 }
 
 impl WeaponFamily {
-    pub const ALL: [WeaponFamily; 4] = [
+    pub const ALL: [WeaponFamily; 5] = [
         WeaponFamily::Sidearm,
         WeaponFamily::Scatter,
         WeaponFamily::Assault,
+        WeaponFamily::Special,
         WeaponFamily::Heavy,
     ];
 
@@ -45,6 +49,7 @@ impl WeaponFamily {
             Self::Sidearm => "SIDEARM",
             Self::Scatter => "SCATTER",
             Self::Assault => "ASSAULT",
+            Self::Special => "SPECIAL",
             Self::Heavy => "HEAVY",
         }
     }
@@ -61,11 +66,11 @@ impl WeaponFamily {
                 WeaponKind::SuperShotgun,
                 WeaponKind::Flamethrower,
             ],
-            Self::Assault => &[
-                WeaponKind::Smg,
-                WeaponKind::Rifle,
-                WeaponKind::Plasma,
+            Self::Assault => &[WeaponKind::Smg, WeaponKind::Rifle, WeaponKind::Plasma],
+            Self::Special => &[
                 WeaponKind::Minigun,
+                WeaponKind::Nailgun,
+                WeaponKind::ArcCaster,
             ],
             Self::Heavy => &[WeaponKind::Sniper, WeaponKind::Launcher, WeaponKind::Bfg],
         }
@@ -130,7 +135,7 @@ pub struct WeaponDef {
     pub secondary: SecondaryDef,
 }
 
-pub const DEFS: [WeaponDef; 13] = [
+pub const DEFS: [WeaponDef; 15] = [
     WeaponDef {
         name: "M9 SIDEARM",
         damage: 52.0,
@@ -443,10 +448,58 @@ pub const DEFS: [WeaponDef; 13] = [
             power: 0.45,
         },
     },
+    WeaponDef {
+        name: "NAILGUN",
+        damage: 14.0,
+        pellets: 1,
+        spread: 1.1,
+        interval: 0.045,
+        recoil: 0.55,
+        auto: true,
+        knock: 1.2,
+        range: 100.0,
+        pierce: 1,
+        mode: FireMode::Hitscan,
+        start_reserve: 280,
+        max_reserve: 480,
+        sfx: Sfx::Smg,
+        shake: 0.035,
+        secondary: SecondaryDef {
+            kind: SecondaryKind::Burst,
+            label: "NAIL STORM",
+            ammo: 8,
+            cooldown: 1.8,
+            power: 1.05,
+        },
+    },
+    WeaponDef {
+        name: "ARC CASTER",
+        damage: 48.0,
+        pellets: 1,
+        spread: 0.35,
+        interval: 0.16,
+        recoil: 1.8,
+        auto: true,
+        knock: 4.5,
+        range: 130.0,
+        pierce: 2,
+        mode: FireMode::Hitscan,
+        start_reserve: 140,
+        max_reserve: 240,
+        sfx: Sfx::Rifle,
+        shake: 0.09,
+        secondary: SecondaryDef {
+            kind: SecondaryKind::ExplosiveShot,
+            label: "ARC BURST",
+            ammo: 3,
+            cooldown: 1.35,
+            power: 1.25,
+        },
+    },
 ];
 
 impl WeaponKind {
-    pub const ALL: [WeaponKind; 13] = [
+    pub const ALL: [WeaponKind; 15] = [
         WeaponKind::Pistol,
         WeaponKind::Revolver,
         WeaponKind::HandCannon,
@@ -460,6 +513,8 @@ impl WeaponKind {
         WeaponKind::Launcher,
         WeaponKind::Minigun,
         WeaponKind::Bfg,
+        WeaponKind::Nailgun,
+        WeaponKind::ArcCaster,
     ];
 
     pub fn index(self) -> usize {
@@ -474,7 +529,8 @@ impl WeaponKind {
         match self {
             Self::Pistol | Self::Revolver | Self::HandCannon => WeaponFamily::Sidearm,
             Self::Shotgun | Self::SuperShotgun | Self::Flamethrower => WeaponFamily::Scatter,
-            Self::Smg | Self::Rifle | Self::Plasma | Self::Minigun => WeaponFamily::Assault,
+            Self::Smg | Self::Rifle | Self::Plasma => WeaponFamily::Assault,
+            Self::Minigun | Self::Nailgun | Self::ArcCaster => WeaponFamily::Special,
             Self::Sniper | Self::Launcher | Self::Bfg => WeaponFamily::Heavy,
         }
     }

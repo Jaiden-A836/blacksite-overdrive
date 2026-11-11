@@ -111,7 +111,7 @@ Each of these holds mutable access to its own resources. A system must not also 
 
 ## Adding content
 
-- **Weapon** — add a `WeaponKind` variant, its `WeaponDef` row and `ALL` entry in `weapons/defs.rs`, and list it in a family. Give it a sprite in `item_sprites/viewmodels.rs`. The compiler flags every `match` that needs a new arm.
+- **Weapon** — add a `WeaponKind` variant, its `WeaponDef` row and `ALL` entry in `weapons/defs.rs`, list it in a `WeaponFamily` (five families, three guns each), and grow `Arsenal.slots` if needed. Give it a sprite in `item_sprites/viewmodels.rs`. The compiler flags every `match` that needs a new arm.
 - **Enemy** — add an `EnemyKind` variant and `ALL` entry in `core.rs`, then fill in `enemy/spec.rs`, `enemy/sprite.rs`, `enemy/model.rs`, a behavior arm in `enemy/ai.rs`, and its cost and rewards in `director/encounters.rs` and `progression.rs`.
 - **Upgrade** — add an `UpgradeId` variant with its name, description and effect in `progression.rs`.
 

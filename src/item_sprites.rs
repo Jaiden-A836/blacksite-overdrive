@@ -28,6 +28,7 @@ pub enum ItemIcon {
     Sidearm,
     Scatter,
     Assault,
+    Special,
     Heavy,
     NadeFrag,
     NadeSticky,
@@ -46,7 +47,7 @@ pub enum ItemIcon {
 }
 
 impl ItemIcon {
-    const ALL: [ItemIcon; 24] = [
+    const ALL: [ItemIcon; 25] = [
         Self::Medkit,
         Self::Armor,
         Self::Ammo,
@@ -57,6 +58,7 @@ impl ItemIcon {
         Self::Sidearm,
         Self::Scatter,
         Self::Assault,
+        Self::Special,
         Self::Heavy,
         Self::NadeFrag,
         Self::NadeSticky,
@@ -93,7 +95,9 @@ impl ItemIcon {
             Self::Heavy => Vec2::new(1.05, 0.95),
             Self::Chainsaw => Vec2::new(1.15, 0.7),
             Self::Fist => Vec2::new(0.75, 0.85),
-            Self::Sidearm | Self::Scatter | Self::Assault => Vec2::new(0.95, 0.8),
+            Self::Sidearm | Self::Scatter | Self::Assault | Self::Special => {
+                Vec2::new(0.95, 0.8)
+            }
             _ => Vec2::new(0.85, 0.85),
         }
     }
@@ -115,6 +119,7 @@ impl ItemIcon {
             WeaponFamily::Sidearm => Self::Sidearm,
             WeaponFamily::Scatter => Self::Scatter,
             WeaponFamily::Assault => Self::Assault,
+            WeaponFamily::Special => Self::Special,
             WeaponFamily::Heavy => Self::Heavy,
         }
     }

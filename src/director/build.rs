@@ -27,7 +27,7 @@ use crate::shop::{roll_stock, shop_terminal_pos, spawn_shop_terminal, ShopStock}
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 /// Order in which weapon caches hand out new guns as floors progress.
-const CACHE_WEAPONS: [WeaponKind; 12] = [
+const CACHE_WEAPONS: [WeaponKind; 14] = [
     WeaponKind::Smg,
     WeaponKind::Shotgun,
     WeaponKind::Revolver,
@@ -36,8 +36,10 @@ const CACHE_WEAPONS: [WeaponKind; 12] = [
     WeaponKind::Plasma,
     WeaponKind::SuperShotgun,
     WeaponKind::Flamethrower,
+    WeaponKind::Nailgun,
     WeaponKind::Launcher,
     WeaponKind::Sniper,
+    WeaponKind::ArcCaster,
     WeaponKind::Minigun,
     WeaponKind::Bfg,
 ];

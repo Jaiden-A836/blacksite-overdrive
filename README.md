@@ -8,7 +8,7 @@ Fight through randomly built facility sectors, chain kills into combo multiplier
 
 - **Procedural floors** — compact room-and-corridor layouts across six facility themes, with arenas, sealed storage and elite rooms, weapon caches, and secret alcoves behind smashable doors.
 - **Fast movement** — sprint, slide, dash, double jump, wall-run, wall-jump, mantle, and an aerial ground slam.
-- **13 weapons in four families** — every gun has its own secondary fire (burst, charged piercer, explosive tip, grenade launcher, overdrive, heat blast, cluster rockets, scope). Ammo is a single pool per weapon with no reloading.
+- **15 weapons in five families** — keys `1`–`5`, three guns each; every gun has its own secondary fire (burst, charged piercer, explosive tip, grenade launcher, overdrive, heat blast, cluster rockets, scope). Ammo is a single pool per weapon with no reloading.
 - **Close combat** — stun punch, charged fist blast, projectile parry, glory kills on staggered enemies, and a charge-limited chainsaw.
 - **21 enemy types** — rushers, marksmen, bombers, shield bearers, flyers, wall-crawlers, turrets and bosses, each with distinct behavior, plus elite variants.
 - **Run progression** — XP levels with a pick-one-of-three upgrade draft (20 upgrades), combo scoring, style bonuses, three extra lives before true death, and a saved high score.
@@ -47,7 +47,7 @@ cargo run
 | `Q` / `E` | Dash |
 | Left mouse | Fire; open the shop terminal; buy from catalog rows when it is open |
 | Right mouse | Secondary fire (scope on the sniper) |
-| `1`–`4` | Select a weapon family; press again to cycle its variants |
+| `1`–`5` | Select a weapon family; press again to cycle its variants |
 | Mouse wheel | Cycle weapons |
 | `R` (hold) | Rev the chainsaw |
 | `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast |

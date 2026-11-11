@@ -36,6 +36,8 @@ pub(super) fn gun_view_size(kind: WeaponKind) -> Vec2 {
         WeaponKind::Launcher => Vec2::new(0.80, 0.68),
         WeaponKind::Minigun => Vec2::new(0.90, 0.72),
         WeaponKind::Bfg => Vec2::new(0.96, 0.76),
+        WeaponKind::Nailgun => Vec2::new(0.78, 0.58),
+        WeaponKind::ArcCaster => Vec2::new(0.86, 0.64),
     }
 }
 
@@ -55,6 +57,8 @@ fn gun_tip_px(kind: WeaponKind) -> (i32, i32) {
         WeaponKind::Launcher => (6, 14),
         WeaponKind::Minigun => (4, 14),
         WeaponKind::Bfg => (6, 12),
+        WeaponKind::Nailgun => (5, 16),
+        WeaponKind::ArcCaster => (6, 14),
     }
 }
 
@@ -153,6 +157,8 @@ pub(super) fn paint_gun(kind: WeaponKind) -> Image {
         WeaponKind::Launcher => (48, 46, 9.0, 16.0, 16),
         WeaponKind::Minigun => (50, 48, 10.0, 18.0, 15),
         WeaponKind::Bfg => (50, 48, 12.0, 20.0, 17),
+        WeaponKind::Nailgun => (48, 42, 4.5, 12.0, 14),
+        WeaponKind::ArcCaster => (49, 44, 6.5, 14.0, 15),
     };
 
     // Underside + body + top highlight (shared depth cue, per-weapon widths).
@@ -312,6 +318,25 @@ pub(super) fn paint_gun(kind: WeaponKind) -> Image {
             px.rect(gx - 14, gy - 14, 12, 7, accent);
             px.hatch(gx - 22, gy - 8, 20, 16, glow, 4);
             px.rect(gx - 20, gy + 2, 6, 10, shade);
+        }
+        WeaponKind::Nailgun => {
+            px.taper(tx, ty, gx - 2, gy, 2.0, 6.0, light);
+            px.rect(gx - 16, gy - 8, 14, 10, mid);
+            px.rect(gx - 14, gy - 6, 10, 6, dark);
+            px.rect(gx - 8, gy - 12, 8, 4, accent);
+            px.ellipse(tx, ty, 2, 2, hole);
+            for i in 0..3 {
+                px.rect(tx + 4 + i * 4, ty - 2, 2, 2, light);
+            }
+        }
+        WeaponKind::ArcCaster => {
+            px.ellipse(tx + 2, ty, 5, 5, glow);
+            px.ellipse(tx + 2, ty, 2, 2, [200, 255, 255, 255]);
+            px.taper(tx + 6, ty, gx - 2, gy, 4.0, 10.0, mid);
+            px.rect(gx - 12, gy - 10, 12, 8, shade);
+            px.hatch(gx - 18, gy - 6, 16, 12, glow, 3);
+            px.rect(gx - 6, gy - 14, 8, 4, accent);
+            px.ellipse(tx, ty, 2, 2, hole);
         }
     }
 

@@ -317,7 +317,7 @@ pub(in crate::ui) fn spawn_hud(
             // Bottom-right: arsenal dock
             root.spawn((
                 hud_panel(Node {
-                    width: Val::Px(340.0),
+                    width: Val::Px(400.0),
                     max_width: Val::Percent(46.0),
                     ..frame(None, Some(12.0), None, Some(12.0))
                 }),

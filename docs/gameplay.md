@@ -44,7 +44,7 @@ Sliding or slamming into an enemy below roughly 40% health kills it outright as 
 
 ### Weapons
 
-Weapons are grouped into four families selected with `1`–`4`; pressing a family key again cycles the variants you own. Each weapon draws from its own ammo pool and never reloads. Right mouse triggers the secondary fire, which costs extra ammo and has a cooldown.
+Weapons are grouped into five families selected with `1`–`5` (three guns each); pressing a family key again cycles the variants you own. Each weapon draws from its own ammo pool and never reloads. Right mouse triggers the secondary fire, which costs extra ammo and has a cooldown.
 
 | Family | Weapon | Secondary |
 | --- | --- | --- |
@@ -57,8 +57,10 @@ Weapons are grouped into four families selected with `1`–`4`; pressing a famil
 | 3 Assault | MP7 SMG | Divert — short overdrive of faster fire |
 | | AR-15 Rifle | UGL — underbarrel grenade |
 | | Plasma Rifle | Plasma Ball — charged explosive piercing shot |
-| | M134 Minigun | Spin Dump — overdrive |
-| 4 Heavy | Railgun Sniper | Scope — hold to zoom |
+| 4 Special | M134 Minigun | Spin Dump — overdrive |
+| | Nailgun | Nail Storm — rapid burst |
+| | Arc Caster | Arc Burst — explosive tip |
+| 5 Heavy | Railgun Sniper | Scope — hold to zoom |
 | | Hellfire Launcher | Cluster — five micro-rockets |
 | | BFG Hellcannon | Pulse — explosive hitscan |
 
@@ -136,7 +138,7 @@ Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sect
 - **Top-center** — score and combo meter
 - **Top-right** — kills, time, level, coins and lives, with the fog-of-war minimap below
 - **Bottom-left** — health, armor, XP bar and active boost timers
-- **Bottom-right** — current weapon, ammo, secondary-fire status, saw fuel, grenades, dash cooldown and the four family buttons
+- **Bottom-right** — current weapon, ammo, secondary-fire status, saw fuel, grenades, dash cooldown and the five family buttons (`1`–`5`)
 
 ## Debug console
 
