@@ -152,4 +152,5 @@ Press `` ` `` during a run to open a mouse-driven cheat panel. `` ` `` or `Esc` 
 | Reveal Minimap | Clear the fog of war |
 | Warp To Exit / Start | Teleport |
 | Skip Floor | Move to the next sector |
+| Goto Black Market | Force the next sector to be a shop floor and enter it |
 | Force Level Up | Open the upgrade draft |

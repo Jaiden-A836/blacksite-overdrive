@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::assets::glow;
 use crate::audio::Sfx;
-use crate::core::{CameraFx, DebugCheats, Hit, HitKind, Phase, PlaySfx, Player, Vitals};
+use crate::core::{CameraFx, DebugCheats, Hit, HitKind, Phase, PlaySfx, Player, RunStats, Vitals};
 use crate::director::{FloorState, PortalRing, PORTAL_OPEN_COLOR};
 use crate::enemy::Enemy;
 use crate::level::{cell_center, Level};
@@ -35,6 +35,7 @@ enum DebugAction {
     WarpExit,
     WarpStart,
     SkipFloor,
+    GotoShop,
     ForceLevelUp,
     Close,
 }
@@ -202,6 +203,13 @@ pub(super) fn open_debug(commands: &mut Commands, debug: &DebugCheats) {
                 );
                 debug_btn(
                     p,
+                    DebugAction::GotoShop,
+                    "GOTO BLACK MARKET",
+                    BtnTone::Danger,
+                    RED,
+                );
+                debug_btn(
+                    p,
                     DebugAction::ForceLevelUp,
                     "FORCE LEVEL UP",
                     BtnTone::Primary,
@@ -265,6 +273,7 @@ pub(super) struct DebugCheatsEnv<'w> {
     saw: ResMut<'w, crate::weapons::Chainsaw>,
     nades: ResMut<'w, GrenadeLoadout>,
     floor: ResMut<'w, FloorState>,
+    stats: Res<'w, RunStats>,
     map: ResMut<'w, Minimap>,
     progress: ResMut<'w, Progress>,
     choices: ResMut<'w, LevelUpChoices>,
@@ -393,6 +402,18 @@ pub(super) fn debug_actions(
                 close_debug(&mut commands, &mut debug, &world.existing);
                 env.next_phase.set(Phase::Transition);
                 env.cam_fx.say("SKIP FLOOR");
+            }
+            DebugAction::GotoShop => {
+                if let Ok((_, mut pl)) = world.player.single_mut() {
+                    pl.halt();
+                }
+                // generate_floor increments stats.floor first, then checks next_shop_floor.
+                env.floor.next_shop_floor = env.stats.floor.saturating_add(1);
+                env.floor.exit_open = true;
+                env.floor.transition_t = 0.0;
+                close_debug(&mut commands, &mut debug, &world.existing);
+                env.next_phase.set(Phase::Transition);
+                env.cam_fx.say("WARP TO MARKET");
             }
             DebugAction::ForceLevelUp => {
                 env.progress.pending = env.progress.pending.max(1);
