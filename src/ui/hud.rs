@@ -143,43 +143,18 @@ pub fn hud_update(
     level: Option<Res<Level>>,
     player: Query<(&Transform, &Player)>,
     enemies: Query<(&Transform, &Enemy)>,
-    goods: Query<(&Transform, &crate::shop::ShopGood)>,
+    terminals: Query<&Transform, With<crate::shop::ShopTerminal>>,
     mut texts: Query<(&HudText, &mut Text, &mut TextColor)>,
     mut bars: Query<(&HudBar, &mut Node, &mut BackgroundColor)>,
     mut hurt: Query<&mut BackgroundColor, (With<HurtOverlay>, Without<HudBar>)>,
-    mut arsenal_panel: Query<&mut Visibility, With<HudArsenalPanel>>,
     mut weapon_icon: Query<&mut ImageNode, (With<HudWeaponIcon>, Without<HudNadeIcon>)>,
     mut nade_icon: Query<&mut ImageNode, (With<HudNadeIcon>, Without<HudWeaponIcon>)>,
-    mut boost_dmg: Query<
-        &mut Visibility,
-        (
-            With<HudBoostDmg>,
-            Without<HudArsenalPanel>,
-            Without<HudBoostSpd>,
-        ),
-    >,
-    mut boost_spd: Query<
-        &mut Visibility,
-        (
-            With<HudBoostSpd>,
-            Without<HudArsenalPanel>,
-            Without<HudBoostDmg>,
-        ),
-    >,
+    mut boost_dmg: Query<&mut Visibility, (With<HudBoostDmg>, Without<HudBoostSpd>)>,
+    mut boost_spd: Query<&mut Visibility, (With<HudBoostSpd>, Without<HudBoostDmg>)>,
 ) {
     let Ok((ptf, pl)) = player.single() else {
         return;
     };
-    let arsenal_vis = if run.floor.is_shop {
-        Visibility::Hidden
-    } else {
-        Visibility::Visible
-    };
-    for mut vis in &mut arsenal_panel {
-        if *vis != arsenal_vis {
-            *vis = arsenal_vis;
-        }
-    }
     let needed = run.floor.kills_needed();
     let theme = level.as_ref().map_or("", |l| THEMES[l.theme].name);
     let kind = gear.arsenal.kind();
@@ -221,14 +196,11 @@ pub fn hud_update(
         }
     }
     let dead = run.floor.total.saturating_sub(alive);
-    let near_good = goods
-        .iter()
-        .find(|(tf, _)| horizontal(tf.translation - ptf.translation).length() < 3.5);
     let (target, label_text) = if run.floor.is_shop {
-        if let Some((tf, g)) = near_good {
+        if let Some(tf) = terminals.iter().next() {
             (
                 Some(horizontal(tf.translation - ptf.translation)),
-                format!("{}  {}c", g.offer.label(), g.cost),
+                "TERMINAL  |  LMB TO SHOP".to_string(),
             )
         } else {
             (
@@ -405,7 +377,7 @@ pub fn hud_update(
                 write_text(
                     &mut text,
                     if run.floor.is_shop {
-                        "LMB terminal | aim + LMB buys".to_string()
+                        "LMB terminal to open | LMB catalog rows to buy".to_string()
                     } else {
                         "R saw | F stun/glory | hold F blast | G nade".to_string()
                     },

@@ -23,7 +23,7 @@ use crate::progression::{Progress, Upgrades, Wallet};
 use crate::projectile::ProjectilePool;
 use crate::props::{spawn_barrel, spawn_crate};
 use crate::render::{retro_textured, RetroMaterial};
-use crate::shop::{roll_stock, shop_counter_cells, spawn_shop_good, spawn_shop_terminal};
+use crate::shop::{roll_stock, shop_terminal_pos, spawn_shop_terminal, ShopStock};
 use crate::weapons::{Arsenal, GrenadeKind, GrenadeLoadout, WeaponKind};
 
 /// Order in which weapon caches hand out new guns as floors progress.
@@ -124,7 +124,9 @@ pub(super) fn generate_floor(
     spawn_geometry(&mut commands, &mut env, materials, &level, theme, &mut rng);
     lighting::spawn_level_lights(&mut commands, &level, theme);
     spawn_doors(&mut commands, &assets, materials, &level, theme);
-    spawn_props(&mut commands, &assets, materials, &level, &mut rng);
+    if !is_shop {
+        spawn_props(&mut commands, &assets, materials, &level, &mut rng);
+    }
 
     let start = level.rooms[level.start_room].center();
     let exit = level.rooms[level.exit_room].center();
@@ -133,15 +135,17 @@ pub(super) fn generate_floor(
     }
 
     let total = if is_shop {
-        let (counter, pedestals) = shop_counter_cells(&level);
+        let counter = shop_terminal_pos(&level);
         spawn_shop_terminal(&mut commands, &assets, &env.items, materials, counter);
-        let stock = roll_stock(&env.arsenal, &env.nades, &env.up, &mut rng);
-        for (i, (offer, cost)) in stock.into_iter().enumerate() {
-            let pos = pedestals.get(i).copied().unwrap_or(counter);
-            spawn_shop_good(&mut commands, &assets, &env.items, offer, cost, pos);
-        }
+        commands.insert_resource(ShopStock(roll_stock(
+            &env.arsenal,
+            &env.nades,
+            &env.up,
+            &mut rng,
+        )));
         0
     } else {
+        commands.insert_resource(ShopStock::default());
         spawn_loot(&mut commands, &assets, &env.items, &level, floor, &mut rng);
         spawn_encounters(&mut spawner, &level, floor, difficulty, &mut rng)
     };

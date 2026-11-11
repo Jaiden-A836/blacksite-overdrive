@@ -80,8 +80,8 @@ pub(super) fn shop_smoke(
     }
     if !*faced {
         if let (Ok((mut ptf, mut pl)), Ok(term)) = (player.single_mut(), terminals.single()) {
-            // Stand beyond the stock row so CRT + pedestals share the view.
-            let stand = term.translation + Vec3::new(0.0, 0.0, 8.5);
+            // Stand in front of the CRT terminal.
+            let stand = term.translation + Vec3::new(0.0, 0.0, 6.5);
             ptf.translation.x = stand.x;
             ptf.translation.z = stand.z;
             let d = term.translation - ptf.translation;

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::director::FloorState;
 use crate::progression::Wallet;
-use crate::shop::{Checkout, ShopCatalogOpen, ShopGood};
+use crate::shop::{Checkout, ShopCatalogOpen, ShopListing, ShopStock, ShopTerminal};
 
 use super::style::{button_chrome, just_clicked, label, BtnTone, AMBER, CYAN, GREEN, MUTED};
 
@@ -15,7 +15,7 @@ pub struct ShopUiRoot;
 pub(super) struct ShopList;
 
 #[derive(Component, Clone, Copy)]
-pub(super) struct ShopBuyBtn(Entity);
+pub(super) struct ShopBuyBtn(usize);
 
 #[derive(Component)]
 pub(super) struct ShopWalletText;
@@ -26,10 +26,10 @@ pub fn shop_ui_sync(
     floor: Res<FloorState>,
     catalog: Res<ShopCatalogOpen>,
     wallet: Res<Wallet>,
-    goods: Query<(Entity, &ShopGood)>,
+    stock: Res<ShopStock>,
     root: Query<Entity, With<ShopUiRoot>>,
     list: Query<Entity, With<ShopList>>,
-    mut last: Local<Vec<(Entity, u32)>>,
+    mut last: Local<Vec<ShopListing>>,
 ) {
     // Catalog only while the CRT terminal is in use.
     if !floor.is_shop || !catalog.0 {
@@ -40,9 +40,7 @@ pub fn shop_ui_sync(
         return;
     }
 
-    let mut stock: Vec<(Entity, u32)> = goods.iter().map(|(e, g)| (e, g.cost)).collect();
-    stock.sort_by_key(|(e, _)| e.to_bits());
-    let changed = stock != *last;
+    let changed = stock.0 != *last;
 
     if root.is_empty() {
         spawn_shop_root(&mut commands, wallet.coins);
@@ -53,26 +51,28 @@ pub fn shop_ui_sync(
     if !changed && !list.is_empty() {
         return;
     }
-    *last = stock;
+    *last = stock.0.clone();
 
     let Ok(list_e) = list.single() else {
         return;
     };
 
     commands.entity(list_e).despawn_related::<Children>();
-    let rows: Vec<(Entity, String, u32)> = goods
+    let rows: Vec<(usize, String, u32)> = stock
+        .0
         .iter()
-        .map(|(e, g)| (e, g.offer.label(), g.cost))
+        .enumerate()
+        .map(|(i, g)| (i, g.offer.label(), g.cost))
         .collect();
     commands.entity(list_e).with_children(|list| {
         if rows.is_empty() {
             list.spawn(label("STOCK CLEARED - HEAD TO EXIT", 14.0, MUTED));
             return;
         }
-        for (entity, name, cost) in rows {
+        for (index, name, cost) in rows {
             list.spawn((
                 button_chrome(BtnTone::Primary),
-                ShopBuyBtn(entity),
+                ShopBuyBtn(index),
                 Node {
                     width: Val::Percent(100.0),
                     min_height: Val::Px(52.0),
@@ -128,7 +128,7 @@ fn spawn_shop_root(commands: &mut Commands, coins: u32) {
                 label(format!("WALLET  {coins}c"), 13.0, CYAN),
                 ShopWalletText,
             ));
-            p.spawn(label("click an item | Esc closes terminal", 11.0, MUTED));
+            p.spawn(label("LMB a row to buy | Esc closes", 11.0, MUTED));
             p.spawn((
                 Node {
                     width: Val::Percent(100.0),
@@ -154,14 +154,17 @@ pub fn shop_wallet_text(wallet: Res<Wallet>, mut q: Query<&mut Text, With<ShopWa
 pub fn shop_ui_buy(
     mut checkout: Checkout,
     buttons: Query<(&Interaction, &ShopBuyBtn), Changed<Interaction>>,
-    goods: Query<(&ShopGood, &Transform)>,
+    terminals: Query<&Transform, With<ShopTerminal>>,
 ) {
+    let fx_pos = terminals
+        .iter()
+        .next()
+        .map(|tf| tf.translation + Vec3::Y * 1.2)
+        .unwrap_or(Vec3::Y);
     for (interaction, btn) in &buttons {
         if !just_clicked(interaction) {
             continue;
         }
-        if let Ok((good, tf)) = goods.get(btn.0) {
-            checkout.buy(btn.0, *good, tf.translation);
-        }
+        checkout.buy(btn.0, fx_pos);
     }
 }

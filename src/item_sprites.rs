@@ -10,7 +10,6 @@ use bevy::prelude::*;
 
 use crate::assets::GameAssets;
 use crate::pickups::PickupKind;
-use crate::shop::ShopOffer;
 use crate::sprite::cutout_material;
 use crate::weapons::{GrenadeKind, WeaponFamily, WeaponKind};
 
@@ -82,21 +81,6 @@ impl ItemIcon {
             PickupKind::Weapon(w) => Self::from_family(w.family()),
             PickupKind::Grenade(g) => Self::from_nade(g),
             PickupKind::SawFuel => Self::Chainsaw,
-        }
-    }
-
-    pub fn from_offer(offer: ShopOffer) -> Self {
-        match offer {
-            ShopOffer::Heal => Self::Medkit,
-            ShopOffer::Armor => Self::Armor,
-            ShopOffer::Ammo => Self::Ammo,
-            ShopOffer::DamageBoost => Self::Damage,
-            ShopOffer::SpeedBoost => Self::Speed,
-            ShopOffer::MaxHp => Self::MaxHp,
-            ShopOffer::Upgrade(_) => Self::Chip,
-            ShopOffer::Weapon(w) => Self::from_family(w.family()),
-            ShopOffer::Grenade(g) => Self::from_nade(g),
-            ShopOffer::SawFuel => Self::Chainsaw,
         }
     }
 

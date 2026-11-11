@@ -124,15 +124,14 @@ Pickups are floating billboard icons that magnetize toward you when usable. Heal
 
 ## Black Market
 
-Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies and an open exit.
+Sector 3 or 4 is the first safe shop floor, and another follows every 3–5 sectors after that. Shop floors have no enemies, no crates or barrels, an open exit, and the normal HUD stays visible.
 
-- Five random items float on pedestals. Aim at one and press left mouse or `F` to buy it.
-- Aim at the **CRT terminal** and press left mouse to open the catalog, which lists the same stock as clickable rows. `Esc` or walking away closes it.
-- Stock can include a full heal, armor, ammo, timed boosts, +25 max health, saw fuel, weapons, grenades and upgrade chips.
+- Aim at the **CRT terminal** and press left mouse to open the catalog. Click a stock row with left mouse to buy it. `Esc` or walking away closes it.
+- Stock is five random offers: full heal, armor, ammo, timed boosts, +25 max health, saw fuel, weapons, grenades and upgrade chips.
 
 ## HUD
 
-- **Top-left** — sector and theme, objective progress, and a compass arrow to the nearest enemy, the exit, or nearby shop stock
+- **Top-left** — sector and theme, objective progress, and a compass arrow to the nearest enemy, the exit, or the shop terminal
 - **Top-center** — score and combo meter
 - **Top-right** — kills, time, level and coins, with the fog-of-war minimap below
 - **Bottom-left** — health, armor, XP bar and active boost timers

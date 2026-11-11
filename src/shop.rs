@@ -1,4 +1,4 @@
-//! Shop floors: Ultrakill-style terminal + billboarded stock on pedestals.
+//! Shop floors: Ultrakill-style CRT terminal catalog (no world pedestals).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -9,13 +9,13 @@ use crate::assets::{glow, matte, GameAssets};
 use crate::audio::Sfx;
 use crate::core::{CameraFx, LevelEntity, PlaySfx, Player, PlayerInput, Sim, Vitals};
 use crate::fx::Fx;
-use crate::item_sprites::{attach_billboard, ItemIcon, ItemSprites};
+use crate::item_sprites::{ItemIcon, ItemSprites};
 use crate::level::{cell_center, Level};
 use crate::progression::{apply_upgrade, roll_choices, UpgradeId, Upgrades, Wallet};
 use crate::sprite::Billboard;
 use crate::weapons::{Arsenal, Chainsaw, GrenadeKind, GrenadeLoadout, WeaponKind};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShopOffer {
     Heal,
     Armor,
@@ -70,11 +70,15 @@ impl ShopOffer {
     }
 }
 
-#[derive(Component, Clone, Copy)]
-pub struct ShopGood {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShopListing {
     pub offer: ShopOffer,
     pub cost: u32,
 }
+
+/// Current Black Market stock. Populated on shop floors; empty otherwise.
+#[derive(Resource, Default)]
+pub struct ShopStock(pub Vec<ShopListing>);
 
 #[derive(Component)]
 pub struct ShopTerminal;
@@ -94,7 +98,7 @@ pub fn roll_stock(
     nades: &GrenadeLoadout,
     up: &Upgrades,
     rng: &mut impl Rng,
-) -> Vec<(ShopOffer, u32)> {
+) -> Vec<ShopListing> {
     let mut pool: Vec<ShopOffer> = vec![
         ShopOffer::Heal,
         ShopOffer::Armor,
@@ -121,7 +125,12 @@ pub fn roll_stock(
     }
     pool.shuffle(rng);
     pool.truncate(5);
-    pool.into_iter().map(|o| (o, price(o, up))).collect()
+    pool.into_iter()
+        .map(|o| ShopListing {
+            offer: o,
+            cost: price(o, up),
+        })
+        .collect()
 }
 
 pub fn spawn_shop_terminal(
@@ -203,37 +212,9 @@ pub fn spawn_shop_terminal(
         });
 }
 
-pub fn spawn_shop_good(
-    commands: &mut Commands,
-    assets: &GameAssets,
-    sprites: &ItemSprites,
-    offer: ShopOffer,
-    cost: u32,
-    pos: Vec3,
-) {
-    let icon = ItemIcon::from_offer(offer);
-    let base_y = pos.y + 0.55;
-    commands
-        .spawn((
-            Transform::from_translation(Vec3::new(pos.x, base_y, pos.z)),
-            Visibility::default(),
-            ShopGood { offer, cost },
-            ShopFloat {
-                base_y,
-                phase: pos.x * 1.3 + pos.z,
-            },
-            Billboard,
-            LevelEntity,
-        ))
-        .with_children(|p| {
-            attach_billboard(p, assets, sprites, icon);
-        });
-}
-
-/// Everything a purchase can touch, shared by world buys and the catalog UI.
+/// Everything a purchase can touch, shared by the catalog UI.
 #[derive(SystemParam)]
 pub struct Checkout<'w, 's> {
-    commands: Commands<'w, 's>,
     fx: Fx<'w, 's>,
     assets: Res<'w, GameAssets>,
     upgrades: ResMut<'w, Upgrades>,
@@ -244,19 +225,23 @@ pub struct Checkout<'w, 's> {
     nades: ResMut<'w, GrenadeLoadout>,
     cam_fx: ResMut<'w, CameraFx>,
     sfx: EventWriter<'w, PlaySfx>,
+    stock: ResMut<'w, ShopStock>,
 }
 
 impl Checkout<'_, '_> {
-    /// Buy the stock entity `entity` standing at `pos`. Returns false if the player cannot afford it.
-    pub fn buy(&mut self, entity: Entity, good: ShopGood, pos: Vec3) -> bool {
-        if self.wallet.coins < good.cost {
-            self.cam_fx.say(format!("NEED {} COINS", good.cost));
+    /// Buy stock slot `index`. Returns false if the player cannot afford it or the slot is gone.
+    pub fn buy(&mut self, index: usize, fx_pos: Vec3) -> bool {
+        let Some(listing) = self.stock.0.get(index).copied() else {
+            return false;
+        };
+        if self.wallet.coins < listing.cost {
+            self.cam_fx.say(format!("NEED {} COINS", listing.cost));
             self.sfx.write(PlaySfx::ui(Sfx::Empty));
             return false;
         }
-        self.wallet.coins -= good.cost;
+        self.wallet.coins -= listing.cost;
         let vitals = &mut self.vitals;
-        match good.offer {
+        match listing.offer {
             ShopOffer::Heal => {
                 vitals.hp = vitals.max_hp;
                 self.cam_fx.heal = 0.7;
@@ -283,11 +268,12 @@ impl Checkout<'_, '_> {
             }
             ShopOffer::SawFuel => self.saw.add_charges(2),
         }
-        self.cam_fx.say(format!("BOUGHT: {}", good.offer.label()));
+        self.cam_fx
+            .say(format!("BOUGHT: {}", listing.offer.label()));
         self.sfx.write(PlaySfx::ui(Sfx::Pickup));
         self.fx.burst(
             &self.assets.gold,
-            pos,
+            fx_pos,
             Vec3::Y,
             10,
             5.0,
@@ -296,7 +282,9 @@ impl Checkout<'_, '_> {
             5.0,
             false,
         );
-        self.commands.entity(entity).despawn();
+        if index < self.stock.0.len() {
+            self.stock.0.remove(index);
+        }
         true
     }
 }
@@ -318,7 +306,6 @@ fn shop_interact(
     mut checkout: Checkout,
     player: Query<(&Transform, &Player)>,
     terminals: Query<&Transform, With<ShopTerminal>>,
-    goods: Query<(Entity, &Transform, &ShopGood), Without<Player>>,
 ) {
     if keys.just_pressed(KeyCode::Escape) && open.0 {
         open.0 = false;
@@ -339,29 +326,16 @@ fn shop_interact(
         open.0 = false;
     }
     // The catalog UI owns the mouse while it is open.
-    if open.0 || !(input.fire_pressed || input.melee) {
+    if open.0 || !input.fire_pressed {
         return;
     }
 
-    // Prefer world stock under the crosshair.
-    let aimed = goods
-        .iter()
-        .filter(|(_, tf, _)| aiming_near(eye, dir, tf.translation + Vec3::Y * 0.35, 4.5, 0.85))
-        .min_by(|a, b| {
-            let dist = |tf: &Transform| eye.distance_squared(tf.translation);
-            dist(a.1).total_cmp(&dist(b.1))
-        });
-    if let Some((entity, tf, good)) = aimed {
-        checkout.buy(entity, *good, tf.translation);
-        return;
-    }
-
-    // Otherwise LMB on the CRT terminal opens the catalog.
+    // LMB on the CRT terminal opens the catalog.
     let on_terminal = terminals.iter().any(|tf| {
         aiming_near(eye, dir, tf.translation + Vec3::Y * 1.5, 5.0, 1.15)
             && horizontal_dist(ptf.translation, tf.translation) < 4.5
     });
-    if on_terminal && input.fire_pressed {
+    if on_terminal {
         open.0 = true;
         checkout.cam_fx.say("BLACK MARKET ONLINE");
         checkout.sfx.write(PlaySfx::ui(Sfx::UiSelect));
@@ -372,51 +346,36 @@ fn horizontal_dist(a: Vec3, b: Vec3) -> f32 {
     Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
-#[derive(Component)]
-struct ShopFloat {
-    base_y: f32,
-    phase: f32,
-}
-
-fn shop_bob(time: Res<Time>, mut goods: Query<(&mut Transform, &ShopFloat)>) {
-    let t = time.elapsed_secs();
-    for (mut tf, float) in &mut goods {
-        tf.translation.y = float.base_y + (t * 2.2 + float.phase).sin() * 0.1;
-    }
-}
-
 fn clear_catalog_off_shop(
     floor: Option<Res<crate::director::FloorState>>,
     mut open: ResMut<ShopCatalogOpen>,
+    mut stock: ResMut<ShopStock>,
 ) {
     if floor.is_none_or(|f| !f.is_shop) {
         open.0 = false;
+        stock.0.clear();
     }
 }
 
-/// Layout helpers used by the director when building a shop floor.
-pub fn shop_counter_cells(level: &Level) -> (Vec3, Vec<Vec3>) {
+/// Terminal placement used by the director when building a shop floor.
+pub fn shop_terminal_pos(level: &Level) -> Vec3 {
     let room = &level.rooms[level.start_room];
     let cx = (room.x0 + room.x1) / 2;
     let cz = (room.z0 + room.z1) / 2;
-    // Terminal toward the -Z wall; stock lined up in front so both read in one view.
-    let keeper = cell_center(cx, cz - 3);
-    let pedestals = [-4, -2, 0, 2, 4]
-        .into_iter()
-        .map(|dx| cell_center(cx + dx, cz - 1))
-        .collect();
-    (keeper, pedestals)
+    cell_center(cx, cz - 3)
 }
 
 pub struct ShopPlugin;
 
 impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ShopCatalogOpen>().add_systems(
-            Update,
-            (clear_catalog_off_shop, shop_bob, shop_interact)
-                .chain()
-                .in_set(Sim::Resolve),
-        );
+        app.init_resource::<ShopCatalogOpen>()
+            .init_resource::<ShopStock>()
+            .add_systems(
+                Update,
+                (clear_catalog_off_shop, shop_interact)
+                    .chain()
+                    .in_set(Sim::Resolve),
+            );
     }
 }

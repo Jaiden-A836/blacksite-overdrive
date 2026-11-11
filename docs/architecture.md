@@ -28,7 +28,7 @@ src/
 ├── doors.rs           Smashable doors
 ├── props.rs           Crates and explosive barrels
 ├── pickups.rs         World pickups
-├── shop.rs            Black Market stock, terminal and purchases
+├── shop.rs            Black Market stock resource, CRT terminal and purchases
 ├── progression.rs     XP, upgrades, combo, score and coins
 │
 ├── fx.rs              Effects plugin
@@ -97,7 +97,7 @@ A few custom `SystemParam` types bundle the resources that always travel togethe
 | `Fx` | `fx` | Every world-space effect: `burst`, `tracer`, `gore_burst`, `kill_burst`, decals, flashes |
 | `Projectiles` | `projectile` | Pooled spawning of enemy bolts, rockets, grenades and the BFG orb |
 | `EnemySpawner` | `enemy` | Enemy construction scaled to the current difficulty |
-| `Checkout` | `shop` | A purchase, shared by world buys and the catalog UI |
+| `Checkout` | `shop` | A purchase from the CRT catalog UI |
 
 Each of these holds mutable access to its own resources. A system must not also request those resources directly (for example `Fx` together with `ResMut<FxPool>`); Bevy rejects the conflict at startup.
 

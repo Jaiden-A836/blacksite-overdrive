@@ -12,7 +12,7 @@ Fight through randomly built facility sectors, chain kills into combo multiplier
 - **Close combat** — stun punch, charged fist blast, projectile parry, glory kills on staggered enemies, and a charge-limited chainsaw.
 - **21 enemy types** — rushers, marksmen, bombers, shield bearers, flyers, wall-crawlers, turrets and bosses, each with distinct behavior, plus elite variants.
 - **Run progression** — XP levels with a pick-one-of-three upgrade draft (20 upgrades), combo scoring, style bonuses, and a saved high score.
-- **Black Market floors** — safe shop sectors with a CRT terminal catalog and buyable stock on pedestals.
+- **Black Market floors** — safe shop sectors with a CRT terminal catalog (aim + LMB to open, click rows to buy).
 - **Retro presentation** — Doom-style billboard sprites, an icon-first HUD with a fog-of-war minimap, and a PS2/CRT post-processing stack.
 
 ## Requirements
@@ -45,12 +45,12 @@ cargo run
 | `Shift` | Sprint |
 | `Ctrl` / `C` | Slide on the ground; ground slam in the air |
 | `Q` / `E` | Dash |
-| Left mouse | Fire; use the shop terminal; buy the stock you are aiming at |
+| Left mouse | Fire; open the shop terminal; buy from catalog rows when it is open |
 | Right mouse | Secondary fire (scope on the sniper) |
 | `1`–`4` | Select a weapon family; press again to cycle its variants |
 | Mouse wheel | Cycle weapons |
 | `R` (hold) | Rev the chainsaw |
-| `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast. `F` also buys aimed shop stock |
+| `F` / `V` | Tap: stun punch, parry, or glory kill a flashing enemy. Hold and release: fist blast |
 | `G` | Tap to cycle grenade type; hold and release to throw |
 | `Tab` (hold) | Free the mouse cursor |
 | `Esc` | Pause; close the shop terminal or debug console |
